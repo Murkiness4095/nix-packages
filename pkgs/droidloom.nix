@@ -95,6 +95,7 @@ in
           ]) hostCrates;
 
           nativeBuildInputs = with pkgs; [
+            glslang
             jq
             makeWrapper
             pkg-config
