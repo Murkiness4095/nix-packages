@@ -148,6 +148,11 @@ in
             done < <(find runtime graphics -path '*/tests' -prune -o -name '*.rs' -print0)
             substituteInPlace runtime/droidloom-package-support/src/main.rs \
               --replace-fail /etc/polkit-1/rules.d/49-droidloom.rules /etc/droidloom/49-droidloom.rules
+            # mkfs.erofs treats SOURCE_DATE_EPOCH as a request to clamp every
+            # inode timestamp, overriding the upstream metadata-preserving flags.
+            substituteInPlace tools/droidloom-gapps/src/erofs.rs \
+              --replace-fail 'run(Command::new("mkfs.erofs")' \
+                'run(Command::new("mkfs.erofs").env_remove("SOURCE_DATE_EPOCH")'
           '';
 
           # The Android partitions contain their own binaries and libraries.
