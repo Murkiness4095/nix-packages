@@ -1,6 +1,6 @@
 --- a/runtime/droidloom-package-support/src/main.rs
 +++ b/runtime/droidloom-package-support/src/main.rs
-@@ -22,6 +22,7 @@
+@@ -22,5 +22,6 @@
  const RECIPE: &str = "/usr/share/droidloom/cell-template.json";
  const VERSION: &str = "/usr/share/droidloom/package.json";
  const GAPPS: &str = "/usr/lib/droidloom/addons/gapps";
@@ -8,7 +8,7 @@
 
  #[derive(Parser)]
  #[command(
-@@ -245,6 +246,21 @@
+@@ -245,6 +246,27 @@
      spec.validate()?;
      Ok(recipe)
  }
@@ -21,7 +21,13 @@
 +
 +fn check_gapps_selection(previous: Option<&Value>, configured: Option<&Path>) -> Result<()> {
 +    if let (Some(previous), Some(configured)) = (previous, configured) {
-+        if previous["gapps_dir"].as_str().map(Path::new) != Some(configured) {
++        let existing = previous["gapps_dir"].as_str().map(Path::new);
++        let same_manifest = existing.is_some_and(|existing| {
++            let old = fs::read(existing.join("manifest.json"));
++            let new = fs::read(configured.join("manifest.json"));
++            matches!((old, new), (Ok(old), Ok(new)) if old == new)
++        });
++        if existing != Some(configured) && !same_manifest {
 +            return Err("The configured GApps add-on differs from the existing Droidloom cell. Stop Droidloom and provision fresh Android data before changing GApps.".into());
 +        }
 +    }
@@ -30,7 +36,7 @@
  fn prepare() -> Result<()> {
      let uid = unsafe { libc::getuid() };
      let account = user(uid)?;
-@@ -252,6 +268,7 @@
+@@ -252,6 +274,7 @@
          return Err("run droidloomctl start as your desktop user, without sudo".into());
      }
      let previous = optional_json(Path::new(SPEC))?;
@@ -38,7 +44,7 @@
      if previous
          .as_ref()
          .is_some_and(|s| s["host_uid"].as_u64() != Some(u64::from(uid)))
-@@ -342,6 +359,7 @@
+@@ -342,6 +365,7 @@
          return Err(std::io::Error::last_os_error().into());
      }
      let previous = optional_json(Path::new(SPEC))?;
@@ -46,7 +52,7 @@
      let choice = match gpu {
          Some(choice) => choice,
          None => chosen_gpu(previous.as_ref())?,
-@@ -355,8 +373,12 @@
+@@ -355,8 +379,14 @@
          &graphics,
      )?;
      let data = PathBuf::from(spec["data_dir"].as_str().unwrap());
@@ -54,7 +60,9 @@
 -        spec["gapps_dir"] = json!(GAPPS);
 +    let configured = configured_gapps()?;
 +    let addon = configured.as_deref().unwrap_or_else(|| Path::new(GAPPS));
-+    if selects_gapps(previous.as_ref(), addon, &data) {
++    if (configured.is_some() && spec["gapps_dir"].is_string())
++        || selects_gapps(previous.as_ref(), addon, &data)
++    {
 +        spec["gapps_dir"] = json!(addon);
 +    } else if configured.is_some() && previous.is_none() {
 +        return Err("GApps needs an existing add-on directory and fresh Android data.".into());
