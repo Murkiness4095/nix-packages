@@ -55,7 +55,10 @@
       # checksum (`yarn-berry-fetcher missing-hashes yarn.lock`).
       offlineCache = yarn-berry.passthru.fetchYarnBerryDeps {
         inherit src;
-        missingHashes = ./onekey-wallet-missing-hashes.json;
+        missingHashes = builtins.path {
+          path = ./missing-hashes.json;
+          name = "onekey-wallet-missing-hashes.json";
+        };
         hash = "sha256-xPphY6G/n+8Qdnqr8VkWFDr0ij/dpzXAyUMkG4VpnKw=";
       };
 

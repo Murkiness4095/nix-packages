@@ -61,7 +61,7 @@
           ./pkgs/dingtalk-unwrapped.nix
           ./pkgs/droidloom.nix
           ./pkgs/nixpak
-          ./pkgs/onekey-wallet.nix
+          ./pkgs/onekey-wallet
           ./pkgs/omp-gui.nix
           ./pkgs/tern.nix
         ];
