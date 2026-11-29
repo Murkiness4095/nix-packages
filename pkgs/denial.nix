@@ -72,8 +72,10 @@ in
           ];
           buildInputs = with pkgs; [
             fontconfig
+            glib
             libglvnd
             libxkbcommon
+            polkit
             stdenv.cc.cc.lib
             wayland
           ];
@@ -85,7 +87,7 @@ in
             mkdir -p "$out"
             cp -a usr/. "$out/"
             cp -a etc "$out/"
-            for program in deniald denialctl denial-portal denial-polkit-agent; do
+            for program in deniald denialctl denial-portal; do
               install -m755 ${compositor}/bin/"$program" "$out/bin/$program"
             done
             substituteInPlace "$out/lib/systemd/system-sleep/denial-suspend-mode" \
@@ -106,10 +108,9 @@ in
                 --replace-quiet /usr/lib/denial-apps/ "$out/lib/denial-apps/"
             done
             wrapProgram "$out/bin/denial-portal" \
-              --add-flags "--dialog-bundle $out/lib/denial/polkit"
-            wrapProgram "$out/bin/denial-polkit-agent" \
-              --add-flags "--runner $out/lib/denial/polkit/denial-app --bundle $out/lib/denial/polkit --engine $out/lib/denial/polkit/lib/libflutter_engine.so"
-            wrapProgram "$out/lib/denial-apps/settings" \
+              --add-flags "--dialog $out/lib/denial-apps/polkit"
+            for application in settings polkit; do
+              wrapProgram "$out/lib/denial-apps/$application" \
               --prefix LD_LIBRARY_PATH : ${
                 lib.makeLibraryPath [
                   pkgs.fontconfig
@@ -117,6 +118,7 @@ in
                   pkgs.wayland
                 ]
               }
+            done
             wrapProgram "$out/bin/denial-session" \
               --prefix PATH : ${
                 lib.makeBinPath [
@@ -139,6 +141,8 @@ in
             runHook preInstallCheck
             test -x "$out/bin/deniald"
             test -x "$out/bin/denial-settings"
+            test -x "$out/bin/denial-polkit-agent"
+            "$out/bin/denial-portal" --help
             test -s "$out/lib/denial/flutter/lib/libflutter_engine.so"
             test -s "$out/lib/denial/flutter/lib/libapp.so"
             test -s "$out/lib/denial/flutter/data/icudtl.dat"
