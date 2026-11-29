@@ -7,6 +7,7 @@ on:
 
 permissions:
   actions: write
+  checks: read
   contents: write
   pull-requests: write
 
@@ -18,7 +19,7 @@ jobs:
   update:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -64,7 +65,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          change=$(git diff --binary | git hash-object --stdin)
+          change=$({ git rev-parse HEAD; git diff --binary; } | git hash-object --stdin)
           branch="updates/$PACKAGE-${change:0:12}"
           found=$(git ls-remote --heads origin "refs/heads/$branch")
           if [[ -n "$found" ]]; then
@@ -83,22 +84,52 @@ jobs:
             git push origin "HEAD:refs/heads/$branch"
           fi
 
-          runs=$(gh run list --workflow build.yml --event workflow_dispatch --branch "$branch" --limit 1 --json databaseId --jq length)
-          if [[ "$runs" == 0 ]]; then
+          head=$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)
+          prs=$(gh pr list --state all --head "$branch" --base main --limit 1 --json state --jq '.[0].state // ""')
+          if [[ "$prs" == CLOSED || "$prs" == MERGED ]]; then
+            exit 0
+          fi
+          if [[ -z "$prs" ]]; then
+            gh pr create --base main --head "$branch" --title "Update $PACKAGE" \
+              --body "Scheduled update. The bot fast-forwards main only after the candidate build succeeds."
+          fi
+
+          find_run() {
+            gh run list --workflow build.yml --event workflow_dispatch --branch "$branch" \
+              --commit "$head" --limit 1 --json databaseId --jq '.[0].databaseId // ""'
+          }
+          run_id=$(find_run)
+          if [[ -z "$run_id" ]]; then
             case "$PACKAGE" in
-              nixpkgs|nixpak) gh workflow run build.yml --ref "$branch" ;;
+              nixpkgs|nixpak) gh workflow run build.yml --ref "$branch" -f packages=all ;;
               dingtalk-unwrapped) gh workflow run build.yml --ref "$branch" -f packages=dingtalk-unwrapped,dingtalk ;;
               *) gh workflow run build.yml --ref "$branch" -f "packages=$PACKAGE" ;;
             esac
+            for _ in {1..24}; do
+              sleep 5
+              run_id=$(find_run)
+              [[ -z "$run_id" ]] || break
+            done
           fi
+          if [[ -z "$run_id" ]]; then
+            echo "::error::Candidate build did not appear after dispatch."
+            exit 1
+          fi
+          printf '[Candidate build](%s/%s/actions/runs/%s)\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$run_id" >> "$GITHUB_STEP_SUMMARY"
+          gh run watch "$run_id" --exit-status --interval 30
 
-          compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1"
-          printf '[Review %s update](%s)\n\n[Build runs](%s/%s/actions/workflows/build.yml?query=branch%%3A%s)\n' \
-            "$PACKAGE" "$compare" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$branch" >> "$GITHUB_STEP_SUMMARY"
-          prs=$(gh pr list --state all --head "$branch" --limit 1 --json number --jq length)
-          if [[ "$prs" == 0 ]]; then
-            if ! gh pr create --base main --head "$branch" --title "Update $PACKAGE" \
-                --body "Scheduled update. See the build workflow runs for branch $branch before merging."; then
-              echo "::notice::Automatic pull request creation is unavailable. Use the compare link in the job summary."
-            fi
+          # Only publish the exact commit CI built, while main still points to
+          # its tested parent. A concurrent main update wins the fast-forward race.
+          git fetch --no-tags origin "refs/heads/$branch"
+          test "$(git rev-parse FETCH_HEAD)" = "$head"
+          base=$(git rev-parse "$head^")
+          gh auth setup-git
+          if [[ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$base" ]]; then
+            echo "::notice::main advanced during validation. The next update run will validate a fresh candidate."
+            exit 0
           fi
+          test "$(gh pr view "$branch" --json state,headRefOid --jq '.state + " " + .headRefOid')" = "OPEN $head"
+          git push origin "$head:refs/heads/main"
+          # The workflow token's push does not trigger push-based workflows.
+          gh workflow run build.yml --ref main

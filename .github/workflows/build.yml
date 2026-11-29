@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       packages:
-        description: Comma-separated package names (empty builds the public set)
+        description: Comma-separated package names, all, or empty for the public set
         required: false
         type: string
 
@@ -55,6 +55,8 @@ jobs:
             jq -r --arg requested "$REQUESTED_PACKAGES" '
               if $requested == "" then
                 . - ["tern", "steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"]
+              elif $requested == "all" then
+                . - ["tern"]
               else
                 ($requested | split(",")) as $selected | map(select(IN($selected[])))
               end | .[]
