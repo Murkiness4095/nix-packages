@@ -156,6 +156,8 @@
           cp -r $appBuild/dist $appDir/dist
           cp -r $appBuild/build $appDir/build
           cp -a node_modules $appDir/node_modules
+          # Yarn's workspace symlinks are relative to the monorepo root.
+          cp -a apps packages "$appDir/"
 
           substituteInPlace $appBuild/package.json \
             --replace-fail '"version": "1.0.0"' '"version": "${version}"'
