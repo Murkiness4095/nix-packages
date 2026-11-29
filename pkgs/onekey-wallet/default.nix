@@ -122,7 +122,7 @@
 
           # Materialize dependencies first so Node shebangs are usable in the sandbox
           # when Yarn runs their lifecycle scripts.
-          yarn install --mode=skip-builds
+          yarn install --mode=skip-build
           patchShebangs --build node_modules
           yarn install --inline-builds
         '';
