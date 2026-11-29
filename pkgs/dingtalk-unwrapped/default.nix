@@ -24,20 +24,20 @@ let
   # ── 官方发行版声明：跟随官方更新的唯一改动点 ──────────────────────────────
   sources = {
     x86_64-linux = rec {
-      version = "8.3.1.261008001";
+      version = "9.0.0.261125002";
       url = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/xc_dingtalk_update/linux_deb/Release/com.alibabainc.dingtalk_${version}_amd64.deb";
-      hash = "sha256-NatoDe0QSrzcU6Z/z8/ytWR5mX8W6Kv+EcQfv1j1gl4=";
+      hash = "sha256-yqyxaKYzDUlIrmTMobgPhknTNhbzyjdagOELmsccQYY=";
     };
     aarch64-linux = rec {
-      version = "8.3.1.261008001";
+      version = "9.0.0.261125002";
       url = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/xc_dingtalk_update/linux_deb/Release/com.alibabainc.dingtalk_${version}_arm64.deb";
-      hash = "sha256-GcMePt3sN8W1yK3FsSp9uyC5zQQWuXhyR3pvhlrPhgM=";
+      hash = "sha256-v+WqJME9JfRDhvFj9B1j4R4mqg31BJY5BSTGHJ4zJgI=";
     };
     aarch64-darwin = rec {
-      version = "9.0.2";
-      build = "59049656";
+      version = "9.0.10";
+      build = "60047162";
       url = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/mac_dmg/Release/DingTalk_v${version}-Installer_${build}_arm64.dmg";
-      hash = "sha256-GNwuPkCi1qF80YpJzYzgutcONBPFH650aQHYA2cqU3Y=";
+      hash = "sha256-3/ra21KWFtSwiq+VPtsvHCfUxEjMAGkWSSF3EhvM8VI=";
     };
   };
 
