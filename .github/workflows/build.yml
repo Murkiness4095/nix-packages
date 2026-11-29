@@ -68,10 +68,14 @@ jobs:
               failed=1
               continue
             fi
+            limit=$MAX_CACHE_OUTPUT_BYTES
+            case "$package" in
+              droidloom|droidloom-gapps) limit=4294967296 ;; # Bundled Android partition images
+            esac
             while IFS= read -r output; do
               size=$(nix-store --query --size "$output")
-              if (( size > MAX_CACHE_OUTPUT_BYTES )); then
-                echo "::error::$package ($SYSTEM) output is ${size} bytes and exceeds the Cachix upload limit of ${MAX_CACHE_OUTPUT_BYTES} bytes."
+              if (( size > limit )); then
+                echo "::error::$package ($SYSTEM) output is ${size} bytes and exceeds the Cachix upload limit of ${limit} bytes."
                 failed=1
                 continue
               fi
