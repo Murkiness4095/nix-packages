@@ -26,12 +26,12 @@
       pkgs = import inputs.nixpkgs { inherit system; };
 
       pname = "onekey-wallet";
-      version = "6.6.4";
-      rev = "208f4a687ddaa94056624f7b7541417ed530c1af";
+      version = "6.7.0";
+      rev = "35703b979d8477e23955151da6b5bac4dccbbb72";
 
       src = pkgs.fetchzip {
         url = "https://github.com/OneKeyHQ/app-monorepo/archive/${rev}.tar.gz";
-        hash = "sha256-pNVFPYHF3qOxnUrHkQ6hgpVDni6FNj4AZ8pF9qlajsU=";
+        hash = "sha256-u629r26AUlcH1cIz5aJrTLdfq3JVg7Ynhx+QGHneEKg=";
       };
 
       yarn-berry = pkgs.yarn-berry_4;
@@ -48,7 +48,7 @@
           path = ./missing-hashes.json;
           name = "onekey-wallet-missing-hashes.json";
         };
-        hash = "sha256-xPphY6G/n+8Qdnqr8VkWFDr0ij/dpzXAyUMkG4VpnKw=";
+        hash = "sha256-YPcQcqeMLbb/lKWlL9EXU3N3lpnqD1QSJYDgqyNCBd4=";
       };
 
       bridgeArch = if pkgs.stdenv.hostPlatform.isAarch64 then "linux-arm64" else "linux-x64";
