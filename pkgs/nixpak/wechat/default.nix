@@ -14,14 +14,14 @@
       };
 
       appId = "com.tencent.WeChat";
-      fonts = import ./lib/fonts.nix { inherit pkgs; };
+      fonts = import ../lib/fonts.nix { inherit pkgs; };
       wxFonts = fonts.mk { name = "wechat-fonts-env"; };
 
       wrapped = mkNixPak {
         config =
           { sloth, ... }:
           {
-            imports = [ ./common.nix ];
+            imports = [ ../common.nix ];
             app.binPath = "bin/wechat";
             app.package = pkgs.wechat;
             flatpak.appId = appId;

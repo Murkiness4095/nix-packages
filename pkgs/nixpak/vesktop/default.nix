@@ -14,7 +14,7 @@
       };
 
       appId = "dev.vencord.Vesktop";
-      fonts = import ./lib/fonts.nix { inherit pkgs; };
+      fonts = import ../lib/fonts.nix { inherit pkgs; };
       vFonts = fonts.mk { name = "vesktop-fonts-env"; };
 
       # 6 个 PID 占位 → 应用 pid 9 → 托盘名 -9-1
@@ -41,7 +41,7 @@
         config =
           { sloth, ... }:
           {
-            imports = [ ./common.nix ];
+            imports = [ ../common.nix ];
             app.package = vesktopLauncher;
             app.binPath = "bin/vesktop";
 

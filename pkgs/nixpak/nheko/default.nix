@@ -16,7 +16,7 @@
       };
 
       appId = "io.github.NhekoReborn.Nheko";
-      fonts = import ./lib/fonts.nix { inherit pkgs; };
+      fonts = import ../lib/fonts.nix { inherit pkgs; };
 
       # 5 个 PID 占位 → 应用 pid 8 → 托盘名 -8-1（与其它沙盒错开）。
       nhekoLauncher = pkgs.runCommandLocal "nheko-launcher" { } ''
@@ -43,7 +43,7 @@
         config =
           { sloth, ... }:
           {
-            imports = [ ./common.nix ];
+            imports = [ ../common.nix ];
             app.package = nhekoLauncher;
             app.binPath = "bin/nheko";
 

@@ -14,7 +14,7 @@
       };
 
       appId = "com.tencent.WeChatUOS";
-      fonts = import ./lib/fonts.nix { inherit pkgs; };
+      fonts = import ../lib/fonts.nix { inherit pkgs; };
       uosFonts = fonts.mk {
         name = "wechat-uos-fonts-env";
         minimal = true;
@@ -24,7 +24,7 @@
         config =
           { sloth, ... }:
           {
-            imports = [ ./common.nix ];
+            imports = [ ../common.nix ];
             app.package = pkgs.wechat-uos;
             app.binPath = "bin/wechat-uos";
 

@@ -42,7 +42,7 @@ let
         # 的 alias（见 dtFonts）；改字体 name 表会导致 Qt 崩溃，不用。
         fonts=$rsrc/files/$appVersion/Resources/fonts
         rm "$fonts/regular.otf"
-        cp ${(import ./lib/fonts.nix { inherit pkgs; }).primaryFile} "$fonts/regular.otf"
+        cp ${(import ../lib/fonts.nix { inherit pkgs; }).primaryFile} "$fonts/regular.otf"
 
         # 主程序必须是实体文件，否则 /proc/self/exe 会指回原包，Resources 也回原包
         appdir=$rsrc/files/$appVersion
@@ -89,7 +89,7 @@ let
         inherit (pkgs) lib;
       };
       appId = "com.alibabainc.dingtalk";
-      fonts = import ./lib/fonts.nix { inherit pkgs; };
+      fonts = import ../lib/fonts.nix { inherit pkgs; };
 
       dtFonts = fonts.mk {
         name = "dingtalk-fonts-env";
@@ -134,7 +134,7 @@ let
         config =
           { sloth, ... }:
           {
-            imports = [ ./common.nix ];
+            imports = [ ../common.nix ];
             nixpakCommon.fileChooser.enable = true;
             app.package = unwrapped;
             app.binPath = "bin/dingtalk";

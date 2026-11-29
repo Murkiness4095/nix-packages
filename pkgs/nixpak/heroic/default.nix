@@ -14,14 +14,14 @@
       };
 
       appId = "com.heroicgameslauncher.hgl";
-      fonts = import ./lib/fonts.nix { inherit pkgs; };
+      fonts = import ../lib/fonts.nix { inherit pkgs; };
       heroicFonts = fonts.mk { name = "heroic-fonts-env"; };
 
       wrapped = mkNixPak {
         config =
           { sloth, ... }:
           {
-            imports = [ ./common.nix ];
+            imports = [ ../common.nix ];
             app.package = pkgs.heroic-unwrapped;
             app.binPath = "bin/heroic";
 

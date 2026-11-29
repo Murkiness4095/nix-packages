@@ -1,11 +1,11 @@
 {
   imports = [
-    ./denial.nix
-    ./dingtalk-unwrapped.nix
+    ./denial
+    ./dingtalk-unwrapped
     ./droidloom
     ./nixpak
-    ./omp-gui.nix
+    ./omp-gui
     ./onekey-wallet
-    ./tern.nix
+    ./tern
   ];
 }

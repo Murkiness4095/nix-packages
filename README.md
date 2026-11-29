@@ -34,9 +34,9 @@ downloading from the public cache only need the URL and public key above.
 ## Repository layout
 
 - `flake/` defines supported systems, formatting and shared flake outputs.
-- `pkgs/` holds package definitions. A single-file package uses `<name>.nix`; a
-  package with patches, scripts or data files uses `<name>/default.nix`. NixPak
-  wrappers and their shared sandbox policy live in `pkgs/nixpak/`.
+- `pkgs/<name>/default.nix` defines a package alongside its patches and data.
+  NixPak wrappers use the same layout under `pkgs/nixpak/` and share a sandbox
+  policy.
 - `modules/` exports the NixOS modules that configure and enable packages.
 
 
@@ -44,7 +44,7 @@ downloading from the public cache only need the URL and public key above.
 
 Tern's upstream artifact requires an authenticated Stencil session. The public
 workflow excludes it. For a local build, download the exact artifact listed in
-`pkgs/tern.nix` through your authenticated session and seed the fixed-output
+`pkgs/tern/default.nix` through your authenticated session and seed the fixed-output
 store path with `nix store add --mode flat ./<artifact-name>` before building.
 
 ## Denial

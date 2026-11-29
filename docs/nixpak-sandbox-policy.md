@@ -25,7 +25,7 @@
 
 ## 应用模块职责
 
-每个 `<app>.nix` 自己负责：
+每个 `<app>/default.nix` 自己负责：
 
 - `app.package` / `app.binPath` / `flatpak.appId`
 - 该应用的 D-Bus 策略和托盘 PID
@@ -47,7 +47,7 @@
 ## 新增应用清单
 
 1. 复制一个最接近的模块（Electron 参考 `vesktop.nix`/`heroic.nix`，Wine 参考 `bottles.nix`）。
-2. 只写差异，`imports = [ ./common.nix ];`。
+2. 只写差异，`imports = [ ../common.nix ];`。
 3. 如需托盘，用 launcher 固定 PID，并在本模块加 `dbus.policies."org.freedesktop.StatusNotifierItem-<pid>-1" = "own";`。
 4. 只绑定该应用需要的目录/设备；不要整绑 `$HOME`。
 5. 加入 `flake.nix` 的 `imports` 和 `README.md` 表格。

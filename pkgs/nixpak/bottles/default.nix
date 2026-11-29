@@ -13,14 +13,14 @@
       };
 
       appId = "com.usebottles.bottles";
-      fonts = import ./lib/fonts.nix { inherit pkgs; };
+      fonts = import ../lib/fonts.nix { inherit pkgs; };
       bottlesFonts = fonts.mk { name = "bottles-fonts-env"; };
 
       wrapped = mkNixPak {
         config =
           { sloth, ... }:
           {
-            imports = [ ./common.nix ];
+            imports = [ ../common.nix ];
             app.package = pkgs.bottles-unwrapped;
             app.binPath = "bin/bottles";
 

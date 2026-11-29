@@ -14,7 +14,7 @@
       };
 
       appId = "com.bytedance.feishu";
-      fonts = import ./lib/fonts.nix { inherit pkgs; };
+      fonts = import ../lib/fonts.nix { inherit pkgs; };
 
       # 飞书自带旧版 libfontconfig：用 minimal 模式（只写一份 fonts.conf，
       # 不 include nixpkgs conf.d）。字体定义见 lib/fonts.nix。
@@ -39,7 +39,7 @@
         config =
           { sloth, ... }:
           {
-            imports = [ ./common.nix ];
+            imports = [ ../common.nix ];
             app.package = feishuLauncher;
             app.binPath = "bin/bytedance-feishu";
 

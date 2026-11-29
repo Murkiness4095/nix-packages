@@ -1,15 +1,15 @@
 {
   imports = [
-    ./bottles.nix
-    ./dingtalk.nix
-    ./feishu.nix
-    ./heroic.nix
-    ./nheko.nix
-    ./qq.nix
-    ./telegram.nix
-    ./vesktop.nix
-    ./wechat-uos.nix
-    ./wechat.nix
+    ./bottles
+    ./dingtalk
+    ./feishu
+    ./heroic
+    ./nheko
+    ./qq
+    ./telegram
+    ./vesktop
+    ./wechat-uos
+    ./wechat
   ];
 
   flake.lib.nixpak = {

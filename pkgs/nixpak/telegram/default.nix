@@ -35,7 +35,7 @@
         config =
           { sloth, ... }:
           {
-            imports = [ ./common.nix ];
+            imports = [ ../common.nix ];
             app.package = telegramLauncher;
             app.binPath = "bin/telegram";
 

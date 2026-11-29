@@ -14,7 +14,7 @@
       };
 
       appId = "com.tencent.QQ";
-      fonts = import ./lib/fonts.nix { inherit pkgs; };
+      fonts = import ../lib/fonts.nix { inherit pkgs; };
 
       # 全部文字（中英文、数字）统一用 霞鹜文楷 Screen；
       # QQ 自带 @font-face 字体：数字走 resources/app/resource/fonts/AppleColorEmoji.ttf
@@ -109,7 +109,7 @@
         config =
           { sloth, ... }:
           {
-            imports = [ ./common.nix ];
+            imports = [ ../common.nix ];
             app.binPath = "bin/qq";
             app.package = qqPatched;
             flatpak.appId = appId;
