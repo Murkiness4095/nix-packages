@@ -49,7 +49,18 @@
           (kernel.isEnabled "MEMFD_CREATE")
         ];
 
-        environment.systemPackages = [ cfg.package ];
+        environment.systemPackages = [
+          cfg.package
+          (pkgs.makeDesktopItem {
+            name = "droidloom";
+            desktopName = "Droidloom";
+            comment = "Start the Android application runtime";
+            exec = "${lib.getExe cfg.package} start";
+            icon = "applications-system";
+            terminal = true;
+            categories = [ "System" ];
+          })
+        ];
         environment.etc."droidloom/nix-gapps.json" = lib.mkIf cfg.gapps {
           text = builtins.toJSON (
             if cfg.gappsDirectory != null then
