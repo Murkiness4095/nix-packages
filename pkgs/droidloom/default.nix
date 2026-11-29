@@ -24,6 +24,13 @@ let
   };
 in
 {
+  flake.lib.mkDefaultDroidloomGapps =
+    system: droidloom:
+    inputs.nixpkgs.legacyPackages.${system}.callPackage ./default-gapps.nix {
+      inherit (self.lib) mkDroidloomGapps;
+      x86Aapt = inputs.nixpkgs.legacyPackages.x86_64-linux.aapt;
+    } droidloom;
+
   flake.lib.mkDroidloomGapps =
     {
       system,

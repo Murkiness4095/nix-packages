@@ -87,38 +87,27 @@ the host before launching Android apps.
 
 ### Optional GApps
 
-In your own NixOS configuration, call the GApps builder with a privately
-supplied Android 17 LiteGapps regular lite ZIP and its hexadecimal SHA-256.
+Enable GApps explicitly for a fresh Android cell:
 
 ```nix
-{ pkgs, ... }:
-let
-  gapps = inputs.nix-packages.lib.mkDroidloomGapps {
-    system = pkgs.stdenv.hostPlatform.system;
-    buildSystem = "x86_64-linux";
-    archive = ./LiteGapps-arm64-17.0.zip;
-    archiveSha256 = "<64-hex-digit SHA-256>";
-  };
-in {
-  virtualisation.droidloom.gappsDirectory = "${gapps}";
-}
+virtualisation.droidloom = {
+  enable = true;
+  gapps = true;
+  user = "your-desktop-user";
+};
 ```
 
-The builder uses nixpkgs’ `aapt2` and `apksigner` by default. ARM64 hosts
-need an x86-64 Linux Nix builder for the configuration above, or can use
-`buildSystem = "aarch64-linux"` with a native `aapt2` override. Supply your
-archive through your private configuration.
-On x86-64, when using an ARM64 archive, also supply `playServicesApk` and
-`playStoreApk` with native x86-64 APKs that satisfy the upstream signing
-requirements. See the [upstream build guide](https://github.com/denialwm/droidloom/blob/4df8af92c2add42f14ed6a2c8e1291ce90bf0255/docs/BUILDING.md#optional-google-apps).
+The module fetches pinned LiteGapps inputs and builds the add-on against the
+selected Droidloom package. ARM64 runs the x86-64-only `aapt2` under user-mode
+QEMU. The x86-64 variant extracts the two native Play APKs from the pinned
+Android 15 archive and uses the Android 17 archive for the rest. The upstream
+builder verifies APK compatibility and binds the add-on to the base images.
+See the [upstream build guide](https://github.com/denialwm/droidloom/blob/4df8af92c2add42f14ed6a2c8e1291ce90bf0255/docs/BUILDING.md#optional-google-apps).
 
-The builder uses the base images of the flake's Droidloom package for the
-selected system. If you override the module's package, pass the same package
-as `droidloom` to the builder. You can also set `gappsDirectory` to an
-existing root-owned add-on directory. Set the option before the first
-`droidloomctl start` with fresh Android data. Removing the option preserves
-the existing cell's GApps selection and data. Public CI builds the runtime
-and builder. Build and cache your GApps derivation privately.
+Set `gappsDirectory` only to override the generated add-on. Enable GApps before
+first start with fresh Android data. Turning off the option leaves previous
+cell data and its GApps selection intact. Public CI builds the runtime and
+builder. The optional GApps derivation is built as part of your own system.
 
 ## NixPak desktop apps
 

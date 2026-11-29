@@ -14,6 +14,7 @@
     {
       options.virtualisation.droidloom = {
         enable = lib.mkEnableOption "Droidloom Android application runtime";
+        gapps = lib.mkEnableOption "the optional Google apps add-on for Droidloom";
         package = lib.mkOption {
           type = lib.types.package;
           default = self.packages.${pkgs.stdenv.hostPlatform.system}.droidloom;
@@ -28,8 +29,8 @@
           default = null;
           example = "/var/lib/droidloom/gapps";
           description = ''
-            Locally prepared GApps add-on matching this package's Android images.
-            Configure it before first-time Droidloom setup with fresh Android data.
+            Optional override for the repository-provided GApps add-on.
+            The add-on must match this package's Android images.
           '';
         };
       };
@@ -49,8 +50,13 @@
         ];
 
         environment.systemPackages = [ cfg.package ];
-        environment.etc."droidloom/nix-gapps.json" = lib.mkIf (cfg.gappsDirectory != null) {
-          text = builtins.toJSON (toString cfg.gappsDirectory);
+        environment.etc."droidloom/nix-gapps.json" = lib.mkIf cfg.gapps {
+          text = builtins.toJSON (
+            if cfg.gappsDirectory != null then
+              toString cfg.gappsDirectory
+            else
+              toString (self.lib.mkDefaultDroidloomGapps pkgs.stdenv.hostPlatform.system cfg.package)
+          );
         };
         systemd.packages = [ cfg.package ];
         systemd.services.droidloomd.serviceConfig.IPAccounting = false;
