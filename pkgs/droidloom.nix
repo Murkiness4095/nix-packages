@@ -1,4 +1,9 @@
-{ inputs, lib, ... }:
+{
+  inputs,
+  lib,
+  self,
+  ...
+}:
 let
   version = "0.1.0";
   release = "51";
@@ -19,6 +24,17 @@ let
   };
 in
 {
+  flake.lib.mkDroidloomGapps =
+    {
+      system,
+      droidloom ? self.packages.${system}.droidloom,
+      ...
+    }@args:
+    assert lib.assertMsg (builtins.hasAttr system assets) "Unsupported Droidloom system: ${system}";
+    inputs.nixpkgs.legacyPackages.${system}.callPackage ./droidloom/gapps.nix { } (
+      (builtins.removeAttrs args [ "system" ]) // { inherit droidloom; }
+    );
+
   perSystem =
     { pkgs, system, ... }:
     lib.mkIf (builtins.hasAttr system assets) (
@@ -43,6 +59,7 @@ in
           "droidloom-devices"
           "droidloom-doctor"
           "droidloom-package-support"
+          "droidloom-gapps"
         ];
         hostTools = with pkgs; [
           android-tools
@@ -81,6 +98,7 @@ in
           pname = "droidloom";
           version = "${version}-${release}";
           src = source;
+          patches = [ ./droidloom/nixos-gapps.patch ];
           cargoLock.lockFile = source + "/Cargo.lock";
           cargoBuildFlags = [
             "--bins"
@@ -154,6 +172,7 @@ in
           installCheckPhase = ''
             runHook preInstallCheck
             "$out/bin/droidloomctl" --help
+            "$out/bin/droidloom-gapps" --help
             test -s "$out/lib/droidloom/images/images/system.img"
             test -s "$out/lib/droidloom/images/images/vendor.raw.img"
             test -x "$out/lib/droidloom/runtime/bin/droidloom-android-init"

@@ -75,3 +75,38 @@ must provide Binder and binderfs. After activating the module, run
 `droidloomctl start` as the configured desktop user in the Wayland session and
 approve the first-time administration prompt. Use `droidloom-doctor` to check
 the host before launching Android apps.
+
+### Optional GApps
+
+In your own NixOS configuration, call the GApps builder with a privately
+supplied Android 17 LiteGapps regular lite ZIP, its hexadecimal SHA-256,
+and the Android SDK Build Tools executables.
+
+```nix
+{ pkgs, ... }:
+let
+  gapps = inputs.nix-packages.lib.mkDroidloomGapps {
+    system = pkgs.stdenv.hostPlatform.system;
+    archive = ./LiteGapps-arm64-17.0.zip;
+    archiveSha256 = "<64-hex-digit SHA-256>";
+    aapt2 = "${androidBuildTools}/bin/aapt2";
+    apksigner = "${androidBuildTools}/bin/apksigner";
+  };
+in {
+  virtualisation.droidloom.gappsDirectory = "${gapps}";
+}
+```
+
+Here `inputs` is your host flake's inputs and `androidBuildTools` is your
+Android SDK Build Tools package. Keep the ZIP out of public repositories.
+On x86-64, when using an ARM64 archive, also supply `playServicesApk` and
+`playStoreApk` with native x86-64 APKs that satisfy the upstream signing
+requirements. See the [upstream build guide](https://github.com/denialwm/droidloom/blob/4df8af92c2add42f14ed6a2c8e1291ce90bf0255/docs/BUILDING.md#optional-google-apps).
+
+The builder uses the base images of the flake's Droidloom package for the
+selected system. If you override the module's package, pass the same package
+as `droidloom` to the builder. You can also set `gappsDirectory` to an
+existing root-owned add-on directory. Set the option before the first
+`droidloomctl start` with fresh Android data. Removing the option preserves
+the existing cell's GApps selection and data. Public CI builds the runtime
+and builder. Build and cache your GApps derivation privately.

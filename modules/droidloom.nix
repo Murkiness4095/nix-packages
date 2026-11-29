@@ -23,6 +23,15 @@
           type = lib.types.str;
           description = "Desktop account that can start and stop the Droidloom system service.";
         };
+        gappsDirectory = lib.mkOption {
+          type = lib.types.nullOr lib.types.path;
+          default = null;
+          example = "/var/lib/droidloom/gapps";
+          description = ''
+            Locally prepared GApps add-on matching this package's Android images.
+            Configure it before first-time Droidloom setup with fresh Android data.
+          '';
+        };
       };
 
       config = lib.mkIf cfg.enable {
@@ -40,6 +49,9 @@
         ];
 
         environment.systemPackages = [ cfg.package ];
+        environment.etc."droidloom/nix-gapps.json" = lib.mkIf (cfg.gappsDirectory != null) {
+          text = builtins.toJSON (toString cfg.gappsDirectory);
+        };
         systemd.packages = [ cfg.package ];
         systemd.services.droidloomd.serviceConfig.IPAccounting = false;
 
