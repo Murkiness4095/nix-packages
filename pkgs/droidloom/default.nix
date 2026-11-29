@@ -119,6 +119,11 @@ in
             pkg-config
             zstd
           ];
+          nativeCheckInputs = with pkgs; [
+            pipewire
+            systemd
+            wireplumber
+          ];
           buildInputs = with pkgs; [
             libdrm
             libgbm
