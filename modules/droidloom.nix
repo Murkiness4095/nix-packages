@@ -68,7 +68,7 @@
             if (action.id === "org.freedesktop.systemd1.manage-units" &&
                 subject.user === ${builtins.toJSON cfg.user} &&
                 action.lookup("unit") === "droidloomd.service" &&
-                ["start", "stop"].includes(action.lookup("verb"))) {
+                ["start", "stop"].indexOf(action.lookup("verb")) >= 0) {
               return polkit.Result.YES;
             }
           });
