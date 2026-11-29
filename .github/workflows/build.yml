@@ -69,8 +69,9 @@ jobs:
               continue
             fi
             limit=$MAX_CACHE_OUTPUT_BYTES
-            case "$package" in
-              droidloom|droidloom-gapps) limit=4294967296 ;; # Bundled Android partition images
+            case "$package:$SYSTEM" in
+              droidloom:aarch64-linux) limit=4294967296 ;; # Bundled Android partition images
+              droidloom:*|droidloom-gapps:*) continue ;; # Build for verification only
             esac
             while IFS= read -r output; do
               size=$(nix-store --query --size "$output")
