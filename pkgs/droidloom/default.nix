@@ -111,6 +111,7 @@ in
         '';
       in
       {
+        packages.droidloom-gapps = self.lib.mkDefaultDroidloomGapps system self.packages.${system}.droidloom;
         packages.droidloom = pkgs.rustPlatform.buildRustPackage {
           pname = "droidloom";
           version = "${version}-${release}";
@@ -184,6 +185,11 @@ in
             substituteInPlace graphics/droidloom-wayland/src/notifications/tests.rs \
               --replace-fail '"--session", "--nofork"' \
                 '"--config-file=${pkgs.dbus}/share/dbus-1/session.conf", "--nofork"'
+            # Recent apksigner versions label verified signers by scheme.
+            # Keep Source Stamp Signer separate from APK signer identities.
+            substituteInPlace tools/droidloom-gapps/src/import.rs \
+              --replace-fail 'prefix.starts_with("Signer #")' \
+                'prefix.starts_with("Signer #") || matches!(*prefix, "V1 Signer:" | "V2 Signer:" | "V3 Signer:" | "V3.0 Signer:" | "V3.1 Signer:" | "V4 Signer:")'
             # mkfs.erofs treats SOURCE_DATE_EPOCH as a request to clamp every
             # inode timestamp, overriding the upstream metadata-preserving flags.
             substituteInPlace tools/droidloom-gapps/src/erofs.rs \
