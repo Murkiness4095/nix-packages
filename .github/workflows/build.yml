@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      packages:
+        description: Comma-separated package names (empty builds the public set)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       SYSTEM: ${{ matrix.system }}
+      REQUESTED_PACKAGES: ${{ inputs.packages }}
     steps:
       - uses: actions/checkout@v4
 
@@ -45,8 +51,13 @@ jobs:
         run: |
           set -euo pipefail
           nix eval --json ".#packages.$SYSTEM" --apply builtins.attrNames |
-            jq -r '. - ["tern", "steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"] | .[]' \
-            > "$RUNNER_TEMP/package-names"
+            jq -r --arg requested "$REQUESTED_PACKAGES" '
+              if $requested == "" then
+                . - ["tern", "steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"]
+              else
+                ($requested | split(",")) as $selected | map(select(IN($selected[])))
+              end | .[]
+            ' > "$RUNNER_TEMP/package-names"
           : > "$RUNNER_TEMP/store-paths"
           failed=0
           while IFS= read -r package; do

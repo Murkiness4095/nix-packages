@@ -1,0 +1,104 @@
+name: update packages
+
+on:
+  schedule:
+    - cron: '23 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: package-updates
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - denial
+          - dingtalk-unwrapped
+          - droidloom
+          - oh-my-pi
+          - omp-gui
+          - onekey-wallet
+          - steam-aarch64
+          # NixPak apps share the nixpkgs package set and sandbox implementation.
+          - nixpkgs
+          - nixpak
+    env:
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      - name: Refresh upstream sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/update-packages.py "$PACKAGE"
+
+      - name: Check the update
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            exit 0
+          fi
+          git diff --check
+          nix flake check --no-build --all-systems --no-update-lock-file
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the update candidate
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          change=$(git diff --binary | git hash-object --stdin)
+          branch="updates/$PACKAGE-${change:0:12}"
+          found=$(git ls-remote --heads origin "refs/heads/$branch")
+          if [[ -n "$found" ]]; then
+            printf 'Existing candidate: %s\n' "$branch" >> "$GITHUB_STEP_SUMMARY"
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git switch -c "$branch"
+            git add -u -- flake.nix flake.lock pkgs/
+            case "$PACKAGE" in
+              nixpkgs|nixpak) title="build(flakes): update $PACKAGE" ;;
+              *) title="build(packages/$PACKAGE): update upstream release" ;;
+            esac
+            git commit -m "$title"
+            gh auth setup-git
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+
+          runs=$(gh run list --workflow build.yml --event workflow_dispatch --branch "$branch" --limit 1 --json databaseId --jq length)
+          if [[ "$runs" == 0 ]]; then
+            case "$PACKAGE" in
+              nixpkgs|nixpak) gh workflow run build.yml --ref "$branch" ;;
+              dingtalk-unwrapped) gh workflow run build.yml --ref "$branch" -f packages=dingtalk-unwrapped,dingtalk ;;
+              *) gh workflow run build.yml --ref "$branch" -f "packages=$PACKAGE" ;;
+            esac
+          fi
+
+          compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1"
+          printf '[Review %s update](%s)\n\n[Build runs](%s/%s/actions/workflows/build.yml?query=branch%%3A%s)\n' \
+            "$PACKAGE" "$compare" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$branch" >> "$GITHUB_STEP_SUMMARY"
+          prs=$(gh pr list --state all --head "$branch" --limit 1 --json number --jq length)
+          if [[ "$prs" == 0 ]]; then
+            if ! gh pr create --base main --head "$branch" --title "Update $PACKAGE" \
+                --body "Scheduled update. See the build workflow runs for branch $branch before merging."; then
+              echo "::notice::Automatic pull request creation is unavailable. Use the compare link in the job summary."
+            fi
+          fi
