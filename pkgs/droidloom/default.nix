@@ -89,7 +89,7 @@ in
             -e 's|/usr/bin/nsenter|${pkgs.util-linux}/bin/nsenter|g' \
             -e 's|/usr/bin/systemctl|${pkgs.systemd}/bin/systemctl|g' \
             -e 's|/usr/bin/systemd-run|${pkgs.systemd}/bin/systemd-run|g' \
-            -e 's|/usr/bin/\(cat\|env\|id\|sleep\|timeout\)|${pkgs.coreutils}/bin/\1|g' \
+            -e 's#/usr/bin/\(cat\|env\|id\|sleep\|timeout\)#${pkgs.coreutils}/bin/\1#g' \
             "$@"
         '';
       in
@@ -111,6 +111,19 @@ in
             "-p"
             name
           ]) hostCrates;
+          # These integration tests need kernel facilities outside the Nix build sandbox.
+          checkFlags =
+            lib.concatMap
+              (name: [
+                "--skip"
+                name
+              ])
+              [
+                "cgroup_delegation::tests::a_delegated_parent_gives_the_cell_memory_and_pids"
+                "development::tests::physical_input_hotplug_cannot_create_nodes"
+                "storage_backup::tests::walk_lists_every_entry_and_skips_sockets"
+                "storage_backup::tests::walk_lists_the_password_file"
+              ];
 
           nativeBuildInputs = with pkgs; [
             glslang
@@ -148,6 +161,8 @@ in
             done < <(find runtime graphics -path '*/tests' -prune -o -name '*.rs' -print0)
             substituteInPlace runtime/droidloom-package-support/src/main.rs \
               --replace-fail /etc/polkit-1/rules.d/49-droidloom.rules /etc/droidloom/49-droidloom.rules
+            substituteInPlace runtime/droidloom-supervisor/src/adb_tests.rs \
+              --replace-fail '#!/bin/sh' '#!${pkgs.runtimeShell}'
             # mkfs.erofs treats SOURCE_DATE_EPOCH as a request to clamp every
             # inode timestamp, overriding the upstream metadata-preserving flags.
             substituteInPlace tools/droidloom-gapps/src/erofs.rs \
