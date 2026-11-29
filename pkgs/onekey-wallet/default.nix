@@ -36,18 +36,7 @@
 
       yarn-berry = pkgs.yarn-berry_4;
 
-      # nixpkgs' offline yarn refuses the version 8 lockfile upstream ships
-      # (it is built for version 10) and throws before its own migration runs.
-      # Drop that throw so the same binary migrates the lockfile in place, then
-      # uses the fetcher cache and the checkouts it created for git deps.
-      yarn-offline = pkgs.runCommand "yarn-berry-offline-migrating" { } ''
-        mkdir -p $out/bin
-        cp ${yarn-berry.passthru."yarn-berry-offline"}/bin/yarn $out/bin/yarn
-        chmod u+w $out/bin/yarn
-        substituteInPlace $out/bin/yarn \
-          --replace-fail 'throw new Error(`Tried to use yarn-berry_4.yarnConfigHook' \
-            'void new Error(`Tried to use yarn-berry_4.yarnConfigHook'
-      '';
+      yarn-offline = yarn-berry.passthru."yarn-berry-offline";
 
       # Yarn Berry offline cache for yarn.lock; the hash is reported by the
       # first build that runs with lib.fakeHash.
@@ -91,11 +80,6 @@
         # release tarball has no .git. Everything else falls through to git.
         # package.json scripts call `yarn`, so pin it to the offline yarn.
         postPatch = ''
-          # A Git dependency requests the exact version already selected by
-          # the root lock. Record that descriptor for offline resolution.
-          substituteInPlace yarn.lock \
-            --replace-fail '"@keystonehq/keystone-sdk@npm:^0.4.1":' \
-              '"@keystonehq/keystone-sdk@npm:0.4.1, @keystonehq/keystone-sdk@npm:^0.4.1":'
           mkdir -p .git-shim
           printf '#!/bin/sh\nif [ "$1" = rev-parse ]; then echo ${rev}; exit 0; fi\nexec ${pkgs.git}/bin/git "$@"\n' > .git-shim/git
           cat > .git-shim/yarn <<'EOF'
@@ -116,6 +100,12 @@
           export YARN_ENABLE_NETWORK=0
           export YARN_ENABLE_TELEMETRY=0
           export YARN_ENABLE_GLOBAL_CACHE=false
+          # Preserve the upstream lock format and its v8 compatibility defaults.
+          # A forced refresh needs registry metadata the offline fetcher does not cache.
+          export YARN_LOCKFILE_VERSION_OVERRIDE=8
+          export YARN_APPROVED_GIT_REPOSITORIES='**'
+          export YARN_ENABLE_SCRIPTS=1
+          export YARN_NPM_MINIMAL_AGE_GATE=0
           export npm_config_nodedir=${pkgs.nodejs_22}
           export npm_config_node_gyp=${pkgs.nodejs_22}/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js
 
@@ -127,8 +117,7 @@
             chmod -R u+w .yarn/checkouts
           fi
 
-          # No --immutable: the first run migrates yarn.lock from version 8 to
-          # 10, and the cache keys (10c0/...) already match.
+          # Allow Yarn to record the platform-specific install state.
           yarn install --inline-builds
         '';
 
