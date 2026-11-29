@@ -27,12 +27,22 @@ in
   flake.lib.mkDroidloomGapps =
     {
       system,
+      buildSystem ? system,
       droidloom ? self.packages.${system}.droidloom,
       ...
     }@args:
     assert lib.assertMsg (builtins.hasAttr system assets) "Unsupported Droidloom system: ${system}";
-    inputs.nixpkgs.legacyPackages.${system}.callPackage ./gapps.nix { } (
-      (builtins.removeAttrs args [ "system" ]) // { inherit droidloom; }
+    assert lib.assertMsg (builtins.hasAttr buildSystem assets)
+      "Unsupported GApps build system: ${buildSystem}";
+    inputs.nixpkgs.legacyPackages.${buildSystem}.callPackage ./gapps.nix { } (
+      (builtins.removeAttrs args [
+        "system"
+        "buildSystem"
+      ])
+      // {
+        inherit droidloom;
+        builderDroidloom = self.packages.${buildSystem}.droidloom;
+      }
     );
 
   perSystem =

@@ -88,26 +88,26 @@ the host before launching Android apps.
 ### Optional GApps
 
 In your own NixOS configuration, call the GApps builder with a privately
-supplied Android 17 LiteGapps regular lite ZIP, its hexadecimal SHA-256,
-and the Android SDK Build Tools executables.
+supplied Android 17 LiteGapps regular lite ZIP and its hexadecimal SHA-256.
 
 ```nix
 { pkgs, ... }:
 let
   gapps = inputs.nix-packages.lib.mkDroidloomGapps {
     system = pkgs.stdenv.hostPlatform.system;
+    buildSystem = "x86_64-linux";
     archive = ./LiteGapps-arm64-17.0.zip;
     archiveSha256 = "<64-hex-digit SHA-256>";
-    aapt2 = "${androidBuildTools}/bin/aapt2";
-    apksigner = "${androidBuildTools}/bin/apksigner";
   };
 in {
   virtualisation.droidloom.gappsDirectory = "${gapps}";
 }
 ```
 
-Here `inputs` is your host flake's inputs and `androidBuildTools` is your
-Android SDK Build Tools package. Keep the ZIP out of public repositories.
+The builder uses nixpkgs’ `aapt2` and `apksigner` by default. ARM64 hosts
+need an x86-64 Linux Nix builder for the configuration above, or can use
+`buildSystem = "aarch64-linux"` with a native `aapt2` override. Supply your
+archive through your private configuration.
 On x86-64, when using an ARM64 archive, also supply `playServicesApk` and
 `playStoreApk` with native x86-64 APKs that satisfy the upstream signing
 requirements. See the [upstream build guide](https://github.com/denialwm/droidloom/blob/4df8af92c2add42f14ed6a2c8e1291ce90bf0255/docs/BUILDING.md#optional-google-apps).

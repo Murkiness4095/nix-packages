@@ -1,5 +1,7 @@
 {
   lib,
+  aapt,
+  apksigner,
   runCommand,
   attr,
   e2fsprogs,
@@ -8,13 +10,14 @@
   jre_headless,
   libarchive,
   xz,
-}:
+}@pkgs:
 {
   droidloom,
+  builderDroidloom ? droidloom,
   archive,
   archiveSha256,
-  aapt2,
-  apksigner,
+  aapt2 ? lib.getExe pkgs.aapt,
+  apksigner ? lib.getExe pkgs.apksigner,
   playServicesApk ? null,
   playStoreApk ? null,
 }:
@@ -54,7 +57,7 @@ runCommand "droidloom-gapps-${droidloom.version}"
     ];
   }
   ''
-    ${lib.getExe' droidloom "droidloom-gapps"} build ${lib.escapeShellArgs args} --output "$TMPDIR/gapps"
+    ${lib.getExe' builderDroidloom "droidloom-gapps"} build ${lib.escapeShellArgs args} --output "$TMPDIR/gapps"
     mv "$TMPDIR/gapps" "$out"
     test -s "$out/manifest.json"
     test -s "$out/images/product.img"
