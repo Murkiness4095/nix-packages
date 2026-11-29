@@ -181,6 +181,9 @@ in
               --replace-fail /etc/polkit-1/rules.d/49-droidloom.rules /etc/droidloom/49-droidloom.rules
             substituteInPlace runtime/droidloom-supervisor/src/adb_tests.rs \
               --replace-fail '#!/bin/sh' '#!${pkgs.runtimeShell}'
+            substituteInPlace graphics/droidloom-wayland/src/notifications/tests.rs \
+              --replace-fail '"--session", "--nofork"' \
+                '"--config-file=${pkgs.dbus}/share/dbus-1/session.conf", "--nofork"'
             # mkfs.erofs treats SOURCE_DATE_EPOCH as a request to clamp every
             # inode timestamp, overriding the upstream metadata-preserving flags.
             substituteInPlace tools/droidloom-gapps/src/erofs.rs \
