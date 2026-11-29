@@ -120,9 +120,15 @@ in
             zstd
           ];
           nativeCheckInputs = with pkgs; [
+            attr
+            e2fsprogs
+            erofs-utils
+            fakeroot
+            libarchive
             pipewire
             systemd
             wireplumber
+            xz
           ];
           buildInputs = with pkgs; [
             libdrm
