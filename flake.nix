@@ -14,7 +14,7 @@
       flake = false;
     };
     denial-source = {
-      url = "github:denialwm/denial/v0.6.10";
+      url = "github:denialwm/denial/v0.6.11";
       flake = false;
     };
     flake-compat.url = "https://git.lix.systems/lix-project/flake-compat/archive/main.tar.gz";
