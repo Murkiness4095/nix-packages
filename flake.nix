@@ -26,6 +26,10 @@
       url = "github:nix-community/nix-github-actions";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    nixpak = {
+      url = "github:nixpak/nixpak/3b061c82f9ccb99973154ffced2391535da7b66b";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
     nvfetcher = {
       url = "github:berberman/nvfetcher/0.8.1";
@@ -40,31 +44,36 @@
 
   outputs =
     inputs@{ flake-parts, ... }:
-    flake-parts.lib.mkFlake { inherit inputs; } {
-      systems = [
-        "x86_64-linux"
-        "aarch64-linux"
-        "aarch64-darwin"
-      ];
+    flake-parts.lib.mkFlake { inherit inputs; } (
+      { lib, ... }: {
+        options.flake.lib = lib.mkOption { type = lib.types.attrsOf lib.types.raw; };
+        config.systems = [
+          "x86_64-linux"
+          "aarch64-linux"
+          "aarch64-darwin"
+        ];
 
-      imports = [
-        inputs.treefmt-nix.flakeModule
-        ./modules/denial.nix
-        ./modules/droidloom.nix
-        ./pkgs/denial.nix
-        ./pkgs/droidloom.nix
-        ./pkgs/onekey-wallet.nix
-        ./pkgs/omp-gui.nix
-        ./pkgs/tern.nix
-      ];
+        imports = [
+          inputs.treefmt-nix.flakeModule
+          ./modules/denial.nix
+          ./modules/droidloom.nix
+          ./pkgs/denial.nix
+          ./pkgs/dingtalk-unwrapped.nix
+          ./pkgs/droidloom.nix
+          ./pkgs/nixpak
+          ./pkgs/onekey-wallet.nix
+          ./pkgs/omp-gui.nix
+          ./pkgs/tern.nix
+        ];
 
-      perSystem = {
-        treefmt = {
-          projectRootFile = "flake.nix";
-          programs.nixfmt.enable = true;
-          flakeCheck = true;
-          flakeFormatter = true;
+        config.perSystem = {
+          treefmt = {
+            projectRootFile = "flake.nix";
+            programs.nixfmt.enable = true;
+            flakeCheck = true;
+            flakeFormatter = true;
+          };
         };
-      };
-    };
+      }
+    );
 }

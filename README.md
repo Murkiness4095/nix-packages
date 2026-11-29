@@ -110,3 +110,21 @@ existing root-owned add-on directory. Set the option before the first
 `droidloomctl start` with fresh Android data. Removing the option preserves
 the existing cell's GApps selection and data. Public CI builds the runtime
 and builder. Build and cache your GApps derivation privately.
+
+## NixPak desktop apps
+
+The app definitions from [nixpak-apps](https://github.com/Murkiness4095/nixpak-apps)
+are also available here under `packages.<system>`. The original repository
+remains available with its own Git history. Replace the input reference in
+your host configuration to use the migrated packages:
+
+```nix
+inputs.nix-packages.packages.${pkgs.stdenv.hostPlatform.system}.wechat
+```
+
+App IDs and data under `~/.var/app/` carry over. The sandbox wrappers are
+Linux-only and exported on the architectures their underlying apps support.
+Use `lib.nixpak.common` and `lib.nixpak.fonts` to reuse the shared definitions.
+See [sandbox policy](docs/nixpak-sandbox-policy.md) for the per-app settings.
+The public-cache workflow excludes the imported proprietary apps. Their package
+outputs remain available for your own builds.
