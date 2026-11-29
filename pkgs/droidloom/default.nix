@@ -134,6 +134,7 @@ in
           ];
           nativeCheckInputs = with pkgs; [
             attr
+            dbus
             e2fsprogs
             erofs-utils
             fakeroot
