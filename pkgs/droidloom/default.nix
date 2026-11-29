@@ -190,6 +190,11 @@ in
             substituteInPlace tools/droidloom-gapps/src/import.rs \
               --replace-fail 'prefix.starts_with("Signer #")' \
                 'prefix.starts_with("Signer #") || matches!(*prefix, "V1 Signer:" | "V2 Signer:" | "V3 Signer:" | "V3.0 Signer:" | "V3.1 Signer:" | "V4 Signer:")'
+            # The sticky bit protects root-owned store entries from replacement
+            # by nixbld. Keep checking ownership and permissions below the store.
+            substituteInPlace runtime/droidloom-supervisor/src/gapps.rs \
+              --replace-fail 'meta.mode() & 0o022 != 0' \
+                '(meta.mode() & 0o022 != 0 && !(entry == Path::new("${builtins.storeDir}") && meta.is_dir() && meta.mode() & 0o1002 == 0o1000))'
             # mkfs.erofs treats SOURCE_DATE_EPOCH as a request to clamp every
             # inode timestamp, overriding the upstream metadata-preserving flags.
             substituteInPlace tools/droidloom-gapps/src/erofs.rs \
