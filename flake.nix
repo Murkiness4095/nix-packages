@@ -42,38 +42,5 @@
     };
   };
 
-  outputs =
-    inputs@{ flake-parts, ... }:
-    flake-parts.lib.mkFlake { inherit inputs; } (
-      { lib, ... }: {
-        options.flake.lib = lib.mkOption { type = lib.types.attrsOf lib.types.raw; };
-        config.systems = [
-          "x86_64-linux"
-          "aarch64-linux"
-          "aarch64-darwin"
-        ];
-
-        imports = [
-          inputs.treefmt-nix.flakeModule
-          ./modules/denial.nix
-          ./modules/droidloom.nix
-          ./pkgs/denial.nix
-          ./pkgs/dingtalk-unwrapped.nix
-          ./pkgs/droidloom.nix
-          ./pkgs/nixpak
-          ./pkgs/onekey-wallet
-          ./pkgs/omp-gui.nix
-          ./pkgs/tern.nix
-        ];
-
-        config.perSystem = {
-          treefmt = {
-            projectRootFile = "flake.nix";
-            programs.nixfmt.enable = true;
-            flakeCheck = true;
-            flakeFormatter = true;
-          };
-        };
-      }
-    );
+  outputs = inputs: inputs.flake-parts.lib.mkFlake { inherit inputs; } ./flake;
 }

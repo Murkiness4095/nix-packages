@@ -31,7 +31,7 @@ in
       ...
     }@args:
     assert lib.assertMsg (builtins.hasAttr system assets) "Unsupported Droidloom system: ${system}";
-    inputs.nixpkgs.legacyPackages.${system}.callPackage ./droidloom/gapps.nix { } (
+    inputs.nixpkgs.legacyPackages.${system}.callPackage ./gapps.nix { } (
       (builtins.removeAttrs args [ "system" ]) // { inherit droidloom; }
     );
 
@@ -98,7 +98,7 @@ in
           pname = "droidloom";
           version = "${version}-${release}";
           src = source;
-          patches = [ ./droidloom/nixos-gapps.patch ];
+          patches = [ ./nixos-gapps.patch ];
           cargoLock.lockFile = source + "/Cargo.lock";
           cargoBuildFlags = [
             "--bins"

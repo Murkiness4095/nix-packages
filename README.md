@@ -31,6 +31,15 @@ Create a write token for the cache in Cachix and store it as the
 `gh secret set CACHIX_AUTH_TOKEN` and paste the token at the prompt. Hosts
 downloading from the public cache only need the URL and public key above.
 
+## Repository layout
+
+- `flake/` defines supported systems, formatting and shared flake outputs.
+- `pkgs/` holds package definitions. A single-file package uses `<name>.nix`; a
+  package with patches, scripts or data files uses `<name>/default.nix`. NixPak
+  wrappers and their shared sandbox policy live in `pkgs/nixpak/`.
+- `modules/` exports the NixOS modules that configure and enable packages.
+
+
 ## Tern
 
 Tern's upstream artifact requires an authenticated Stencil session. The public
