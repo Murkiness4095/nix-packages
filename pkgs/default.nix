@@ -7,6 +7,7 @@
     ./oh-my-pi
     ./omp-gui
     ./onekey-wallet
+    ./steam-aarch64
     ./tern
   ];
 }

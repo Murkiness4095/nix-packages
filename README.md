@@ -137,3 +137,29 @@ Use `lib.nixpak.common` and `lib.nixpak.fonts` to reuse the shared definitions.
 See [sandbox policy](docs/nixpak-sandbox-policy.md) for the per-app settings.
 The public-cache workflow excludes the imported proprietary apps. Their package
 outputs remain available for your own builds.
+
+## Oh My Pi and ARM64 Steam
+
+Use the same package input for the Oh My Pi CLI:
+
+```nix
+inputs.nix-packages.packages.${pkgs.stdenv.hostPlatform.system}.oh-my-pi
+```
+
+The CLI is available on x86-64 Linux, ARM64 Linux and Apple Silicon macOS.
+Use `omp-gui` for the separate GUI package.
+
+On ARM64 NixOS, import and enable the native Steam client:
+
+```nix
+{
+  imports = [ inputs.nix-packages.nixosModules.steam-aarch64 ];
+  programs.steam-aarch64.enable = true;
+}
+```
+
+This uses the pinned [ARM Steam recipe](https://github.com/kossLAN/steam-aarch64-nix)
+with this repository's nixpkgs and its GTK2 compatibility setting. If you
+previously overrode `programs.steam-aarch64.package` to call the old flake's
+recipe, remove that override to use the module's default. The ARM Steam
+package is excluded from the public cache workflow.

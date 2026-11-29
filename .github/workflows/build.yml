@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           nix eval --json ".#packages.$SYSTEM" --apply builtins.attrNames |
-            jq -r '. - ["tern", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"] | .[]' \
+            jq -r '. - ["tern", "steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"] | .[]' \
             > "$RUNNER_TEMP/package-names"
           : > "$RUNNER_TEMP/store-paths"
           failed=0

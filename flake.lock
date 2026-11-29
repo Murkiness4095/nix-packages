@@ -220,7 +220,25 @@
         "nixpak": "nixpak",
         "nixpkgs": "nixpkgs",
         "nvfetcher": "nvfetcher",
+        "steam-aarch64-source": "steam-aarch64-source",
         "treefmt-nix": "treefmt-nix"
+      }
+    },
+    "steam-aarch64-source": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1791213365,
+        "narHash": "sha256-M1JsxFBncYd/Ck3iL/BmdGlFG3aOODhdq3W5Zx2M/wM=",
+        "owner": "kossLAN",
+        "repo": "steam-aarch64-nix",
+        "rev": "4a76a87366a519ca4fa7a5c00a9b419ee367c3cd",
+        "type": "github"
+      },
+      "original": {
+        "owner": "kossLAN",
+        "repo": "steam-aarch64-nix",
+        "rev": "4a76a87366a519ca4fa7a5c00a9b419ee367c3cd",
+        "type": "github"
       }
     },
     "systems": {

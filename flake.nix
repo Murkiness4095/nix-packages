@@ -36,6 +36,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-compat.follows = "";
     };
+    steam-aarch64-source = {
+      url = "github:kossLAN/steam-aarch64-nix/4a76a87366a519ca4fa7a5c00a9b419ee367c3cd";
+      flake = false;
+    };
     treefmt-nix = {
       url = "github:numtide/treefmt-nix";
       inputs.nixpkgs.follows = "nixpkgs";
