@@ -29,6 +29,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       SYSTEM: ${{ matrix.system }}
+      MAX_CACHE_OUTPUT_BYTES: 2147483648 # 2 GiB uncompressed NAR per build output
       REQUESTED_PACKAGES: ${{ inputs.packages }}
     steps:
       - uses: actions/checkout@v4
@@ -61,10 +62,19 @@ jobs:
           : > "$RUNNER_TEMP/store-paths"
           failed=0
           while IFS= read -r package; do
-            if ! nix build -L --no-link --print-out-paths ".#packages.$SYSTEM.$package" \
-                >> "$RUNNER_TEMP/store-paths"; then
+            if ! outputs=$(nix build -L --no-link --print-out-paths ".#packages.$SYSTEM.$package"); then
               failed=1
+              continue
             fi
+            while IFS= read -r output; do
+              size=$(nix-store --query --size "$output")
+              if (( size > MAX_CACHE_OUTPUT_BYTES )); then
+                echo "::error::$package ($SYSTEM) output is ${size} bytes and exceeds the Cachix upload limit of ${MAX_CACHE_OUTPUT_BYTES} bytes."
+                failed=1
+                continue
+              fi
+              printf '%s\n' "$output" >> "$RUNNER_TEMP/store-paths"
+            done <<< "$outputs"
           done < "$RUNNER_TEMP/package-names"
           exit "$failed"
 
