@@ -30,19 +30,24 @@ in
 
         dontUnpack = true;
         dontFixup = true;
-        nativeBuildInputs = lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.patchelf;
         installPhase = ''
           runHook preInstall
-          install -Dm755 "$src" "$out/bin/omp"
-          ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
-            # Preserve the embedded Bun payload while setting the Linux loader.
-            patchelf --set-interpreter ${pkgs.stdenv.cc.bintools.dynamicLinker} \
-              --set-rpath ${
-                lib.makeLibraryPath [
-                  pkgs.glibc
-                  pkgs.stdenv.cc.cc.lib
-                ]
-              } "$out/bin/omp"
+          ${if pkgs.stdenv.hostPlatform.isLinux then ''
+            # Rewriting the ELF binary corrupts its embedded Bun payload.
+            install -Dm755 "$src" "$out/libexec/omp"
+            mkdir -p "$out/bin"
+            cat > "$out/bin/omp" <<EOF
+          #!${pkgs.runtimeShell}
+          exec "${pkgs.stdenv.cc.bintools.dynamicLinker}" --library-path "${
+            lib.makeLibraryPath [
+              pkgs.glibc
+              pkgs.stdenv.cc.cc.lib
+            ]
+          }" "$out/libexec/omp" "\$@"
+          EOF
+            chmod +x "$out/bin/omp"
+          '' else ''
+            install -Dm755 "$src" "$out/bin/omp"
           ''}
           runHook postInstall
         '';
@@ -50,7 +55,9 @@ in
         doInstallCheck = true;
         installCheckPhase = ''
           runHook preInstallCheck
-          HOME="$TMPDIR" "$out/bin/omp" --version | grep -F '${version}'
+          versionOutput=$(HOME="$TMPDIR" "$out/bin/omp" --version)
+          echo "$versionOutput"
+          echo "$versionOutput" | grep -F '${version}'
           runHook postInstallCheck
         '';
 
