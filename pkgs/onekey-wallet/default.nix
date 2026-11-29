@@ -106,6 +106,8 @@
           export YARN_APPROVED_GIT_REPOSITORIES='**'
           export YARN_ENABLE_SCRIPTS=1
           export YARN_NPM_MINIMAL_AGE_GATE=0
+          # Git dependencies may invoke an older Yarn to pack their checkout.
+          export YARN_ENABLE_STRICT_SETTINGS=0
           export npm_config_nodedir=${pkgs.nodejs_22}
           export npm_config_node_gyp=${pkgs.nodejs_22}/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js
 
