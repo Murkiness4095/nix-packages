@@ -66,6 +66,7 @@
           git
           python3
           pkg-config
+          rsync
           autoPatchelfHook
           makeWrapper
         ];
@@ -119,7 +120,10 @@
             chmod -R u+w .yarn/checkouts
           fi
 
-          # Allow Yarn to record the platform-specific install state.
+          # Materialize dependencies first so Node shebangs are usable in the sandbox
+          # when Yarn runs their lifecycle scripts.
+          yarn install --mode=skip-builds
+          patchShebangs --build node_modules
           yarn install --inline-builds
         '';
 
