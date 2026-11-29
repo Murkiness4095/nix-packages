@@ -101,7 +101,7 @@ in
             -e "s|/usr/bin/droidloom|$out/bin/droidloom|g" \
             -e 's|/usr/bin/pkexec|/run/wrappers/bin/pkexec|g' \
             -e 's|/usr/bin/adb|${pkgs.android-tools}/bin/adb|g' \
-            -e 's|/usr/bin/getent|${pkgs.glibc.bin}/bin/getent|g' \
+            -e 's|/usr/bin/getent|${pkgs.getent}/bin/getent|g' \
             -e 's|/usr/bin/runuser|${pkgs.util-linux}/bin/runuser|g' \
             -e 's|/usr/bin/nsenter|${pkgs.util-linux}/bin/nsenter|g' \
             -e 's|/usr/bin/systemctl|${pkgs.systemd}/bin/systemctl|g' \
