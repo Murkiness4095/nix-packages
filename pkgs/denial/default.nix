@@ -133,6 +133,7 @@ in
           dontStrip = true;
           dontPatchELF = true;
           dontAutoPatchelf = true;
+          passthru.providedSessions = [ "denial" ];
           postFixup = ''
             autoPatchelf "$out/lib/denial" "$out/lib/denial-apps"
           '';
