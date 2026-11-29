@@ -155,9 +155,10 @@
           mkdir -p $appDir $resDir/static/images/icons $resDir/bin $out/share/applications $out/share/icons/hicolor/512x512/apps
           cp -r $appBuild/dist $appDir/dist
           cp -r $appBuild/build $appDir/build
-          cp -a node_modules $appDir/node_modules
-          # Yarn's workspace symlinks are relative to the monorepo root.
-          cp -a apps packages "$appDir/"
+          # Platform bridge binaries are shipped separately via extraResources.
+          rm -rf "$appDir/build/static/bin"
+          find "$appDir/dist" "$appDir/build" -type f -name '*.map' -delete
+          node ${./install-runtime-deps.cjs} "$appBuild" "$appDir"
 
           substituteInPlace $appBuild/package.json \
             --replace-fail '"version": "1.0.0"' '"version": "${version}"'
