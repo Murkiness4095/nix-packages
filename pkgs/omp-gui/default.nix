@@ -17,7 +17,7 @@
         config.allowUnfree = true;
       };
 
-      version = "1.1.0";
+      version = "1.2.1";
       pname = "omp-gui";
       owner = "nornzach";
       repo = "oh-my-pi-gui";
@@ -27,8 +27,8 @@
       # each release asset. Update the version and these hashes when upstream
       # ships a new release.
       hashes = {
-        appimage = "sha256-aAtzNXHQFyj/qChBzGweZ/iHdpeQADczpeof4e+8TQs=";
-        dmg = "sha256-W3f+9ob/o3KW4nIy4CQdXBSwFSWsUf+HvKtSn4gbHoY=";
+        appimage = "sha256-HreRaEXIBBPJAHu+cGaeLiVAJu4FdKoZwr2bes8BBR4=";
+        dmg = "sha256-V/bQkJF5i3x0vzyBymuE7tDJrGo+ptDKhwfQ1b0yhcw=";
       };
 
       meta = {
