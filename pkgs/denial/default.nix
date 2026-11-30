@@ -126,7 +126,20 @@ in
                   pkgs.systemd
                   pkgs.xwayland
                 ]
-              }
+              }${lib.optionalString (system == "aarch64-linux") ''
+                \
+                --run '
+                  # Flutter Vulkan crashes in Turnip on Xiaomi sheng during startup.
+                  if [[ -r /proc/device-tree/compatible && ! -v DENIAL_NO_VULKAN ]]; then
+                    while IFS= read -r -d "" compatible; do
+                      if [[ "$compatible" == xiaomi,sheng ]]; then
+                        export DENIAL_NO_VULKAN=1
+                        break
+                      fi
+                    done < /proc/device-tree/compatible
+                  fi
+                '
+              ''}
             runHook postInstall
           '';
 
