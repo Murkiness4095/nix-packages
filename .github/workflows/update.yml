@@ -24,11 +24,13 @@ jobs:
       fail-fast: false
       matrix:
         package:
+          - brave-origin
           - denial
           - dingtalk-unwrapped
           - droidloom
           - oh-my-pi
           - omp-gui
+          - omp-studio
           - onekey-wallet
           - steam-aarch64
           # NixPak apps share the nixpkgs package set and sandbox implementation.

@@ -63,12 +63,27 @@ def pin_input(name, url):
 
 def github_release(package, text):
     repos = {
+        "brave-origin": "brave/brave-browser",
         "denial": "denialwm/denial",
         "oh-my-pi": "can1357/oh-my-pi",
         "omp-gui": "nornzach/oh-my-pi-gui",
+        "omp-studio": "the-snowpear/omp-studio",
     }
     repo = repos[package]
-    if package == "denial":
+    if package == "brave-origin":
+        versions = {
+            run("curl", "-fsSL", "--retry", "2", "--retry-all-errors", "--max-time", "30",
+                f"https://versions.brave.com/latest/origin-release-{platform}.version")
+            for platform in ("linux-x64", "linux-arm64", "macos-arm64")
+        }
+        # Wait for the stable release to reach all packaged platforms.
+        if len(versions) != 1:
+            return text
+        version = versions.pop()
+        if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            raise ValueError(f"Unexpected Brave Origin version: {version}")
+        release = github(f"{repo}/releases/tags/v{version}")
+    elif package == "denial":
         # Upstream marks its numbered releases as prereleases.
         releases = github(f"{repo}/releases?per_page=30")
         release = max(
@@ -90,6 +105,13 @@ def github_release(package, text):
     elif package == "omp-gui":
         text = field(text, "appimage", digest(assets, f"omp-{version}.AppImage"))
         text = field(text, "dmg", digest(assets, f"omp-{version}-arm64.dmg"))
+    elif package == "omp-studio":
+        text = field(text, "appimage", digest(assets, f"OMP-Studio-{version}-linux-x64.AppImage"))
+        text = field(text, "dmg", digest(assets, f"OMP-Studio-{version}-macos-arm64.dmg"))
+    elif package == "brave-origin":
+        for arch in ("amd64", "arm64"):
+            text = field(text, arch, digest(assets, f"brave-origin_{version}_{arch}.deb"))
+        text = field(text, "dmg", digest(assets, "Brave-Origin-arm64.dmg"))
     else:
         for arch in ("x86_64", "aarch64"):
             shell = digest(assets, f"denial-{version}-1-{arch}.pkg.tar.zst", hex_hash=True)
