@@ -1,0 +1,14 @@
+# 打包和发布约定
+
+- 每个包放在 `pkgs/<name>/default.nix`，在 `pkgs/default.nix` 注册，并提供 `packages.<system>.<name>`。
+- 优先覆盖 `aarch64-darwin`、`aarch64-linux` 和 `x86_64-linux`。二进制包按上游实际发布的平台导出，并在 `meta.platforms` 中列出。
+- 使用官方发布资产和固定 SHA-256。二进制包的 `meta` 应注明主页、许可证、主程序和二进制来源。
+- 新增具有稳定发布源的软件包时，在 `.github/scripts/update-packages.py` 和 `.github/workflows/update.yml` 注册自动更新。更新任务每天北京时间 04:23 触发，候选更新通过 CI 构建后才进入 `main`。
+- Droidloom 和 Droidloom GApps 保留原有构建验证，且不发布到 Cachix。缓存发布名单及大小限制以 `.github/workflows/build.yml` 为准。
+
+| 二进制包 | x86_64-linux | aarch64-linux | aarch64-darwin |
+| --- | --- | --- | --- |
+| OMP Studio | AppImage | 上游仅提供远程运行环境 | DMG |
+| Brave Origin | DEB | DEB | DMG |
+
+OMP Studio 的 Linux 桌面版需要 x86-64-v3（AVX2）。
