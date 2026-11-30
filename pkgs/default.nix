@@ -1,5 +1,6 @@
 {
   imports = [
+    ./brave-origin
     ./denial
     ./dingtalk-unwrapped
     ./droidloom
