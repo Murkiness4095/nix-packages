@@ -132,7 +132,25 @@ jobs:
             echo "::notice::main advanced during validation. The next update run will validate a fresh candidate."
             exit 0
           fi
-          test "$(gh pr view "$branch" --json state,headRefOid --jq '.state + " " + .headRefOid')" = "OPEN $head"
+          pr=$(gh pr view "$branch" --json number,state,headRefOid --jq '[.number, .state, .headRefOid] | @tsv')
+          read -r pr_number pr_state pr_head <<< "$pr"
+          test "$pr_state $pr_head" = "OPEN $head"
           git push origin "$head:refs/heads/main"
           # The workflow token's push does not trigger push-based workflows.
           gh workflow run build.yml --ref main
+
+          # GitHub can take a moment to mark a fast-forwarded PR as merged.
+          for _ in {1..5}; do
+            if [[ "$(gh pr view "$pr_number" --json state --jq .state)" == MERGED ]]; then
+              ref="refs/heads/$branch"
+              remote_head=$(git ls-remote --heads origin "$ref" | cut -f1)
+              if [[ "$remote_head" == "$head" ]]; then
+                # Delete only the exact candidate that CI built and main received.
+                if ! git push --force-with-lease="$ref:$head" origin ":$ref"; then
+                  echo "::notice::Candidate branch changed, was already deleted, or is protected."
+                fi
+              fi
+              break
+            fi
+            sleep 2
+          done
