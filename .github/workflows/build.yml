@@ -68,16 +68,14 @@ jobs:
               failed=1
               continue
             fi
-            limit=$MAX_CACHE_OUTPUT_BYTES
             case "$package:$SYSTEM" in
-              droidloom:aarch64-linux) limit=4294967296 ;; # Bundled Android partition images
               denial:*|onekey-wallet:*) ;; # Compile downstream from source
               *) continue ;; # Keep building, but fetch vendor binaries from upstream
             esac
             while IFS= read -r output; do
               size=$(nix-store --query --size "$output")
-              if (( size > limit )); then
-                echo "::error::$package ($SYSTEM) output is ${size} bytes and exceeds the Cachix upload limit of ${limit} bytes."
+              if (( size > MAX_CACHE_OUTPUT_BYTES )); then
+                echo "::error::$package ($SYSTEM) output is ${size} bytes and exceeds the Cachix upload limit of ${MAX_CACHE_OUTPUT_BYTES} bytes."
                 failed=1
                 continue
               fi
