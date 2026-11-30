@@ -182,9 +182,13 @@ in
               --replace-fail /etc/polkit-1/rules.d/49-droidloom.rules /etc/droidloom/49-droidloom.rules
             substituteInPlace runtime/droidloom-supervisor/src/adb_tests.rs \
               --replace-fail '#!/bin/sh' '#!${pkgs.runtimeShell}'
-            substituteInPlace graphics/droidloom-wayland/src/notifications/tests.rs \
-              --replace-fail '"--session", "--nofork"' \
-                '"--config-file=${pkgs.dbus}/share/dbus-1/session.conf", "--nofork"'
+            for dbusTests in graphics/droidloom-wayland/src/{notifications,media}/tests.rs; do
+              # The media suite was added after release 51.
+              [[ -f "$dbusTests" ]] || continue
+              substituteInPlace "$dbusTests" \
+                --replace-fail '"--session", "--nofork"' \
+                  '"--config-file=${pkgs.dbus}/share/dbus-1/session.conf", "--nofork"'
+            done
             # Recent apksigner versions label verified signers by scheme.
             # Keep Source Stamp Signer separate from APK signer identities.
             substituteInPlace tools/droidloom-gapps/src/import.rs \
