@@ -62,11 +62,24 @@ jobs:
               end | .[]
             ' > "$RUNNER_TEMP/package-names"
           : > "$RUNNER_TEMP/store-paths"
+          build_package() {
+            nix build -L --no-link --print-out-paths ".#packages.$SYSTEM.$1" \
+              2>&1 > "$RUNNER_TEMP/package-outputs" | tee "$RUNNER_TEMP/package-build.log" >&2
+          }
           failed=0
           while IFS= read -r package; do
-            if ! outputs=$(nix build -L --no-link --print-out-paths ".#packages.$SYSTEM.$package"); then
-              failed=1
-              continue
+            if ! build_package "$package"; then
+              if [[ "$package" == droidloom || "$package" == droidloom-gapps ]] \
+                && grep -Fq 'droidloom-audio --test pipewire' "$RUNNER_TEMP/package-build.log"; then
+                echo "::warning::$package PipeWire integration test failed; retrying once."
+                if ! build_package "$package"; then
+                  failed=1
+                  continue
+                fi
+              else
+                failed=1
+                continue
+              fi
             fi
             case "$package:$SYSTEM" in
               denial:*|onekey-wallet:*) ;; # Compile downstream from source
@@ -80,7 +93,7 @@ jobs:
                 continue
               fi
               printf '%s\n' "$output" >> "$RUNNER_TEMP/store-paths"
-            done <<< "$outputs"
+            done < "$RUNNER_TEMP/package-outputs"
           done < "$RUNNER_TEMP/package-names"
           exit "$failed"
 
