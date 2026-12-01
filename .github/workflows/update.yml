@@ -10,6 +10,7 @@ permissions:
   checks: read
   contents: write
   pull-requests: write
+  statuses: write
 
 concurrency:
   group: package-updates
@@ -142,7 +143,21 @@ jobs:
               fi
             fi
           done <<< "$old_candidates"
-          gh run watch "$run_id" --exit-status --interval 30
+          set_candidate_status() {
+            gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$head" \
+              -f state="$1" \
+              -f context="package-update/candidate-build" \
+              -f description="$2" \
+              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id" \
+              --silent
+          }
+          set_candidate_status pending "Candidate build is waiting or running"
+          if gh run watch "$run_id" --exit-status --interval 30; then
+            set_candidate_status success "Candidate build passed"
+          else
+            set_candidate_status failure "Candidate build did not pass"
+            exit 1
+          fi
 
           # Only publish the exact commit CI built, while main still points to
           # its tested parent. A concurrent main update wins the fast-forward race.
