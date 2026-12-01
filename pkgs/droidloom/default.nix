@@ -129,6 +129,9 @@ in
             "-p"
             name
           ]) hostCrates;
+          # Isolated PipeWire graphs still share the runner's CPU. Run tests
+          # serially so competing graphs do not underrun short audio periods.
+          dontUseCargoParallelTests = true;
           # These integration tests need kernel facilities outside the Nix build sandbox.
           checkFlags =
             lib.concatMap
