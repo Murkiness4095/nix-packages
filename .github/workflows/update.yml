@@ -69,6 +69,7 @@ jobs:
           set -euo pipefail
           change=$({ git rev-parse HEAD; git diff --binary; } | git hash-object --stdin)
           branch="updates/$PACKAGE-${change:0:12}"
+          gh auth setup-git
           found=$(git ls-remote --heads origin "refs/heads/$branch")
           if [[ -n "$found" ]]; then
             printf 'Existing candidate: %s\n' "$branch" >> "$GITHUB_STEP_SUMMARY"
@@ -82,7 +83,6 @@ jobs:
               *) title="build(packages/$PACKAGE): update upstream release" ;;
             esac
             git commit -m "$title"
-            gh auth setup-git
             git push origin "HEAD:refs/heads/$branch"
           fi
 
@@ -120,6 +120,28 @@ jobs:
           fi
           printf '[Candidate build](%s/%s/actions/runs/%s)\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$run_id" >> "$GITHUB_STEP_SUMMARY"
+          # Retire older bot candidates once this replacement has a build.
+          current_pr=$(gh pr view "$branch" --json number --jq .number)
+          old_candidates=$(gh pr list --state open --base main --limit 100 \
+            --json number,author,isCrossRepository,headRefName,headRefOid,title \
+            | jq -r --argjson current "$current_pr" --arg package "$PACKAGE" '
+                .[] | select(.number < $current and .author.login == "app/github-actions"
+                  and (.isCrossRepository | not) and .title == ("Update " + $package)
+                  and (.headRefName | test("^updates/" + $package + "-[0-9a-f]{12}$")))
+                | [.number, .headRefName, .headRefOid] | @tsv')
+          while IFS=$'\t' read -r old_pr old_branch old_head; do
+            [[ -n "$old_pr" ]] || continue
+            if [[ "$(gh pr list --state open --base "$old_branch" --limit 1 --json number --jq length)" != 0 ]]; then
+              continue
+            fi
+            old_ref="refs/heads/$old_branch"
+            if [[ "$(git ls-remote --heads origin "$old_ref" | cut -f1)" == "$old_head" ]] \
+              && gh pr close "$old_pr"; then
+              if ! git push --force-with-lease="$old_ref:$old_head" origin ":$old_ref"; then
+                echo "::notice::Superseded candidate branch changed or is protected."
+              fi
+            fi
+          done <<< "$old_candidates"
           gh run watch "$run_id" --exit-status --interval 30
 
           # Only publish the exact commit CI built, while main still points to
@@ -127,7 +149,6 @@ jobs:
           git fetch --no-tags origin "refs/heads/$branch"
           test "$(git rev-parse FETCH_HEAD)" = "$head"
           base=$(git rev-parse "$head^")
-          gh auth setup-git
           if [[ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$base" ]]; then
             echo "::notice::main advanced during validation. The next update run will validate a fresh candidate."
             exit 0
