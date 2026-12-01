@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       packages:
-        description: Comma-separated package names, all, or empty for the public set
+        description: Comma-separated package names, nixpak, all, or empty for the public set
         required: false
         type: string
 
@@ -19,14 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - system: x86_64-linux
-            runner: ubuntu-24.04
-          - system: aarch64-linux
-            runner: ubuntu-24.04-arm
-          - system: aarch64-darwin
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
+        system: ${{ fromJSON(inputs.packages == 'nixpak' && '["x86_64-linux","aarch64-linux"]' || '["x86_64-linux","aarch64-linux","aarch64-darwin"]') }}
+    runs-on: ${{ fromJSON('{"x86_64-linux":"ubuntu-24.04","aarch64-linux":"ubuntu-24.04-arm","aarch64-darwin":"macos-15"}')[matrix.system] }}
     env:
       SYSTEM: ${{ matrix.system }}
       MAX_CACHE_OUTPUT_BYTES: 2147483648 # 2 GiB uncompressed NAR per build output
@@ -51,12 +45,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          nixpak_packages=$(git ls-files 'pkgs/nixpak/*/default.nix' \
+            | cut -d / -f 3 | paste -sd, -)
           nix eval --json ".#packages.$SYSTEM" --apply builtins.attrNames |
-            jq -r --arg requested "$REQUESTED_PACKAGES" '
+            jq -r --arg requested "$REQUESTED_PACKAGES" --arg nixpak "$nixpak_packages" '
               if $requested == "" then
                 . - ["tern", "steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"]
               elif $requested == "all" then
                 . - ["tern"]
+              elif $requested == "nixpak" then
+                ($nixpak | split(",")) as $selected | map(select(IN($selected[])))
               else
                 ($requested | split(",")) as $selected | map(select(IN($selected[])))
               end | .[]
