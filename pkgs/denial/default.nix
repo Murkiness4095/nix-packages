@@ -61,6 +61,10 @@ in
                 patches = (old.patches or [ ]) ++ [ ./0001-use-standard-orientation-sensor.patch ];
                 patchFlags = [ "-p2" ];
                 nativeCheckInputs = (old.nativeCheckInputs or [ ]) ++ [ pkgs.dbus ];
+                postPatch = (old.postPatch or "") + ''
+                  substituteInPlace src/bin/deniald/orientation_sensor_dbus_tests.rs \
+                    --replace-fail '"--session"' '"--config-file=${pkgs.dbus.out}/share/dbus-1/session.conf"'
+                '';
               }
             );
       in
