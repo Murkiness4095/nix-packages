@@ -15,6 +15,17 @@
 
       appId = "com.tencent.QQ";
       fonts = import ../lib/fonts.nix { inherit pkgs; };
+      qq = pkgs.qq.overrideAttrs (previous: {
+        # Tencent's large signed downloads can reset mid-transfer.
+        src = previous.src.overrideAttrs (
+          source:
+          lib.optionalAttrs (source ? buildCommand) {
+            buildCommand =
+              builtins.replaceStrings [ "curl -fL --retry 3 " ] [ "curl -fL --retry 3 --retry-all-errors " ]
+                source.buildCommand;
+          }
+        );
+      });
 
       # 全部文字（中英文、数字）统一用 霞鹜文楷 Screen；
       # QQ 自带 @font-face 字体：数字走 resources/app/resource/fonts/AppleColorEmoji.ttf
@@ -22,7 +33,7 @@
       # DIN 数字字体换成霞鹜文楷，其余文件全部软链回原包。bin/qq 包装脚本
       # 里的绝对路径一并改写到新包。
       qqPatched = pkgs.runCommandLocal "qq-font-patched" { } ''
-        src=${pkgs.qq}
+        src=${qq}
         mkdir -p $out
         for f in "$src"/*; do
           base=$(basename "$f")
@@ -170,7 +181,7 @@
               exec = "${exePath} %U";
               startupNotify = true;
               terminal = false;
-              icon = "${pkgs.qq}/share/icons/hicolor/512x512/apps/qq.png";
+              icon = "${qq}/share/icons/hicolor/512x512/apps/qq.png";
               type = "Application";
               categories = [
                 "InstantMessaging"
