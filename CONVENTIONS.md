@@ -7,7 +7,7 @@
 - NixPak 源码更新只在两种 Linux 架构构建 `pkgs/nixpak/` 下的封装。nixpkgs 更新继续构建全仓。
 - `updates/<package>-<hash>` 是自动更新的候选分支。仓库启用 PR 合并后删除分支。自动更新通过快进发布时，工作流会等 GitHub 确认 PR 已合并，再清理提交仍与构建结果一致的分支。新版候选启动构建后，会关闭同包的旧机器人 PR，并清理提交未变化的分支。
 - Droidloom 的 PipeWire 集成测试失败时，CI 会重试构建一次。重复失败仍会阻止更新发布。
-- Droidloom 和 Droidloom GApps 保留原有构建验证，且不发布到 Cachix。缓存发布名单及大小限制以 `.github/workflows/build.yml` 为准。
+- Droidloom 和 Droidloom GApps 专项构建只使用 Linux runner，且不发布到 Cachix。缓存发布名单及大小限制以 `.github/workflows/build.yml` 为准。
 
 | 二进制包 | x86_64-linux | aarch64-linux | aarch64-darwin |
 | --- | --- | --- | --- |

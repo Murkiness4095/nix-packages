@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ${{ fromJSON(inputs.packages == 'nixpak' && '["x86_64-linux","aarch64-linux"]' || '["x86_64-linux","aarch64-linux","aarch64-darwin"]') }}
+        system: ${{ fromJSON(contains(fromJSON('["nixpak","droidloom","droidloom-gapps","droidloom,droidloom-gapps","droidloom-gapps,droidloom"]'), inputs.packages) && '["x86_64-linux","aarch64-linux"]' || '["x86_64-linux","aarch64-linux","aarch64-darwin"]') }}
     runs-on: ${{ fromJSON('{"x86_64-linux":"ubuntu-24.04","aarch64-linux":"ubuntu-24.04-arm","aarch64-darwin":"macos-15"}')[matrix.system] }}
     env:
       SYSTEM: ${{ matrix.system }}
