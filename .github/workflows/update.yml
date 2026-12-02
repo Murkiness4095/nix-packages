@@ -7,6 +7,9 @@ on:
     - cron: '23 20 * * 4'
   workflow_dispatch:
     inputs:
+      packages:
+        description: JSON array of package names to check, or empty for the default set
+        type: string
       skip_nixpkgs:
         description: Skip nixpkgs and check all other packages
         type: boolean
@@ -31,19 +34,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package:
-          - brave-origin
-          - denial
-          - dingtalk-unwrapped
-          - droidloom
-          - oh-my-pi
-          - omp-gui
-          - omp-studio
-          - onekey-wallet
-          - steam-aarch64
-          # NixPak apps share the nixpkgs package set and sandbox implementation.
-          - nixpkgs
-          - nixpak
+        package: >-
+          ${{ fromJSON(inputs.packages ||
+          '["brave-origin","denial","dingtalk-unwrapped","droidloom","oh-my-pi",
+          "omp-gui","omp-studio","onekey-wallet","steam-aarch64","nixpkgs","nixpak"]') }}
         exclude:
           - package: ${{ (inputs.skip_nixpkgs || github.event.schedule == '23 20 * * 0-3,5-6') && 'nixpkgs' || '' }}
     env:
