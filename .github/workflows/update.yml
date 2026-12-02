@@ -2,7 +2,9 @@ name: update packages
 
 on:
   schedule:
-    - cron: '23 20 * * *'
+    # 04:23 in Beijing. Thursday UTC is Friday in Beijing.
+    - cron: '23 20 * * 0-3,5-6'
+    - cron: '23 20 * * 4'
   workflow_dispatch:
 
 permissions:
@@ -37,6 +39,8 @@ jobs:
           # NixPak apps share the nixpkgs package set and sandbox implementation.
           - nixpkgs
           - nixpak
+        exclude:
+          - package: ${{ github.event.schedule == '23 20 * * 0-3,5-6' && 'nixpkgs' || '' }}
     env:
       PACKAGE: ${{ matrix.package }}
     steps:
