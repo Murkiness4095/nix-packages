@@ -6,6 +6,11 @@ on:
     - cron: '23 20 * * 0-3,5-6'
     - cron: '23 20 * * 4'
   workflow_dispatch:
+    inputs:
+      skip_nixpkgs:
+        description: Skip nixpkgs and check all other packages
+        type: boolean
+        default: false
 
 permissions:
   actions: write
@@ -40,7 +45,7 @@ jobs:
           - nixpkgs
           - nixpak
         exclude:
-          - package: ${{ github.event.schedule == '23 20 * * 0-3,5-6' && 'nixpkgs' || '' }}
+          - package: ${{ (inputs.skip_nixpkgs || github.event.schedule == '23 20 * * 0-3,5-6') && 'nixpkgs' || '' }}
     env:
       PACKAGE: ${{ matrix.package }}
     steps:
