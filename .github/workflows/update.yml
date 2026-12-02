@@ -33,6 +33,7 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         package: >-
           ${{ fromJSON(inputs.packages ||
@@ -45,6 +46,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Earlier candidates in this run may already have advanced main.
+          ref: main
           persist-credentials: false
       - uses: cachix/install-nix-action@v31
       - name: Refresh upstream sources
