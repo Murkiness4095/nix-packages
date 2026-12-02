@@ -50,11 +50,19 @@ in
             inherit version;
             buildIdentity = version;
           }).overrideAttrs
-            (old: {
-              meta = old.meta // {
-                platforms = builtins.attrNames assets;
-              };
-            });
+            (
+              old:
+              {
+                meta = old.meta // {
+                  platforms = builtins.attrNames assets;
+                };
+              }
+              // lib.optionalAttrs (system == "aarch64-linux") {
+                patches = (old.patches or [ ]) ++ [ ./0001-use-standard-orientation-sensor.patch ];
+                patchFlags = [ "-p2" ];
+                nativeCheckInputs = (old.nativeCheckInputs or [ ]) ++ [ pkgs.dbus ];
+              }
+            );
       in
       {
         packages.denial = pkgs.stdenvNoCC.mkDerivation {
