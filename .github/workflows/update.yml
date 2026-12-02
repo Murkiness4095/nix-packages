@@ -48,6 +48,7 @@ jobs:
         with:
           # Earlier candidates in this run may already have advanced main.
           ref: main
+          fetch-depth: 0
           persist-credentials: false
       - uses: cachix/install-nix-action@v31
       - name: Refresh upstream sources
@@ -77,20 +78,32 @@ jobs:
           branch="updates/$PACKAGE"
           ref="refs/heads/$branch"
           gh auth setup-git
+          base=$(git rev-parse HEAD)
+          if [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" != "$base" ]]; then
+            echo "::notice::main advanced during preparation. The next update run will use its new tip."
+            exit 0
+          fi
           previous_head=$(git ls-remote --heads origin "$ref" | cut -f1)
           previous_candidate=
           if [[ -n "$previous_head" ]]; then
             git fetch --no-tags origin "$ref"
             test "$(git rev-parse FETCH_HEAD)" = "$previous_head"
-            test "$(git show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
+            if ! git merge-base --is-ancestor "$previous_head" "$base"; then
+              test "$(git show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
+            fi
             if git show -s --format=%B FETCH_HEAD | grep -Fx '[skip ci]' >/dev/null; then
               previous_candidate=$(git show -s --format='%P %T' FETCH_HEAD)
             fi
           fi
           git add -u -- flake.nix flake.lock pkgs/
-          if [[ "$previous_candidate" == "$(git rev-parse HEAD) $(git write-tree)" ]]; then
+          if [[ "$previous_candidate" == "$base $(git write-tree)" ]]; then
             head="$previous_head"
           else
+            if [[ -z "$previous_head" ]]; then
+              # Anchor a new ref at a commit already on GitHub before adding the package change.
+              git push --force-with-lease="$ref:" origin "$base:$ref"
+              previous_head="$base"
+            fi
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             case "$PACKAGE" in
