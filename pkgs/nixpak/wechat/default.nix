@@ -17,13 +17,25 @@
       fonts = import ../lib/fonts.nix { inherit pkgs; };
       wxFonts = fonts.mk { name = "wechat-fonts-env"; };
 
+      wechat =
+        if pkgs.wechat.version == "4.1.13.29" then
+          pkgs.wechat.overrideAttrs (previous: {
+            # The archived copies differ from the verified Tencent downloads.
+            src = pkgs.fetchurl {
+              inherit (previous.passthru.source.src) hash;
+              url = previous.passthru.source.upstream.url;
+            };
+          })
+        else
+          pkgs.wechat;
+
       wrapped = mkNixPak {
         config =
           { sloth, ... }:
           {
             imports = [ ../common.nix ];
             app.binPath = "bin/wechat";
-            app.package = pkgs.wechat;
+            app.package = wechat;
             flatpak.appId = appId;
             dbus.policies."org.freedesktop.StatusNotifierItem-10-1" = "own";
             dbus.policies."org.freedesktop.StatusNotifierItem-10-2" = "own";
@@ -107,7 +119,7 @@
               exec = "${exePath} %U";
               startupNotify = true;
               terminal = false;
-              icon = "${pkgs.wechat}/share/icons/hicolor/256x256/apps/wechat.png";
+              icon = "${wechat}/share/icons/hicolor/256x256/apps/wechat.png";
               type = "Application";
               categories = [
                 "InstantMessaging"
