@@ -104,7 +104,12 @@ jobs:
           exit "$failed"
 
       - name: Publish successful builds to Cachix
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        if: >-
+          ${{ !cancelled() && (
+            (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
+            (success() && github.event_name == 'workflow_dispatch' &&
+              github.actor == 'github-actions[bot]' && startsWith(github.ref, 'refs/heads/updates/'))
+          ) }}
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
         shell: bash
