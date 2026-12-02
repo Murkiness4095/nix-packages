@@ -80,7 +80,9 @@ jobs:
             git fetch --no-tags origin "$ref"
             test "$(git rev-parse FETCH_HEAD)" = "$previous_head"
             test "$(git show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
-            previous_candidate=$(git show -s --format='%P %T' FETCH_HEAD)
+            if git show -s --format=%B FETCH_HEAD | grep -Fx '[skip ci]' >/dev/null; then
+              previous_candidate=$(git show -s --format='%P %T' FETCH_HEAD)
+            fi
           fi
           git add -u -- flake.nix flake.lock pkgs/
           if [[ "$previous_candidate" == "$(git rev-parse HEAD) $(git write-tree)" ]]; then
@@ -92,7 +94,9 @@ jobs:
               nixpkgs|nixpak) title="build(flakes): update $PACKAGE" ;;
               *) title="build(packages/$PACKAGE): update upstream release" ;;
             esac
-            git commit --author 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' -m "$title"
+            # The explicit candidate build and status replace the PR-triggered run.
+            git commit --author 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' \
+              -m "$title" -m '[skip ci]'
             head=$(git rev-parse HEAD)
             # Keep the PR while refreshing its one-commit candidate against main.
             git push --force-with-lease="$ref:$previous_head" origin "$head:$ref"
