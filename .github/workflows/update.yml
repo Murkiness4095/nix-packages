@@ -71,33 +71,39 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          change=$({ git rev-parse HEAD; git diff --binary; } | git hash-object --stdin)
-          branch="updates/$PACKAGE-${change:0:12}"
+          branch="updates/$PACKAGE"
+          ref="refs/heads/$branch"
           gh auth setup-git
-          found=$(git ls-remote --heads origin "refs/heads/$branch")
-          if [[ -n "$found" ]]; then
-            printf 'Existing candidate: %s\n' "$branch" >> "$GITHUB_STEP_SUMMARY"
+          previous_head=$(git ls-remote --heads origin "$ref" | cut -f1)
+          previous_candidate=
+          if [[ -n "$previous_head" ]]; then
+            git fetch --no-tags origin "$ref"
+            test "$(git rev-parse FETCH_HEAD)" = "$previous_head"
+            test "$(git show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
+            previous_candidate=$(git show -s --format='%P %T' FETCH_HEAD)
+          fi
+          git add -u -- flake.nix flake.lock pkgs/
+          if [[ "$previous_candidate" == "$(git rev-parse HEAD) $(git write-tree)" ]]; then
+            head="$previous_head"
           else
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git switch -c "$branch"
-            git add -u -- flake.nix flake.lock pkgs/
             case "$PACKAGE" in
               nixpkgs|nixpak) title="build(flakes): update $PACKAGE" ;;
               *) title="build(packages/$PACKAGE): update upstream release" ;;
             esac
-            git commit -m "$title"
-            git push origin "HEAD:refs/heads/$branch"
+            git commit --author 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' -m "$title"
+            head=$(git rev-parse HEAD)
+            # Keep the PR while refreshing its one-commit candidate against main.
+            git push --force-with-lease="$ref:$previous_head" origin "$head:$ref"
           fi
 
-          head=$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)
-          prs=$(gh pr list --state all --head "$branch" --base main --limit 1 --json state --jq '.[0].state // ""')
-          if [[ "$prs" == CLOSED || "$prs" == MERGED ]]; then
-            exit 0
-          fi
-          if [[ -z "$prs" ]]; then
+          current_pr=$(gh pr list --state open --head "$branch" --base main \
+            --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // ""')
+          if [[ -z "$current_pr" ]]; then
             gh pr create --base main --head "$branch" --title "Update $PACKAGE" \
               --body "Scheduled update. The bot fast-forwards main only after the candidate build succeeds."
+            current_pr=$(gh pr view "$branch" --json number --jq .number)
           fi
 
           find_run() {
@@ -124,8 +130,7 @@ jobs:
           fi
           printf '[Candidate build](%s/%s/actions/runs/%s)\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$run_id" >> "$GITHUB_STEP_SUMMARY"
-          # Retire older bot candidates once this replacement has a build.
-          current_pr=$(gh pr view "$branch" --json number --jq .number)
+          # Retire candidates from the previous hash-suffixed branch scheme.
           old_candidates=$(gh pr list --state open --base main --limit 100 \
             --json number,author,isCrossRepository,headRefName,headRefOid,title \
             | jq -r --argjson current "$current_pr" --arg package "$PACKAGE" '
@@ -171,17 +176,14 @@ jobs:
             echo "::notice::main advanced during validation. The next update run will validate a fresh candidate."
             exit 0
           fi
-          pr=$(gh pr view "$branch" --json number,state,headRefOid --jq '[.number, .state, .headRefOid] | @tsv')
-          read -r pr_number pr_state pr_head <<< "$pr"
-          test "$pr_state $pr_head" = "OPEN $head"
+          test "$(gh pr view "$current_pr" --json state,headRefOid --jq '.state + " " + .headRefOid')" = "OPEN $head"
           git push origin "$head:refs/heads/main"
           # The workflow token's push does not trigger push-based workflows.
           gh workflow run build.yml --ref main
 
           # GitHub can take a moment to mark a fast-forwarded PR as merged.
           for _ in {1..5}; do
-            if [[ "$(gh pr view "$pr_number" --json state --jq .state)" == MERGED ]]; then
-              ref="refs/heads/$branch"
+            if [[ "$(gh pr view "$current_pr" --json state --jq .state)" == MERGED ]]; then
               remote_head=$(git ls-remote --heads origin "$ref" | cut -f1)
               if [[ "$remote_head" == "$head" ]]; then
                 # Delete only the exact candidate that CI built and main received.
