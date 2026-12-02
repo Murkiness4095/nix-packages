@@ -2,7 +2,7 @@
 
 本仓库所有提交必须遵循 [Conventional Commits v1.0.0](https://www.conventionalcommits.org/zh-hans/v1.0.0/) 规范。
 
-包编写约定见 [CONVENTIONS.md](./CONVENTIONS.md)；提交前请同时遵守其中的包定义、命名与 meta 要求。
+包编写约定见 [CONVENTIONS.md](./docs/CONVENTIONS.md)；提交前请同时遵守其中的包定义、命名与 meta 要求。
 
 ## 工作流
 
@@ -46,7 +46,7 @@
 | `refactor` | 重构：既不新增功能也不修复 bug 的结构/命名/整理              |
 | `perf`     | 性能优化、构建时间优化、资源占用降低等                       |
 | `style`    | 仅格式调整、空行、注释、拼写修正（不影响行为）               |
-| `docs`     | 文档、README、CONVENTIONS.md、AGENTS.md、注释                |
+| `docs`     | 文档、README、docs/CONVENTIONS.md、AGENTS.md、注释                |
 | `test`     | 测试、验证脚本、测试数据                                     |
 | `build`    | 构建系统、derivation、overlay、lock 更新、依赖版本调整       |
 | `ci`       | CI/CD、GitHub Actions、自动化脚本                            |
@@ -56,7 +56,7 @@
 
 | scope            | 对应路径/内容                                              |
 | ---------------- | ---------------------------------------------------------- |
-| `repo`           | 仓库级配置、git、AGENTS.md、README、CONVENTIONS.md 等      |
+| `repo`           | 仓库级配置、git、AGENTS.md、README、docs/CONVENTIONS.md 等      |
 | `flakes`         | `flake.nix`、`flake.lock`、inputs、outputs 结构            |
 | `packages`       | `pkgs/` 下的自定义包                                       |
 | `packages/<name>`| 单个包，如 `packages/foo`                                  |
