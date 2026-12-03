@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.tip.outputs.sha }}
+      packages: ${{ steps.probe.outputs.packages }}
     steps:
       - id: tip
         env:
@@ -39,22 +40,36 @@ jobs:
         run: |
           sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tip.outputs.sha }}
+          persist-credentials: false
+      - id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGES: >-
+            ${{ inputs.packages ||
+            '["brave-origin","denial","dingtalk-unwrapped","droidloom","oh-my-pi",
+            "omp-gui","omp-studio","onekey-wallet","steam-aarch64","nixpkgs","nixpak"]' }}
+          SKIP_NIXPKGS: ${{ inputs.skip_nixpkgs || github.event.schedule == '23 20 * * 0-3,5-6' }}
+        run: |
+          packages=$(jq -ce --arg skip "$SKIP_NIXPKGS" '
+            if type != "array" or any(.[]; type != "string") then error("expected package names")
+            elif $skip == "true" then map(select(. != "nixpkgs"))
+            else . end' <<< "$PACKAGES")
+          selected=$(python3 .github/scripts/update-packages.py --plan "$packages")
+          echo "packages=$selected" >> "$GITHUB_OUTPUT"
 
   update:
     needs: baseline
-    if: github.ref == 'refs/heads/main'
+    if: needs.baseline.outputs.packages != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        package: >-
-          ${{ fromJSON(inputs.packages ||
-          '["brave-origin","denial","dingtalk-unwrapped","droidloom","oh-my-pi",
-          "omp-gui","omp-studio","onekey-wallet","steam-aarch64","nixpkgs","nixpak"]') }}
-        exclude:
-          - package: ${{ (inputs.skip_nixpkgs || github.event.schedule == '23 20 * * 0-3,5-6') && 'nixpkgs' || '' }}
+        package: ${{ fromJSON(needs.baseline.outputs.packages) }}
     env:
       PACKAGE: ${{ matrix.package }}
     steps:

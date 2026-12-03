@@ -9,6 +9,15 @@ import tempfile
 from pathlib import Path
 
 
+class UpdateAvailable(Exception):
+    pass
+
+
+def require_update(probe):
+    if probe:
+        raise UpdateAvailable
+
+
 def run(*args):
     return subprocess.check_output(args, text=True).strip()
 
@@ -80,7 +89,7 @@ BINARY_RELEASES = {
 }
 
 
-def update_binary(package, path):
+def update_binary(package, path, probe=False):
     repo, filenames = BINARY_RELEASES[package]
     if package == "brave-origin":
         versions = {
@@ -90,7 +99,7 @@ def update_binary(package, path):
         }
         # Wait for the stable release to reach all packaged platforms.
         if len(versions) != 1:
-            print("Waiting for Brave Origin to reach all packaged platforms.")
+            print("Waiting for Brave Origin to reach all packaged platforms.", file=sys.stderr)
             return
         version = versions.pop()
         if not re.fullmatch(r"\d+\.\d+\.\d+", version):
@@ -105,8 +114,9 @@ def update_binary(package, path):
     names = {key: name.format(version=version) for key, name in filenames.items()}
     missing = sorted(set(names.values()) - assets.keys())
     if missing:
-        print(f"Waiting for {package} {version} assets: {', '.join(missing)}")
+        print(f"Waiting for {package} {version} assets: {', '.join(missing)}", file=sys.stderr)
         return
+    require_update(probe)
     hashes = {key: digest(assets, name) for key, name in names.items()}
     path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
 
@@ -118,7 +128,7 @@ def release_version(release):
     return tag[1:]
 
 
-def denial(text):
+def denial(text, probe=False):
     repo = "denialwm/denial"
     # Upstream marks its numbered releases as prereleases.
     release = max(
@@ -129,6 +139,7 @@ def denial(text):
     version = release_version(release)
     if version == read_field(text, "version"):
         return text
+    require_update(probe)
     assets = {asset["name"]: asset for asset in release["assets"]}
     for arch in ("x86_64", "aarch64"):
         shell = digest(assets, f"denial-{version}-1-{arch}.pkg.tar.zst", hex_hash=True)
@@ -139,7 +150,7 @@ def denial(text):
     return field(text, "version", version)
 
 
-def droidloom(text):
+def droidloom(text, probe=False):
     repo = "denialwm/droidloom"
     assets = {asset["name"]: asset for asset in github(f"{repo}/releases/tags/packages")["assets"]}
     arches = ("x86_64", "aarch64")
@@ -162,6 +173,7 @@ def droidloom(text):
     old = tuple(read_field(text, name) for name in ("version", "release", "baseRelease"))
     if old == (version, str(revision), str(base_revision)):
         return text
+    require_update(probe)
     for arch in arches:
         block = rf'(arch = "{arch}";[^}}]*?'
         for kind, number in (("runtime", revision), ("image", revision), ("base", base_revision)):
@@ -173,7 +185,7 @@ def droidloom(text):
     return field(field(text, "release", str(revision)), "baseRelease", str(base_revision))
 
 
-def dingtalk(text):
+def dingtalk(text, probe=False):
     platforms = {
         "x86_64-linux": ("win/d/qd=linux_amd64", r"com\.alibabainc\.dingtalk_([0-9.]+)_amd64\.deb"),
         "aarch64-linux": ("win/d/qd=linux_arm64", r"com\.alibabainc\.dingtalk_([0-9.]+)_arm64\.deb"),
@@ -190,6 +202,7 @@ def dingtalk(text):
         source = text[start:end]
         if read_field(source, "version") == version and (not build or read_field(source, "build") == build[0]):
             continue
+        require_update(probe)
         source = field(field(source, "version", version), "hash", prefetched(url)["hash"])
         if build:
             source = field(source, "build", build[0])
@@ -197,13 +210,14 @@ def dingtalk(text):
     return text
 
 
-def onekey(path, text):
+def onekey(path, text, probe=False):
     repo = "OneKeyHQ/app-monorepo"
     tag = latest(repo)["tag_name"]
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
         raise ValueError(f"Unexpected OneKey tag: {tag}")
     if tag[1:] == read_field(text, "version"):
         return
+    require_update(probe)
     rev = github(f"{repo}/commits/{tag}")["sha"]
     src = prefetched(f"https://github.com/{repo}/archive/{rev}.tar.gz", unpack=True)
     text = field(field(text, "version", tag[1:]), "rev", rev)
@@ -226,31 +240,38 @@ def onekey(path, text):
     path.write_text(replace(text, hash_pattern, match[1]))
 
 
-def main(package):
+def main(package, probe=False):
     if package == "steam-aarch64":
         url = "https://github.com/kossLAN/steam-aarch64-nix"
         rev = run("git", "ls-remote", url, "HEAD").split()[0]
+        if probe and f"/{rev}\"" in Path("flake.nix").read_text():
+            return
+        require_update(probe)
         pin_input("steam-aarch64-source", f"github:kossLAN/steam-aarch64-nix/{rev}")
     elif package in ("nixpkgs", "nixpak"):
         if package == "nixpak":
             rev = run("git", "ls-remote", "https://github.com/nixpak/nixpak", "HEAD").split()[0]
+            if probe and f"/{rev}\"" in Path("flake.nix").read_text():
+                return
+            require_update(probe)
             pin_input("nixpak", f"github:nixpak/nixpak/{rev}")
         else:
+            require_update(probe)
             subprocess.run(["nix", "flake", "update", "nixpkgs"], check=True)
     elif package in BINARY_RELEASES:
-        update_binary(package, Path("pkgs") / package / "sources.json")
+        update_binary(package, Path("pkgs") / package / "sources.json", probe)
     else:
         path = Path("pkgs") / package / "default.nix"
         text = path.read_text()
         if package == "onekey-wallet":
-            onekey(path, text)
+            onekey(path, text, probe)
             return
         if package == "droidloom":
-            updated = droidloom(text)
+            updated = droidloom(text, probe)
         elif package == "dingtalk-unwrapped":
-            updated = dingtalk(text)
+            updated = dingtalk(text, probe)
         elif package == "denial":
-            updated = denial(text)
+            updated = denial(text, probe)
         else:
             raise ValueError(f"Unknown update target: {package}")
         if updated != text:
@@ -258,4 +279,22 @@ def main(package):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if sys.argv[1] == "--plan":
+        from concurrent.futures import ThreadPoolExecutor
+
+        def pending(package):
+            try:
+                main(package, probe=True)
+            except UpdateAvailable:
+                return True
+            except Exception as error:
+                print(f"{package}: probe failed; retry in update job: {error}", file=sys.stderr)
+                return True
+            return False
+
+        packages = list(dict.fromkeys(json.loads(sys.argv[2])))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            selected = [name for name, changed in zip(packages, pool.map(pending, packages)) if changed]
+        print(json.dumps(selected))
+    else:
+        main(sys.argv[1])
