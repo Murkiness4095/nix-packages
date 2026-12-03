@@ -225,8 +225,6 @@ in
       };
     in
     pkgs.lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-      # 打包由 unwrapped/dingtalk.nix 提供（dingtalk-unwrapped），
-      # 这里只负责字体替换 + nixpak 沙盒 + 桌面入口。
       packages.dingtalk = mkSandbox {
         inherit pkgs;
         unwrapped = mkPatched {

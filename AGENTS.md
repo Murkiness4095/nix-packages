@@ -2,7 +2,7 @@
 
 本仓库所有提交必须遵循 [Conventional Commits v1.0.0](https://www.conventionalcommits.org/zh-hans/v1.0.0/) 规范。
 
-包编写约定见 [CONVENTIONS.md](./docs/CONVENTIONS.md)；提交前请同时遵守其中的包定义、命名与 meta 要求。
+修改 Nix 文件前阅读 [仓库结构、打包与发布约定](./docs/CONVENTIONS.md)。软件放 `pkgs/`，应用沙盒放 `nixpak/`，NixOS 集成放 `modules/`；新增公开产物时同步注册、平台声明和对应检查。修改沙盒权限还需遵守 [沙盒模块约定](./docs/nixpak-sandbox-policy.md)。
 
 ## 工作流
 
@@ -58,9 +58,11 @@
 | ---------------- | ---------------------------------------------------------- |
 | `repo`           | 仓库级配置、git、AGENTS.md、README、docs/CONVENTIONS.md 等      |
 | `flakes`         | `flake.nix`、`flake.lock`、inputs、outputs 结构            |
-| `packages`       | `pkgs/` 下的自定义包                                       |
-| `packages/<name>`| 单个包，如 `packages/foo`                                  |
-| `overlay`        | `pkgs/top-level/all-packages.nix` 聚合入口与 overlay       |
+| `packages`       | `pkgs/` 下的自定义包                                     |
+| `packages/<name>` | 单个包，如 `packages/foo`                                |
+| `nixpak`         | `nixpak/` 下的应用沙盒和公共隔离策略                       |
+| `modules`        | `modules/` 下的 NixOS 集成                                |
+| `overlay`        | overlay 定义                                              |
 | `docs`           | 文档、README、说明文件                                     |
 
 使用最具体的 scope；若改动跨多个 scope，可省略 scope 或用 `*`（不推荐，应拆分提交）。

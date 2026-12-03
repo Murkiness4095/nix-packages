@@ -111,7 +111,9 @@ in
         '';
       in
       {
-        packages.droidloom-gapps = self.lib.mkDefaultDroidloomGapps system self.packages.${system}.droidloom;
+        packages.droidloom-gapps =
+          self.lib.mkDefaultDroidloomGapps system
+            self.packages.${system}.droidloom;
         packages.droidloom = pkgs.rustPlatform.buildRustPackage {
           pname = "droidloom";
           version = "${version}-${release}";

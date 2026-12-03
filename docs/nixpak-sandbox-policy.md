@@ -1,6 +1,6 @@
 # 沙盒模块约定
 
-本仓库是通用 nixpak 沙盒集合。目标是让每个应用模块自包含，`common.nix` 只保留真正通用的隔离策略。
+`nixpak/` 是应用沙盒集合。每个应用自己声明额外权限，`common.nix` 只维护所有应用都应继承的策略。
 
 ## common.nix 的边界
 
@@ -21,11 +21,11 @@
 - Wine/umu/Proton 专属路径（如 `/etc/zoneinfo`、`/run/opengl-driver-32`）
 - 某个应用的数据目录、启动参数、文件选择器开关
 
-判断规则：**只服务 1 个应用或 1 个厂商的配置，不进 common；至少 2 个互不相关应用都需要，才考虑 common。**
+同一配置即使有多个应用需要，也不一定应该成为所有应用的默认权限。先保留在应用层；确实需要复用时，再提取可显式启用的辅助配置。
 
 ## 应用模块职责
 
-每个 `<app>/default.nix` 自己负责：
+每个 `nixpak/<app>/default.nix` 自己负责：
 
 - `app.package` / `app.binPath` / `flatpak.appId`
 - 该应用的 D-Bus 策略和托盘 PID
@@ -39,19 +39,19 @@
 | 配置 | 位置 |
 |---|---|
 | 托盘 `StatusNotifierItem-<pid>-1` | 各应用模块 |
-| Bottles D-Bus 名称 | `bottles.nix` |
-| NVIDIA `/dev/nvidia*` | `heroic.nix`、`bottles.nix` |
-| `/etc/zoneinfo`、`/run/opengl-driver-32` | Wine 相关模块 |
-| `umu-launcher` store path | `bottles.nix` |
+| Bottles D-Bus 名称 | [`bottles/default.nix`](../nixpak/bottles/default.nix) |
+| NVIDIA `/dev/nvidia*` | Heroic、Bottles |
+| `/etc/zoneinfo`、`/run/opengl-driver-32` | 对应的 Wine 包装 |
+| `umu-launcher` store path | Bottles |
 
 ## 新增应用清单
 
-1. 复制一个最接近的模块（Electron 参考 `vesktop.nix`/`heroic.nix`，Wine 参考 `bottles.nix`）。
-2. 只写差异，`imports = [ ../common.nix ];`。
+1. 参考最接近的包装：Electron 可看 [`vesktop`](../nixpak/vesktop/default.nix)，Wine 可看 [`bottles`](../nixpak/bottles/default.nix)。
+2. 复用现有包，加载 `../common.nix`，只声明应用需要的差异。
 3. 如需托盘，用 launcher 固定 PID，并在本模块加 `dbus.policies."org.freedesktop.StatusNotifierItem-<pid>-1" = "own";`。
-4. 只绑定该应用需要的目录/设备；不要整绑 `$HOME`。
-5. 加入 `flake.nix` 的 `imports` 和 `README.md` 表格。
-6. 构建验证：`nix build .#<app>`；能运行则再 `nix run .#<app>`。
+4. 只绑定该应用需要的目录和设备，不整绑宿主 `$HOME` 或 `$XDG_RUNTIME_DIR`。
+5. 在 `nixpak/default.nix` 注册，更新 `.github/scripts/build-matrix.py` 的 `NIXPAK` 平台表。
+6. 用 `nix build .#<app>` 验证产物；有桌面环境时再用 `nix run .#<app>` 检查所需功能和隔离。
 
 ## 已知限制
 

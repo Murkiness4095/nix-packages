@@ -301,8 +301,6 @@ in
   perSystem =
     { system, ... }:
     let
-      # 闭源免费分发（unfree）：自建 allowUnfree 的 pkgs，不依赖外层 flake 的配置
-      #（与本仓库 napcat.nix 的做法一致），这样任何上下文都能直接 nix run。
       pkgs = import inputs.nixpkgs.outPath {
         inherit system;
         config.allowUnfree = true;

@@ -4,7 +4,6 @@
     ./denial
     ./dingtalk-unwrapped
     ./droidloom
-    ./nixpak
     ./oh-my-pi
     ./omp-gui
     ./omp-studio

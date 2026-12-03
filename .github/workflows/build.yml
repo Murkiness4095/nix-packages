@@ -8,10 +8,6 @@ on:
       - README.md
       - AGENTS.md
   pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - README.md
-      - AGENTS.md
   workflow_dispatch:
     inputs:
       packages:
@@ -27,10 +23,33 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      build: ${{ steps.scope.outputs.build }}
     steps:
       - uses: actions/checkout@v4
+      - id: scope
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$PR_BASE" ]]; then
+            git fetch --no-tags --depth=1 origin "$PR_BASE"
+            changes=$(git diff --name-only --no-renames FETCH_HEAD HEAD -- . \
+              ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)AGENTS.md')
+            if [[ -z "$changes" ]]; then
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
       - uses: cachix/install-nix-action@v31
+        if: steps.scope.outputs.build == 'true'
+      - name: Check repository conventions
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          python3 -B .github/scripts/test-build-matrix.py
+          nix fmt -- --fail-on-change
+          nix build --no-link --no-update-lock-file .#checks.x86_64-linux.nixos-modules
       - id: plan
+        if: steps.scope.outputs.build == 'true'
         env:
           REQUESTED_PACKAGES: ${{ inputs.packages }}
         run: |
@@ -39,6 +58,7 @@ jobs:
 
   packages:
     needs: plan
+    if: needs.plan.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -122,3 +142,16 @@ jobs:
             exit 1
           fi
           cachix push nix-packages < "$RUNNER_TEMP/store-paths"
+
+  gate:
+    name: Repository checks
+    needs: [plan, packages]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    env:
+      PLAN: ${{ needs.plan.result }}
+      BUILD: ${{ needs.plan.outputs.build }}
+      PACKAGES: ${{ needs.packages.result }}
+    steps:
+      - run: |
+          [[ "$PLAN" == success && ( "$PACKAGES" == success || ( "$BUILD" == false && "$PACKAGES" == skipped ) ) ]]

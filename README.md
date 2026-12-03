@@ -22,6 +22,10 @@ In a NixOS module with access to `inputs`:
 List packages and NixOS modules with `nix flake show github:Murkiness4095/nix-packages`.
 Import modules from `inputs.nix-packages.nixosModules`.
 
+## Contributing
+
+Package definitions live in `pkgs/`, app sandboxes in `nixpak/`, and NixOS integrations in `modules/`. See the [repository and packaging conventions](docs/CONVENTIONS.md) before adding or changing an output.
+
 ## Binary cache
 
 Add this to your NixOS configuration and apply it before installing packages:

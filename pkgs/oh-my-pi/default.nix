@@ -32,23 +32,28 @@ in
         dontFixup = true;
         installPhase = ''
           runHook preInstall
-          ${if pkgs.stdenv.hostPlatform.isLinux then ''
-            # Rewriting the ELF binary corrupts its embedded Bun payload.
-            install -Dm755 "$src" "$out/libexec/omp"
-            mkdir -p "$out/bin"
-            cat > "$out/bin/omp" <<EOF
-          #!${pkgs.runtimeShell}
-          exec "${pkgs.stdenv.cc.bintools.dynamicLinker}" --library-path "${
-            lib.makeLibraryPath [
-              pkgs.glibc
-              pkgs.stdenv.cc.cc.lib
-            ]
-          }" "$out/libexec/omp" "\$@"
-          EOF
-            chmod +x "$out/bin/omp"
-          '' else ''
-            install -Dm755 "$src" "$out/bin/omp"
-          ''}
+          ${
+            if pkgs.stdenv.hostPlatform.isLinux then
+              ''
+                  # Rewriting the ELF binary corrupts its embedded Bun payload.
+                  install -Dm755 "$src" "$out/libexec/omp"
+                  mkdir -p "$out/bin"
+                  cat > "$out/bin/omp" <<EOF
+                #!${pkgs.runtimeShell}
+                exec "${pkgs.stdenv.cc.bintools.dynamicLinker}" --library-path "${
+                  lib.makeLibraryPath [
+                    pkgs.glibc
+                    pkgs.stdenv.cc.cc.lib
+                  ]
+                }" "$out/libexec/omp" "\$@"
+                EOF
+                  chmod +x "$out/bin/omp"
+              ''
+            else
+              ''
+                install -Dm755 "$src" "$out/bin/omp"
+              ''
+          }
           runHook postInstall
         '';
 

@@ -1,16 +1,41 @@
-# 打包和发布约定
+# 仓库结构、打包与发布约定
 
-- 每个包放在 `pkgs/<name>/default.nix`，在 `pkgs/default.nix` 注册，并提供 `packages.<system>.<name>`。
-- 优先覆盖 `aarch64-darwin`、`aarch64-linux` 和 `x86_64-linux`。二进制包按上游实际发布的平台导出，并在 `meta.platforms` 中列出。
-- 使用官方发布资产和固定 SHA-256。二进制包的 `meta` 应注明主页、许可证、主程序和二进制来源。
-- 新增具有稳定发布源的软件包时，在 `.github/scripts/update-packages.py` 和 `.github/workflows/update.yml` 注册自动更新。常规更新每天北京时间 04:23 触发。nixpkgs 只在周五的定时任务中检查，手动触发时可用 `skip_nixpkgs` 跳过它，或用 `packages` 指定包名的 JSON 数组。同一轮按包串行验证和发布，每项从当时最新的 `main` 开始，候选通过 CI 后才发布。PR 上的 `package-update/candidate-build` 汇总状态链接到候选构建日志。
-- 机器人 PR 只运行显式触发的候选构建；更新轮次结束后，如果 `main` 已推进，最多触发一次公共构建。普通 PR 保留自动构建，纯文档修改跳过全仓构建。
-- 新增更新目标时，在 `.github/scripts/build-matrix.py` 声明候选必须构建的平台。候选缺少预期输出时，构建计划失败，不允许空跑通过。因取消、超时或启动失败结束的候选可自动重跑一次；普通构建失败不自动重跑。
-- 常规二进制包将版本和哈希保存在包目录的 `sources.json`；更新器等所有预期资产到齐再写入。
-- NixPak 源码更新只在两种 Linux 架构构建 `pkgs/nixpak/` 下的封装。nixpkgs 更新继续构建全仓。
-- `updates/<package>` 是自动更新的固定候选分支。每个包复用同一个开放 PR，基线或更新内容变化后重新构建。仓库启用 PR 合并后删除分支。自动更新通过快进发布时，工作流会等 GitHub 确认 PR 已合并，再清理提交仍与构建结果一致的分支。固定分支首次启动构建后，会关闭同包旧的带哈希后缀的机器人 PR，并清理提交未变化的分支。
-- Droidloom 的 PipeWire 集成测试失败时，CI 会重试构建一次。重复失败仍会阻止更新发布。
-- Droidloom 和 Droidloom GApps 专项构建只使用 Linux runner，且不发布到 Cachix。Denial 和 OneKey Wallet 的机器人候选可在对应平台构建成功后发布到现有 Cachix，供合并后的构建复用。缓存发布名单及大小限制以 `.github/workflows/build.yml` 为准。
+## 文件放哪里
+
+| 目录 | 职责 | 注册入口 |
+| --- | --- | --- |
+| `pkgs/<name>/` | 软件本体，无论源码、官方二进制还是两者混合 | `pkgs/default.nix` |
+| `nixpak/<name>/` | 复用软件本体的隔离策略、启动器与桌面入口 | `nixpak/default.nix` |
+| `modules/<name>.nix` | 用户通过 `nixosModules.<name>` 导入的 NixOS 集成 | `modules/default.nix` |
+| `flake/` | 组装以上入口，声明平台、格式化和检查 | `flake/default.nix` |
+
+保留显式导入。辅助 Nix 表达式、补丁和源数据放在所属功能旁边，不注册成顶层模块。内部移动文件不改变 `packages.<system>.*`、`nixosModules.*` 或 `lib.nixpak.*`。
+
+## 软件包
+
+1. 每个应用从 `pkgs/<name>/default.nix` 通过 `perSystem.packages.<name>` 导出。默认用 `perSystem.pkgs`；如果确实需要定制包集，说明原因，闭源依赖优先用精确的 `allowUnfreePredicate`。简单包可在入口定义；需要独立调用、复用或测试时，再拆出 `package.nix` 用 `callPackage` 接入。
+2. 声明确实支持的平台，不为凑数导出占位包。应用的 `meta` 至少有 `description`、`homepage`、`license`、`mainProgram`、`platforms`；数据产物不需要 `mainProgram`。在 `.github/scripts/build-matrix.py` 声明同一组预期目标，CI 会对照实际输出。
+3. **源码**：选用对应生态的 Nix 构建器；固定源码和依赖，不在普通构建阶段联网。运行适用的上游测试。编译工具放 `nativeBuildInputs`，运行目标所需库放 `buildInputs`。参考 [`droidloom`](../pkgs/droidloom/default.nix) 的 Rust 构建。
+4. **二进制**：用上游官方资产和固定 SHA-256，普通发布包把版本与哈希放在 `sources.json`。不同平台可以有各自的版本；不能把缺失资产的平台标为支持。标明 `meta.sourceProvenance`，用对应的 DEB、AppImage 或 DMG 工具，并检查安装后的命令、版本或 bundle。参考 [`oh-my-pi`](../pkgs/oh-my-pi/default.nix)。
+5. **混合**：分别固定源码和预编译资产，元数据标明实际来源；校验版本匹配及安装后的关键产物。参考 [`denial`](../pkgs/denial/default.nix)。`dontFixup`、跳过测试或关闭应用沙盒等例外需说明原因和验证方式。
+
+## 沙盒与 NixOS 模块
+
+- **NixPak**：从 `pkgs` 或已导出的裸包复用软件本体，不重复发布源或编译。可执行入口声明 `meta.mainProgram`；公共配置仅放所有沙盒都应继承的策略。具体权限见 [沙盒模块约定](nixpak-sandbox-policy.md)。
+- **NixOS 模块**：配置项用已有命名空间和类型，默认不启用，副作用置于 `mkIf`，包默认值可覆盖，公开模块不要求消费者传 `specialArgs`。在 [`flake/module-checks.nix`](../flake/module-checks.nix) 补验证用例，覆盖导入时关闭、启用默认包和覆盖包；关键服务或权限行为另做运行验证。
+
+## 本地验证与 CI
+
+- 用 `nix fmt` 格式化；CI 在检出副本上用 `nix fmt -- --fail-on-change` 检查格式。用 `nix build .#checks.x86_64-linux.nixos-modules` 检查 NixOS 模块；该检查只求值，不启动虚拟机。
+- 用 `python3 .github/scripts/build-matrix.py all` 校验目录、各平台导出和应用元数据，再用 `nix build .#<name>` 验证改动产物。
+- `Repository checks` 汇总规范检查和构建结果。纯文档 PR 跳过构建，仍提供汇总状态。
+
+## 自动更新
+
+- 新增稳定发布源时，在 `.github/scripts/update-packages.py` 和 `.github/workflows/update.yml` 注册。常规更新每天北京时间 04:23 检查，`nixpkgs` 只在周五检查。手动触发可用 `skip_nixpkgs` 跳过它，或用 `packages` 指定包名 JSON 数组。
+- 同一轮按包串行验证和发布。从当时最新的 `main` 创建或刷新 `updates/<package>` 候选，复用开放 PR，且仅快进发布 CI 验证过的提交。PR 的 `package-update/candidate-build` 链接构建日志；整轮若推进了 `main`，最多再启动一次公共构建。
+- 因取消、超时或启动失败结束的候选可自动重跑一次；普通失败不自动重跑。Droidloom 的 PipeWire 测试失败会在单次构建中重试一次。重复失败阻止发布。
+- `packages=nixpak` 在支持的 Linux 平台构建 `nixpak/` 下的封装，`nixpkgs` 更新保持全仓构建。缓存发布名单和大小限制见 [构建 workflow](../.github/workflows/build.yml)。
 
 | 二进制包 | x86_64-linux | aarch64-linux | aarch64-darwin |
 | --- | --- | --- | --- |
