@@ -61,15 +61,27 @@ def pin_input(name, url):
     subprocess.run(["nix", "flake", "update", name], check=True)
 
 
-def github_release(package, text):
-    repos = {
-        "brave-origin": "brave/brave-browser",
-        "denial": "denialwm/denial",
-        "oh-my-pi": "can1357/oh-my-pi",
-        "omp-gui": "nornzach/oh-my-pi-gui",
-        "omp-studio": "the-snowpear/omp-studio",
-    }
-    repo = repos[package]
+BINARY_RELEASES = {
+    "brave-origin": ("brave/brave-browser", {
+        "amd64": "brave-origin_{version}_amd64.deb",
+        "arm64": "brave-origin_{version}_arm64.deb",
+        "dmg": "Brave-Origin-arm64.dmg",
+    }),
+    "oh-my-pi": ("can1357/oh-my-pi", {
+        name: name for name in ("omp-linux-x64", "omp-linux-arm64", "omp-darwin-arm64")
+    }),
+    "omp-gui": ("nornzach/oh-my-pi-gui", {
+        "appimage": "omp-{version}.AppImage", "dmg": "omp-{version}-arm64.dmg",
+    }),
+    "omp-studio": ("the-snowpear/omp-studio", {
+        "appimage": "OMP-Studio-{version}-linux-x64.AppImage",
+        "dmg": "OMP-Studio-{version}-macos-arm64.dmg",
+    }),
+}
+
+
+def update_binary(package, path):
+    repo, filenames = BINARY_RELEASES[package]
     if package == "brave-origin":
         versions = {
             run("curl", "-fsSL", "--retry", "2", "--retry-all-errors", "--max-time", "30",
@@ -78,47 +90,52 @@ def github_release(package, text):
         }
         # Wait for the stable release to reach all packaged platforms.
         if len(versions) != 1:
-            return text
+            print("Waiting for Brave Origin to reach all packaged platforms.")
+            return
         version = versions.pop()
         if not re.fullmatch(r"\d+\.\d+\.\d+", version):
             raise ValueError(f"Unexpected Brave Origin version: {version}")
         release = github(f"{repo}/releases/tags/v{version}")
-    elif package == "denial":
-        # Upstream marks its numbered releases as prereleases.
-        releases = github(f"{repo}/releases?per_page=30")
-        release = max(
-            (release for release in releases if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release["tag_name"])),
-            key=lambda release: tuple(map(int, release["tag_name"][1:].split("."))),
-        )
     else:
         release = latest(repo)
+    version = release_version(release)
+    if version == json.loads(path.read_text())["version"]:
+        return
+    assets = {asset["name"]: asset for asset in release["assets"]}
+    names = {key: name.format(version=version) for key, name in filenames.items()}
+    missing = sorted(set(names.values()) - assets.keys())
+    if missing:
+        print(f"Waiting for {package} {version} assets: {', '.join(missing)}")
+        return
+    hashes = {key: digest(assets, name) for key, name in names.items()}
+    path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
+
+
+def release_version(release):
     tag = release["tag_name"]
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
         raise ValueError(f"Unexpected release tag: {tag}")
-    version = tag[1:]
+    return tag[1:]
+
+
+def denial(text):
+    repo = "denialwm/denial"
+    # Upstream marks its numbered releases as prereleases.
+    release = max(
+        (r for r in github(f"{repo}/releases?per_page=30")
+         if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", r["tag_name"])),
+        key=lambda r: tuple(map(int, release_version(r).split("."))),
+    )
+    version = release_version(release)
     if version == read_field(text, "version"):
         return text
     assets = {asset["name"]: asset for asset in release["assets"]}
-    if package == "oh-my-pi":
-        for name in ("omp-linux-x64", "omp-linux-arm64", "omp-darwin-arm64"):
-            text = replace(text, rf'(name = "{name}";\s+hash = ")[^"]+(")', digest(assets, name))
-    elif package == "omp-gui":
-        text = field(text, "appimage", digest(assets, f"omp-{version}.AppImage"))
-        text = field(text, "dmg", digest(assets, f"omp-{version}-arm64.dmg"))
-    elif package == "omp-studio":
-        text = field(text, "appimage", digest(assets, f"OMP-Studio-{version}-linux-x64.AppImage"))
-        text = field(text, "dmg", digest(assets, f"OMP-Studio-{version}-macos-arm64.dmg"))
-    elif package == "brave-origin":
-        for arch in ("amd64", "arm64"):
-            text = field(text, arch, digest(assets, f"brave-origin_{version}_{arch}.deb"))
-        text = field(text, "dmg", digest(assets, "Brave-Origin-arm64.dmg"))
-    else:
-        for arch in ("x86_64", "aarch64"):
-            shell = digest(assets, f"denial-{version}-1-{arch}.pkg.tar.zst", hex_hash=True)
-            engine = digest(assets, f"denial-flutter-engine-1.{version}-1-{arch}.pkg.tar.zst", hex_hash=True)
-            text = replace(text, rf'(arch = "{arch}";\s+shell = ")[^"]+(")', shell)
-            text = replace(text, rf'(arch = "{arch}";\s+shell = "[^"]+";\s+engine = ")[^"]+(")', engine)
-        pin_input("denial-source", f"github:{repo}/{tag}")
+    for arch in ("x86_64", "aarch64"):
+        shell = digest(assets, f"denial-{version}-1-{arch}.pkg.tar.zst", hex_hash=True)
+        engine = digest(assets, f"denial-flutter-engine-1.{version}-1-{arch}.pkg.tar.zst", hex_hash=True)
+        text = replace(text, rf'(arch = "{arch}";\s+shell = ")[^"]+(")', shell)
+        text = replace(text, rf'(arch = "{arch}";\s+shell = "[^"]+";\s+engine = ")[^"]+(")', engine)
+    pin_input("denial-source", f"github:{repo}/{release['tag_name']}")
     return field(text, "version", version)
 
 
@@ -220,6 +237,8 @@ def main(package):
             pin_input("nixpak", f"github:nixpak/nixpak/{rev}")
         else:
             subprocess.run(["nix", "flake", "update", "nixpkgs"], check=True)
+    elif package in BINARY_RELEASES:
+        update_binary(package, Path("pkgs") / package / "sources.json")
     else:
         path = Path("pkgs") / package / "default.nix"
         text = path.read_text()
@@ -230,8 +249,10 @@ def main(package):
             updated = droidloom(text)
         elif package == "dingtalk-unwrapped":
             updated = dingtalk(text)
+        elif package == "denial":
+            updated = denial(text)
         else:
-            updated = github_release(package, text)
+            raise ValueError(f"Unknown update target: {package}")
         if updated != text:
             path.write_text(updated)
 

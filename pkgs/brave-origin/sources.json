@@ -1,0 +1,8 @@
+{
+  "version": "1.100.59",
+  "hashes": {
+    "amd64": "sha256-zjilCvw0Sa6cMFEAYIxqurGjDIX3UZFRh718Y0src28=",
+    "arm64": "sha256-0u3zBXfGpoCZp8+olu65Fe6vFjEH92L+JbeK7TDsP58=",
+    "dmg": "sha256-AIfiZSRhR6jY/UbciAzweRK1j/y/N1CQrNpAQnbxV3k="
+  }
+}

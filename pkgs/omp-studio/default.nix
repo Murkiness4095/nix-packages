@@ -4,13 +4,9 @@
     { pkgs, system, ... }:
     let
       pname = "omp-studio";
-      version = "0.2.12";
+      inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
       homepage = "https://github.com/the-snowpear/omp-studio";
       baseUrl = "${homepage}/releases/download/v${version}";
-      hashes = {
-        appimage = "sha256-phb8xH6EdV3/pDOaikF24GjFyeZ6zX6x1u1te/VMX1M=";
-        dmg = "sha256-bu5sHe274nHoc4oWm6q73bTOHCXEbYlhyDF9YA5bwDI=";
-      };
       assets = {
         x86_64-linux = {
           name = "OMP-Studio-${version}-linux-x64.AppImage";

@@ -5,13 +5,8 @@
     let
       pkgs = import inputs.nixpkgs { inherit system; };
       pname = "brave-origin";
-      version = "1.100.59";
+      inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
       baseUrl = "https://github.com/brave/brave-browser/releases/download/v${version}";
-      hashes = {
-        amd64 = "sha256-zjilCvw0Sa6cMFEAYIxqurGjDIX3UZFRh718Y0src28=";
-        arm64 = "sha256-0u3zBXfGpoCZp8+olu65Fe6vFjEH92L+JbeK7TDsP58=";
-        dmg = "sha256-AIfiZSRhR6jY/UbciAzweRK1j/y/N1CQrNpAQnbxV3k=";
-      };
       archives = {
         x86_64-linux = {
           url = "${baseUrl}/brave-origin_${version}_amd64.deb";

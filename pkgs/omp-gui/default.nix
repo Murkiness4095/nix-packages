@@ -17,19 +17,11 @@
         config.allowUnfree = true;
       };
 
-      version = "1.2.1";
+      inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
       pname = "omp-gui";
       owner = "nornzach";
       repo = "oh-my-pi-gui";
       baseUrl = "https://github.com/${owner}/${repo}/releases/download/v${version}";
-
-      # SRI hashes computed from the SHA-256 digests published by GitHub for
-      # each release asset. Update the version and these hashes when upstream
-      # ships a new release.
-      hashes = {
-        appimage = "sha256-HreRaEXIBBPJAHu+cGaeLiVAJu4FdKoZwr2bes8BBR4=";
-        dmg = "sha256-V/bQkJF5i3x0vzyBymuE7tDJrGo+ptDKhwfQ1b0yhcw=";
-      };
 
       meta = {
         description = "oh-my-pi GUI — desktop client for the oh-my-pi coding agent";

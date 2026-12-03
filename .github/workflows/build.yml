@@ -23,16 +23,30 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - id: plan
+        env:
+          REQUESTED_PACKAGES: ${{ inputs.packages }}
+        run: |
+          matrix=$(python3 .github/scripts/build-matrix.py "$REQUESTED_PACKAGES")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   packages:
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        system: ${{ fromJSON(contains(fromJSON('["nixpak","droidloom","droidloom-gapps","droidloom,droidloom-gapps","droidloom-gapps,droidloom"]'), inputs.packages) && '["x86_64-linux","aarch64-linux"]' || '["x86_64-linux","aarch64-linux","aarch64-darwin"]') }}
-    runs-on: ${{ fromJSON('{"x86_64-linux":"ubuntu-24.04","aarch64-linux":"ubuntu-24.04-arm","aarch64-darwin":"macos-15"}')[matrix.system] }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
     env:
       SYSTEM: ${{ matrix.system }}
       MAX_CACHE_OUTPUT_BYTES: 2147483648 # 2 GiB uncompressed NAR per build output
-      REQUESTED_PACKAGES: ${{ inputs.packages }}
+      PACKAGE_NAMES: ${{ matrix.packages }}
     steps:
       - uses: actions/checkout@v4
 
@@ -53,27 +67,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          nixpak_packages=$(git ls-files 'pkgs/nixpak/*/default.nix' \
-            | cut -d / -f 3 | paste -sd, -)
-          nix eval --json ".#packages.$SYSTEM" --apply builtins.attrNames |
-            jq -r --arg requested "$REQUESTED_PACKAGES" --arg nixpak "$nixpak_packages" '
-              if $requested == "" then
-                . - ["steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"]
-              elif $requested == "all" then
-                .
-              elif $requested == "nixpak" then
-                ($nixpak | split(",")) as $selected | map(select(IN($selected[])))
-              else
-                ($requested | split(",")) as $selected | map(select(IN($selected[])))
-              end | .[]
-            ' > "$RUNNER_TEMP/package-names"
+          read -ra packages <<< "$PACKAGE_NAMES"
           : > "$RUNNER_TEMP/store-paths"
           build_package() {
             nix build -L --no-link --print-out-paths ".#packages.$SYSTEM.$1" \
               2>&1 > "$RUNNER_TEMP/package-outputs" | tee "$RUNNER_TEMP/package-build.log" >&2
           }
           failed=0
-          while IFS= read -r package; do
+          for package in "${packages[@]}"; do
             if ! build_package "$package"; then
               if [[ "$package" == droidloom || "$package" == droidloom-gapps ]] \
                 && grep -Fq 'droidloom-audio --test pipewire' "$RUNNER_TEMP/package-build.log"; then
@@ -100,7 +101,7 @@ jobs:
               fi
               printf '%s\n' "$output" >> "$RUNNER_TEMP/store-paths"
             done < "$RUNNER_TEMP/package-outputs"
-          done < "$RUNNER_TEMP/package-names"
+          done
           exit "$failed"
 
       - name: Publish successful builds to Cachix

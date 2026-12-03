@@ -1,18 +1,18 @@
 { lib, ... }:
 let
-  version = "19.4.0";
+  inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
   assets = {
     x86_64-linux = {
       name = "omp-linux-x64";
-      hash = "sha256-LxxFX1wp00lgiXH7sPKxiOlIaJJP1EfvUQesQyCUY/U=";
+      hash = hashes.omp-linux-x64;
     };
     aarch64-linux = {
       name = "omp-linux-arm64";
-      hash = "sha256-Okqb5yL87EgxYnxTr6H8aasYy+jzqYsfOotRIkJd3sQ=";
+      hash = hashes.omp-linux-arm64;
     };
     aarch64-darwin = {
       name = "omp-darwin-arm64";
-      hash = "sha256-Z7LM53S9NTxNQCpuoXEMowUGA/7uxgwqxUrUU1FL6mI=";
+      hash = hashes.omp-darwin-arm64;
     };
   };
 in

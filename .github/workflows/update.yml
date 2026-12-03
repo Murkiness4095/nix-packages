@@ -27,7 +27,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  baseline:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.tip.outputs.sha }}
+    steps:
+      - id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   update:
+    needs: baseline
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -131,6 +145,24 @@ jobs:
               --commit "$head" --limit 1 --json databaseId --jq '.[0].databaseId // ""'
           }
           run_id=$(find_run)
+          if [[ -n "$run_id" ]]; then
+            read -r conclusion attempt < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" \
+              --jq '[.conclusion // "-", .run_attempt] | @tsv')
+            case "$conclusion:$attempt" in
+              cancelled:1|timed_out:1|startup_failure:1)
+                gh run rerun "$run_id"
+                for _ in {1..24}; do
+                  sleep 5
+                  current_attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .run_attempt)
+                  [[ "$current_attempt" == 1 ]] || break
+                done
+                if [[ "$current_attempt" == 1 ]]; then
+                  echo "::error::Candidate build retry did not start."
+                  exit 1
+                fi
+                ;;
+            esac
+          fi
           if [[ -z "$run_id" ]]; then
             case "$PACKAGE" in
               nixpkgs) gh workflow run build.yml --ref "$branch" -f packages=all ;;
@@ -198,8 +230,6 @@ jobs:
           fi
           test "$(gh pr view "$current_pr" --json state,headRefOid --jq '.state + " " + .headRefOid')" = "OPEN $head"
           git push origin "$head:refs/heads/main"
-          # The workflow token's push does not trigger push-based workflows.
-          gh workflow run build.yml --ref main
 
           # GitHub can take a moment to mark a fast-forwarded PR as merged.
           for _ in {1..5}; do
@@ -215,3 +245,19 @@ jobs:
             fi
             sleep 2
           done
+
+  build-main:
+    needs: [baseline, update]
+    if: ${{ !cancelled() && needs.baseline.result == 'success' }}
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASELINE: ${{ needs.baseline.outputs.sha }}
+    steps:
+      - name: Build the final main revision
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$sha" != "$BASELINE" ]]; then
+            gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref main
+            printf 'Requested public build on main (observed tip %s).\n' "$sha" >> "$GITHUB_STEP_SUMMARY"
+          fi
