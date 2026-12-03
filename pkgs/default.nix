@@ -10,6 +10,5 @@
     ./omp-studio
     ./onekey-wallet
     ./steam-aarch64
-    ./tern
   ];
 }

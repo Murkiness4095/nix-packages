@@ -58,9 +58,9 @@ jobs:
           nix eval --json ".#packages.$SYSTEM" --apply builtins.attrNames |
             jq -r --arg requested "$REQUESTED_PACKAGES" --arg nixpak "$nixpak_packages" '
               if $requested == "" then
-                . - ["tern", "steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"]
+                . - ["steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"]
               elif $requested == "all" then
-                . - ["tern"]
+                .
               elif $requested == "nixpak" then
                 ($nixpak | split(",")) as $selected | map(select(IN($selected[])))
               else
