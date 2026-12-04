@@ -129,6 +129,39 @@ jobs:
             nix build -L --no-link --print-out-paths ".#packages.$SYSTEM.$1" \
               2>&1 > "$RUNNER_TEMP/package-outputs" | tee "$RUNNER_TEMP/package-build.log" >&2
           }
+          verify_hyprism_bundle() (
+            set -euo pipefail
+            bundle=$1
+            if ! codesign --verify --strict "$bundle"; then
+              return 1
+            fi
+            if installed_log=$(codesign --verify --deep --strict "$bundle" 2>&1); then
+              return 0
+            fi
+            printf '%s\n' "$installed_log" >&2
+            if [[ "$installed_log" != *'code object is not signed at all'* || "$installed_log" != *'.resources.dll'* ]]; then
+              return 1
+            fi
+
+            # The resource DLL must exhibit the same upstream issue in the original image.
+            dmg=$(nix build --no-link --print-out-paths ".#packages.$SYSTEM.hyprism.src") || return 1
+            mount=$(mktemp -d "$RUNNER_TEMP/hyprism-dmg.XXXXXX") || return 1
+            trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount"' EXIT
+            hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg" >/dev/null || return 1
+            original="$mount/Hyprism Launcher.app"
+            codesign --verify --strict "$original" || return 1
+            if original_log=$(codesign --verify --deep --strict "$original" 2>&1); then
+              echo "::error::HyPrism passes recursive validation in the official DMG but fails after packaging."
+              return 1
+            fi
+            printf 'Official DMG recursive verification: %s\n' "$original_log"
+            if [[ "${installed_log//"$bundle"/bundle}" != "${original_log//"$original"/bundle}" ]]; then
+              echo "::error::Packaged and upstream HyPrism have different signature errors."
+              return 1
+            fi
+            diff -qr "$original" "$bundle" || return 1
+            echo "::notice::HyPrism matches the official DMG and passes bundle verification. Recursive verification fails on the same upstream resource DLL."
+          )
           validate_macos_bundle() {
             local package=$1 bundle match
             local -a matches=()
@@ -142,6 +175,8 @@ jobs:
             bundle=${matches[0]}
             if ! codesign --display "$bundle" >/dev/null 2>&1; then
               echo "::notice::$package does not expose a macOS bundle signature."
+            elif [[ "$package" == hyprism ]]; then
+              verify_hyprism_bundle "$bundle" || return 1
             else
               codesign --verify --deep --strict "$bundle" || return 1
             fi
