@@ -95,6 +95,14 @@ jobs:
           name: nix-packages
           skipPush: true
 
+      - name: Cache Droidloom Nix store
+        if: matrix.cache == 'droidloom'
+        uses: nix-community/cache-nix-action@v7.0.2
+        continue-on-error: true
+        with:
+          primary-key: droidloom-nix-v1-${{ matrix.system }}-${{ hashFiles('flake.lock', 'flake.nix', 'flake/**', 'pkgs/droidloom/**', 'pkgs/default.nix') }}-${{ matrix.packages }}
+          gc-max-store-size-linux: 4G
+
       - name: Build public packages
         shell: bash
         run: |
@@ -121,7 +129,14 @@ jobs:
               fi
             fi
             case "$package:$SYSTEM" in
-              denial:*|onekey-wallet:*|flclash:*|droidloom:*) ;; # Build downstream from source
+              droidloom:*|droidloom-gapps:*)
+                mkdir -p "$RUNNER_TEMP/droidloom-roots"
+                while IFS= read -r output; do
+                  nix-store --add-root "$RUNNER_TEMP/droidloom-roots/${output##*/}" --realise "$output" >/dev/null
+                done < "$RUNNER_TEMP/package-outputs"
+                continue
+                ;;
+              denial:*|onekey-wallet:*|flclash:*) ;; # Build downstream from source
               *) continue ;; # Keep building, but fetch vendor binaries from upstream
             esac
             while IFS= read -r output; do
@@ -137,7 +152,7 @@ jobs:
 
       - name: Publish successful builds to Cachix
         if: >-
-          ${{ !cancelled() && (
+          ${{ matrix.cache != 'droidloom' && !cancelled() && (
             (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
             (success() && github.event_name == 'workflow_dispatch' &&
               github.actor == 'github-actions[bot]' && startsWith(github.ref, 'refs/heads/updates/'))

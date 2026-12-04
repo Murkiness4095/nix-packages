@@ -166,7 +166,9 @@ jobs:
               | grep -E '^[+-][[:space:]]+("?(version|tag|release|baseRelease|rev)"?)[[:space:]]*[:=]' || true)
             if [[ -n "$versions" ]]; then
               printf 'Source revisions\n\n'
-              sed 's/^/    /' <<< "$versions"
+              while IFS= read -r line; do
+                printf '    %s\n' "$line"
+              done <<< "$versions"
               printf '\n'
             fi
             case "$PACKAGE" in

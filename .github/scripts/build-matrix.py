@@ -24,6 +24,7 @@ EXPECTED = APPLICATIONS | NIXPAK | DATA_OUTPUTS
 PUBLIC_EXCLUSIONS = {"steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"}
 
 
+DROIDLOOM_BUILDS = {"droidloom", "droidloom-gapps"}
 RELATED_BUILDS = {"dingtalk-unwrapped": {"dingtalk"}, "droidloom": {"droidloom-gapps"}}
 
 
@@ -64,8 +65,10 @@ def plan(exports, requested):
     rows = []
     for system, runner in RUNNERS.items():
         names = selected.intersection(exports[system])
-        if names:
-            rows.append(dict(system=system, runner=runner, packages=" ".join(sorted(names))))
+        for cache, group in (("public", names - DROIDLOOM_BUILDS),
+                             ("droidloom", names & DROIDLOOM_BUILDS)):
+            if group:
+                rows.append(dict(system=system, runner=runner, packages=" ".join(sorted(group)), cache=cache))
     if not rows:
         raise ValueError("No build targets selected")
     return {"include": rows}

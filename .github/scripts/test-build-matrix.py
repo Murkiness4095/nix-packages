@@ -50,5 +50,12 @@ class BuildMatrixTests(unittest.TestCase):
                 self.assertEqual(select([path]), "all")
 
 
+    def test_droidloom_has_an_isolated_cache_row(self):
+        rows = plan(self.exports, "droidloom,droidloom-gapps,flclash")["include"]
+        for system in ("x86_64-linux", "aarch64-linux"):
+            groups = {row["cache"]: row["packages"] for row in rows if row["system"] == system}
+            self.assertEqual(groups, {"public": "flclash", "droidloom": "droidloom droidloom-gapps"})
+
+
 if __name__ == "__main__":
     unittest.main()
