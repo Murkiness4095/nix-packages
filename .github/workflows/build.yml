@@ -14,6 +14,10 @@ on:
         description: Comma-separated package names, nixpak, all, or empty for the public set
         required: false
         type: string
+      runtime_checks:
+        description: Run the FlClash helper NixOS VM check
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -150,15 +154,35 @@ jobs:
           fi
           cachix push nix-packages < "$RUNNER_TEMP/store-paths"
 
+  runtime:
+    name: FlClash helper VM
+    needs: plan
+    if: inputs.runtime_checks && needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          enable_kvm: true
+      - uses: cachix/cachix-action@v17
+        with:
+          name: nix-packages
+          skipPush: true
+      - run: nix build -L --no-link --no-update-lock-file .#checks.x86_64-linux.flclash-helper
+
   gate:
     name: Repository checks
-    needs: [plan, packages]
+    needs: [plan, packages, runtime]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     env:
       PLAN: ${{ needs.plan.result }}
       BUILD: ${{ needs.plan.outputs.build }}
       PACKAGES: ${{ needs.packages.result }}
+      RUNTIME: ${{ needs.runtime.result }}
     steps:
       - run: |
+          set -e
+          [[ "$RUNTIME" == success || "$RUNTIME" == skipped ]]
           [[ "$PLAN" == success && ( "$PACKAGES" == success || ( "$BUILD" == false && "$PACKAGES" == skipped ) ) ]]

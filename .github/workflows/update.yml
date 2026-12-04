@@ -97,7 +97,7 @@ jobs:
           fi
           git add -- "${paths[@]}"
           if git diff --cached --quiet; then
-            printf '`%s`: no candidate changes.\n' "$PACKAGE" >> "$GITHUB_STEP_SUMMARY"
+            printf '%s: no candidate changes.\n' "$PACKAGE" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           git diff --cached --check
@@ -157,15 +157,17 @@ jobs:
             --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // ""')
           body="$RUNNER_TEMP/update-pr.md"
           {
-            printf 'Scheduled update for `%s`.\n\n' "$PACKAGE"
-            printf 'Base commit: `%s`\n\nCandidate commit: `%s`\n\n' "$base" "$head"
-            printf 'Changed files\n\n```text\n'
-            git diff --stat "$base" "$head"
-            printf '```\n\n'
+            printf 'Scheduled update for %s.\n\n' "$PACKAGE"
+            printf 'Base commit: %s\n\nCandidate commit: %s\n\n' "$base" "$head"
+            printf 'Changed files\n\n'
+            git diff --stat "$base" "$head" | sed 's/^/    /'
+            printf '\n'
             versions=$(git diff --unified=0 "$base" "$head" -- "pkgs/$PACKAGE" flake.lock \
               | grep -E '^[+-][[:space:]]+("?(version|tag|release|baseRelease|rev)"?)[[:space:]]*[:=]' || true)
             if [[ -n "$versions" ]]; then
-              printf 'Source revisions\n\n```diff\n%s\n```\n\n' "$versions"
+              printf 'Source revisions\n\n'
+              sed 's/^/    /' <<< "$versions"
+              printf '\n'
             fi
             case "$PACKAGE" in
               denial|droidloom)
