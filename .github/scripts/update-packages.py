@@ -76,6 +76,10 @@ BINARY_RELEASES = {
         "arm64": "brave-origin_{version}_arm64.deb",
         "dmg": "Brave-Origin-arm64.dmg",
     }),
+    "dux-edit": ("duxlabs-dev/dux-edit", {
+        "amd64": "dux-edit-linux-amd64.tar.gz",
+        "arm64": "dux-edit-linux-arm64.tar.gz",
+    }),
     "hyprism": ("hyprismteam/HyPrism", {
         "appimage": "Hyprism-linux-x64-{version}.AppImage",
         "dmg": "Hyprism-mac-arm64-{version}.dmg",
