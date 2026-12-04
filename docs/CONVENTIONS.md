@@ -9,7 +9,7 @@
 | `modules/<name>.nix` | 用户通过 `nixosModules.<name>` 导入的 NixOS 集成 | `modules/default.nix` |
 | `flake/` | 组装以上入口，声明平台、格式化和检查 | `flake/default.nix` |
 
-保留显式导入。辅助 Nix 表达式、补丁和源数据放在所属功能旁边，不注册成顶层模块。内部移动文件不改变 `packages.<system>.*`、`nixosModules.*` 或 `lib.nixpak.*`。
+`pkgs/` 通过各包目录的 `package.json` 导入包。模块和应用沙盒保留显式导入。辅助 Nix 表达式、补丁和源数据放在所属功能旁边，不注册成顶层模块。内部移动文件不改变 `packages.<system>.*`、`nixosModules.*` 或 `lib.nixpak.*`。
 
 ## 软件包
 
@@ -30,15 +30,16 @@
 - 用 `python3 .github/scripts/build-matrix.py all` 校验目录、各平台导出和应用元数据，再用 `nix build .#<name>` 验证改动产物。
 - `Repository checks` 汇总规范检查和构建结果。纯文档 PR 跳过构建，仍提供汇总状态。普通包目录改动只构建对应包和关联产物。共享配置、模块、锁文件或无法识别的变更会构建全量矩阵。
 
-- HyPrism 与 OMP Studio 在构建时校验桌面入口或 ARM64 应用 bundle。有签名的 macOS bundle 还会在 macOS CI 上通过 `codesign` 校验。
+- HyPrism 与 OMP Studio 在构建时校验桌面入口或 ARM64 应用 bundle。有签名的 macOS bundle 还会在 macOS CI 上通过 `codesign` 校验。其他声明了 `checkLauncher` 的包统一检查主程序可执行，声明了 `linuxDesktop` 的包同时检查桌面入口与图标。
 - FlClash 的 Helper VM 检查可用构建 workflow 的 `runtime_checks` 开关运行，覆盖 socket 权限及服务停止、重新启动。
 
 ## 自动更新
 
 - 通用二进制更新器拒绝降级，并比较已公布的 SHA-256。同一版本重传资产也会进入候选构建。DengShell 以发布 tag 和 DEB 的 SHA-256 检测更新。
-- 定时任务从 `pkgs/*/default.nix` 自动发现包。新增包必须在 `.github/scripts/update-packages.py` 提供更新规则，或在包目录显式添加 `.no-autoupdate`。CI 会检查漏配。常规更新每天北京时间 04:23 检查，`nixpkgs` 只在周五检查。手动触发可用 `skip_nixpkgs` 跳过它，或用 `packages` 指定包名 JSON 数组。
+- 每个包的 `package.json` 登记支持平台、更新方式和可选安装验收。普通 GitHub Release 填仓库和资产名模板，特殊包使用 `"updates": "custom"` 并实现更新器，明确跳过的包填写 `"updates": null`。CI 会检查漏配和平台不一致。常规更新每天北京时间 04:23 检查，`nixpkgs` 只在周五检查。手动触发可用 `skip_nixpkgs` 跳过它，或用 `packages` 指定包名 JSON 数组。
 - 先并行探测上游元数据，不下载构建资产；没变化的目标不进入更新矩阵。等待资产、待更新、探测失败和无变化的结果会写入运行摘要。探测失败的目标由更新任务再检查；`nixpkgs` 按原计划在更新阶段检查锁文件。
-- 同一轮按包串行验证和发布。从当时最新的 `main` 创建或刷新 `updates/<package>` 候选，复用开放 PR，且仅快进发布 CI 验证过的提交。PR 的 `package-update/candidate-build` 链接构建日志；整轮若推进了 `main`，最多再启动一次公共构建。
+- 只读作业在同一个基准提交上准备补丁。发布作业逐包把补丁应用到最新的 `main`，冲突交给下一轮重新准备。从应用后的提交创建或刷新 `updates/<package>` 候选，复用开放 PR，且仅快进发布 CI 验证过的提交。PR 的 `package-update/candidate-build` 链接构建日志；整轮若推进了 `main`，最多再启动一次公共构建。
+- DengShell 原始 DEB 由 `Archive DengShell source` 按 SHA-256 校验后归档。包优先从本仓库的哈希归档下载，未归档时使用上游固定发布 URL。也可以在 `main` 手动重跑归档。
 - 需要暂停坏版本时，在 `.github/update-holds.json` 记录包名、发布标识和原因，例如 `{"hyprism":{"v4.0.0":"启动回归，等待上游修复"}}`。Droidloom 使用 `版本-构建号`，例如 `0.1.0-56`。恢复时删除对应条目。
 - Denial 和 Droidloom 更新通过候选构建后仍保留 PR，需确认下游模块配置再合并。修改公开模块选项时保留兼容别名，或在同一个 PR 提供迁移说明。
 - 因取消、超时或启动失败结束的候选可自动重跑一次；普通失败不自动重跑。Droidloom 的 PipeWire 测试失败会在单次构建中重试一次。重复失败阻止发布。

@@ -164,6 +164,15 @@ jobs:
                 continue
               fi
             fi
+            if [[ -f "pkgs/$package/package.json" ]] \
+              && jq -e '.checkLauncher // false' "pkgs/$package/package.json" >/dev/null; then
+              program=$(nix eval --raw ".#packages.$SYSTEM.$package.meta.mainProgram")
+              if ! python3 .github/scripts/check-installed-package.py "$package" "$SYSTEM" "$program" "$RUNNER_TEMP/package-outputs"; then
+                printf '| %s | %s | Launcher check failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
+                failed=1
+                continue
+              fi
+            fi
             case "$package:$SYSTEM" in
               hyprism:aarch64-darwin|omp-studio:aarch64-darwin)
                 if ! validate_macos_bundle "$package" "$(head -n 1 "$RUNNER_TEMP/package-outputs")"; then

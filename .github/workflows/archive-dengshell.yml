@@ -1,0 +1,90 @@
+name: Archive DengShell source
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pkgs/dengshell/sources.json
+      - .github/workflows/archive-dengshell.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive-dengshell
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      archive: ${{ steps.asset.outputs.archive }}
+      hash: ${{ steps.asset.outputs.hash }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the pinned DEB
+        id: asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(jq -er '.tag' pkgs/dengshell/sources.json)
+          sri=$(jq -er '.hash' pkgs/dengshell/sources.json)
+          [[ "$tag" =~ ^v[0-9]+(\.[0-9]+)+-build\.[0-9]+$ ]]
+          [[ "$sri" =~ ^sha256-[A-Za-z0-9+/]{43}=$ ]]
+          hash=$(printf '%s' "${sri#sha256-}" | base64 -d | od -An -v -tx1 | tr -d ' \n')
+          archive="dengshell-source-$hash"
+          dir="$RUNNER_TEMP/source"
+          mkdir -p "$dir"
+          asset=DengShell-linux-x64.deb
+          backup="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$archive/$asset"
+          if gh release view "$archive" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+            curl -fLsS --retry 2 --max-time 180 "$backup" -o "$dir/$asset"
+            printf '%s  %s\n' "$hash" "$dir/$asset" | sha256sum --check
+            printf 'Verified existing DengShell archive %s.\n' "$archive" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          curl -fLsS --retry 2 --max-time 180 \
+            "https://github.com/BitsFlowCloud/DengShell/releases/download/$tag/$asset" \
+            -o "$dir/$asset"
+          printf '%s  %s\n' "$hash" "$dir/$asset" | sha256sum --check
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.asset.outputs.archive != ''
+        with:
+          name: verified-dengshell-deb
+          path: ${{ runner.temp }}/source/DengShell-linux-x64.deb
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: verify
+    if: needs.verify.outputs.archive != ''
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-dengshell-deb
+      - name: Publish content-addressed archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE: ${{ needs.verify.outputs.archive }}
+          HASH: ${{ needs.verify.outputs.hash }}
+        run: |
+          set -euo pipefail
+          [[ "$HASH" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$ARCHIVE" == "dengshell-source-$HASH" ]]
+          printf '%s  %s\n' "$HASH" DengShell-linux-x64.deb | sha256sum --check
+          gh release create "$ARCHIVE" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "DengShell source archive $HASH" \
+            --notes "Original upstream DEB pinned by repository commit $GITHUB_SHA. SHA-256: $HASH." \
+            DengShell-linux-x64.deb

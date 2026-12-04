@@ -1,4 +1,5 @@
 import runpy
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -55,6 +56,25 @@ class BuildMatrixTests(unittest.TestCase):
         for system in ("x86_64-linux", "aarch64-linux"):
             groups = {row["cache"]: row["packages"] for row in rows if row["system"] == system}
             self.assertEqual(groups, {"public": "flclash", "droidloom": "droidloom droidloom-gapps"})
+
+
+    def test_desktop_smoke_check_requires_launcher_and_icon(self):
+        script = Path(__file__).with_name("check-installed-package.py")
+        check = runpy.run_path(script)["check"]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            executable = output / "bin/dengshell"
+            executable.parent.mkdir()
+            executable.touch(mode=0o755)
+            desktop = output / "share/applications/dengshell.desktop"
+            desktop.parent.mkdir(parents=True)
+            desktop.write_text("[Desktop Entry]\nExec=dengshell %U\nIcon=dengshell\n")
+            with self.assertRaisesRegex(ValueError, "icon dengshell is missing"):
+                check("dengshell", "x86_64-linux", "dengshell", [output])
+            icon = output / "share/icons/hicolor/256x256/apps/dengshell.png"
+            icon.parent.mkdir(parents=True)
+            icon.write_bytes(b"fixture")
+            check("dengshell", "x86_64-linux", "dengshell", [output])
 
 
 if __name__ == "__main__":

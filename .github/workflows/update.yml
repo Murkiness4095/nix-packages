@@ -56,14 +56,59 @@ jobs:
           selected=$(python3 .github/scripts/update-packages.py --plan "$packages" "$GITHUB_STEP_SUMMARY")
           echo "packages=$selected" >> "$GITHUB_OUTPUT"
 
+  prepare:
+    needs: baseline
+    if: needs.baseline.outputs.packages != '[]'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        package: ${{ fromJSON(needs.baseline.outputs.packages) }}
+    env:
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.baseline.outputs.sha }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      - name: Refresh and check upstream sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/update-packages.py "$PACKAGE"
+          paths=(flake.nix flake.lock)
+          if [[ -d "pkgs/$PACKAGE" ]]; then
+            paths+=("pkgs/$PACKAGE")
+          fi
+          git add -- "${paths[@]}"
+          if git diff --cached --quiet; then
+            printf '%s: no candidate changes.\n' "$PACKAGE" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git diff --cached --check
+          nix flake check --no-build --all-systems --no-update-lock-file
+          git diff --cached --binary --full-index > "$RUNNER_TEMP/candidate.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ matrix.package }}
+          path: ${{ runner.temp }}/candidate.patch
+          if-no-files-found: ignore
+          retention-days: 2
+
   update:
     permissions:
       actions: write
       contents: write
       pull-requests: write
       statuses: write
-    needs: baseline
-    if: needs.baseline.outputs.packages != '[]'
+    needs: [baseline, prepare]
+    if: ${{ !cancelled() && needs.baseline.result == 'success' && needs.baseline.outputs.packages != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
@@ -76,32 +121,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Earlier candidates in this run may already have advanced main.
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - uses: cachix/install-nix-action@v31
-      - name: Refresh upstream sources
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/update-packages.py "$PACKAGE"
-
-      - name: Check the update
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: candidate-${{ matrix.package }}
+          path: ${{ runner.temp }}/candidate
+          merge-multiple: true
+      - name: Apply the candidate to current main
         id: check
-        shell: bash
         run: |
           set -euo pipefail
-          paths=(flake.nix flake.lock)
-          if [[ -d "pkgs/$PACKAGE" ]]; then
-            paths+=("pkgs/$PACKAGE")
-          fi
-          git add -- "${paths[@]}"
-          if git diff --cached --quiet; then
-            printf '%s: no candidate changes.\n' "$PACKAGE" >> "$GITHUB_STEP_SUMMARY"
+          patch="$RUNNER_TEMP/candidate/candidate.patch"
+          [[ -s "$patch" ]] || exit 0
+          if ! git apply --index --3way "$patch"; then
+            echo "::warning::Candidate conflicts with recent changes to main. The next run will prepare it again."
             exit 0
           fi
+          git diff --cached --quiet && exit 0
           git diff --cached --check
-          nix flake check --no-build --all-systems --no-update-lock-file
+          while IFS= read -r -d '' path; do
+            case "$PACKAGE:$path" in
+              "$PACKAGE:pkgs/$PACKAGE/"*) ;;
+              nixpkgs:flake.lock|nixpak:flake.nix|nixpak:flake.lock|steam-aarch64:flake.nix|steam-aarch64:flake.lock|denial:flake.nix|denial:flake.lock|droidloom:flake.nix|droidloom:flake.lock) ;;
+              *)
+                echo "::error::Candidate changed a file outside its allowed paths: $path"
+                exit 1
+                ;;
+            esac
+          done < <(git diff --cached --name-only --no-renames -z)
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - name: Publish the update candidate
@@ -291,6 +340,9 @@ jobs:
           fi
           test "$(gh pr view "$current_pr" --json state,headRefOid --jq '.state + " " + .headRefOid')" = "OPEN $head"
           git push origin "$head:refs/heads/main"
+          if [[ "$PACKAGE" == dengshell ]]; then
+            gh workflow run archive-dengshell.yml --ref main
+          fi
 
           # GitHub can take a moment to mark a fast-forwarded PR as merged.
           for _ in {1..5}; do
