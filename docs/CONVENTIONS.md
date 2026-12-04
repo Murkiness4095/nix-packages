@@ -30,6 +30,7 @@
 - 用 `python3 .github/scripts/build-matrix.py all` 校验目录、各平台导出和应用元数据，再用 `nix build .#<name>` 验证改动产物。
 - `Repository checks` 汇总规范检查和构建结果。纯文档 PR 跳过构建，仍提供汇总状态。普通包目录改动只构建对应包和关联产物。共享配置、模块、锁文件或无法识别的变更会构建全量矩阵。
 
+- HyPrism 与 OMP Studio 在构建时校验桌面入口或 ARM64 应用 bundle。有签名的 macOS bundle 还会在 macOS CI 上通过 `codesign` 校验。
 - FlClash 的 Helper VM 检查可用构建 workflow 的 `runtime_checks` 开关运行，覆盖 socket 权限及服务停止、重新启动。
 
 ## 自动更新

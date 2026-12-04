@@ -113,6 +113,24 @@ jobs:
             nix build -L --no-link --print-out-paths ".#packages.$SYSTEM.$1" \
               2>&1 > "$RUNNER_TEMP/package-outputs" | tee "$RUNNER_TEMP/package-build.log" >&2
           }
+          validate_macos_bundle() {
+            local package=$1 bundle match
+            local -a matches=()
+            while IFS= read -r match; do
+              matches+=("$match")
+            done < <(find "$2/Applications" -maxdepth 1 -name '*.app' -type d)
+            if (( ${#matches[@]} != 1 )); then
+              echo "::error::$package must install one macOS application bundle."
+              return 1
+            fi
+            bundle=${matches[0]}
+            if ! codesign --display "$bundle" >/dev/null 2>&1; then
+              echo "::notice::$package does not expose a macOS bundle signature."
+            else
+              codesign --verify --deep --strict "$bundle" || return 1
+            fi
+          }
+          printf '| Package | Platform | Build |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
           failed=0
           for package in "${packages[@]}"; do
             if ! build_package "$package"; then
@@ -120,14 +138,26 @@ jobs:
                 && grep -Fq 'droidloom-audio --test pipewire' "$RUNNER_TEMP/package-build.log"; then
                 echo "::warning::$package PipeWire integration test failed; retrying once."
                 if ! build_package "$package"; then
+                  printf '| %s | %s | Failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
                   failed=1
                   continue
                 fi
               else
+                printf '| %s | %s | Failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
                 failed=1
                 continue
               fi
             fi
+            case "$package:$SYSTEM" in
+              hyprism:aarch64-darwin|omp-studio:aarch64-darwin)
+                if ! validate_macos_bundle "$package" "$(head -n 1 "$RUNNER_TEMP/package-outputs")"; then
+                  printf '| %s | %s | Bundle check failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
+                  failed=1
+                  continue
+                fi
+                ;;
+            esac
+            printf '| %s | %s | Passed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
             case "$package:$SYSTEM" in
               droidloom:*|droidloom-gapps:*)
                 mkdir -p "$RUNNER_TEMP/droidloom-roots"

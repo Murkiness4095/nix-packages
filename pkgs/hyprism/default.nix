@@ -35,7 +35,10 @@
         inherit pname version;
 
         dontUnpack = true;
-        nativeBuildInputs = lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs._7zz ];
+        nativeBuildInputs = lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
+          pkgs._7zz
+          pkgs.file
+        ];
         # Preserve the signed macOS application bundle.
         dontFixup = pkgs.stdenv.hostPlatform.isDarwin;
 
@@ -115,6 +118,30 @@
                 --replace-fail 'Exec=hyprism' "Exec=$out/bin/hyprism"
 
               runHook postInstall
+            '';
+
+        doInstallCheck = true;
+        installCheckPhase =
+          if pkgs.stdenv.hostPlatform.isDarwin then
+            ''
+              runHook preInstallCheck
+              test -x "$out/bin/hyprism"
+              bundle="$out/Applications/Hyprism Launcher.app"
+              test -s "$bundle/Contents/Info.plist"
+              file "$bundle/Contents/MacOS/Hyprism Launcher" | grep -F 'Mach-O 64-bit arm64'
+              runHook postInstallCheck
+            ''
+          else
+            ''
+              runHook preInstallCheck
+              test -x "$out/bin/hyprism"
+              test -x "$out/lib/hyprism/Hyprism Launcher"
+              test -x "$out/lib/hyprism-bin/chmod"
+              desktop="$out/share/applications/io.github.hyprismteam.Hyprism.desktop"
+              grep -Fx "Exec=$out/bin/hyprism" "$desktop"
+              grep -Fx 'Icon=io.github.hyprismteam.Hyprism' "$desktop"
+              test -s "$out/share/icons/hicolor/scalable/apps/io.github.hyprismteam.Hyprism.svg"
+              runHook postInstallCheck
             '';
 
         meta = with pkgs.lib; {
