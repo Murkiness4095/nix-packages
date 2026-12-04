@@ -49,8 +49,11 @@
             "$out/share/applications/omp-studio.desktop"
           substituteInPlace "$out/share/applications/omp-studio.desktop" \
             --replace-fail 'Exec=AppRun %U' 'Exec=omp-studio %U'
-          mkdir -p "$out/share/icons"
-          cp -r ${appimageContents}/usr/share/icons/hicolor "$out/share/icons/"
+          # The AppImage only ships a 1024px icon, a size hicolor does not index.
+          iconDir="$out/share/icons/hicolor/256x256/apps"
+          mkdir -p "$iconDir"
+          ${lib.getExe pkgs.imagemagick} ${appimageContents}/.DirIcon \
+            -resize 256x256 "$iconDir/omp-studio.png"
         '';
       };
 
