@@ -24,14 +24,14 @@ let
   # ── 官方发行版声明：跟随官方更新的唯一改动点 ──────────────────────────────
   sources = {
     x86_64-linux = rec {
-      version = "9.0.0.261125002";
+      version = "9.0.0.261201001";
       url = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/xc_dingtalk_update/linux_deb/Release/com.alibabainc.dingtalk_${version}_amd64.deb";
-      hash = "sha256-yqyxaKYzDUlIrmTMobgPhknTNhbzyjdagOELmsccQYY=";
+      hash = "sha256-tjuLR9EzbYPTAJXi3dn95RCL2cYDUTqEdFYByoMqr50=";
     };
     aarch64-linux = rec {
-      version = "9.0.0.261125002";
+      version = "9.0.0.261201001";
       url = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/xc_dingtalk_update/linux_deb/Release/com.alibabainc.dingtalk_${version}_arm64.deb";
-      hash = "sha256-v+WqJME9JfRDhvFj9B1j4R4mqg31BJY5BSTGHJ4zJgI=";
+      hash = "sha256-irA+bmJLIzIQsNloVOG4kU2kxKOv9EVXMq0ck49lmBE=";
     };
     aarch64-darwin = rec {
       version = "9.0.10";
