@@ -35,5 +35,20 @@ class BuildMatrixTests(unittest.TestCase):
         self.assertNotIn("dingtalk-unwrapped", rows[0]["packages"].split())
 
 
+    def test_package_pr_selects_related_outputs(self):
+        select = matrix["targets_for_changes"]
+        self.assertEqual(select(["pkgs/droidloom/gapps.nix", "pkgs/hyprism/sources.json"]),
+                         "droidloom,droidloom-gapps,hyprism")
+        self.assertEqual(select(["pkgs/dingtalk-unwrapped/default.nix"]),
+                         "dingtalk,dingtalk-unwrapped")
+
+    def test_shared_or_unknown_changes_keep_full_build(self):
+        select = matrix["targets_for_changes"]
+        for path in ("flake.lock", "pkgs/default.nix", "nixpak/common.nix", "modules/flclash.nix",
+                     "pkgs/unknown/default.nix"):
+            with self.subTest(path=path):
+                self.assertEqual(select([path]), "all")
+
+
 if __name__ == "__main__":
     unittest.main()

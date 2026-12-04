@@ -28,7 +28,7 @@
 
 - 用 `nix fmt` 格式化；CI 在检出副本上用 `nix fmt -- --fail-on-change` 检查格式。用 `nix build .#checks.x86_64-linux.nixos-modules` 检查 NixOS 模块；该检查只求值，不启动虚拟机。
 - 用 `python3 .github/scripts/build-matrix.py all` 校验目录、各平台导出和应用元数据，再用 `nix build .#<name>` 验证改动产物。
-- `Repository checks` 汇总规范检查和构建结果。纯文档 PR 跳过构建，仍提供汇总状态。
+- `Repository checks` 汇总规范检查和构建结果。纯文档 PR 跳过构建，仍提供汇总状态。 普通包目录改动只构建对应包和关联产物。共享配置、模块、锁文件或无法识别的变更会构建全量矩阵。
 
 ## 自动更新
 
@@ -39,7 +39,7 @@
 - 需要暂停坏版本时，在 `.github/update-holds.json` 记录包名、发布标识和原因，例如 `{"hyprism":{"v4.0.0":"启动回归，等待上游修复"}}`。Droidloom 使用 `版本-构建号`，例如 `0.1.0-56`。恢复时删除对应条目。
 - Denial 和 Droidloom 更新通过候选构建后仍保留 PR，需确认下游模块配置再合并。修改公开模块选项时保留兼容别名，或在同一个 PR 提供迁移说明。
 - 因取消、超时或启动失败结束的候选可自动重跑一次；普通失败不自动重跑。Droidloom 的 PipeWire 测试失败会在单次构建中重试一次。重复失败阻止发布。
-- `packages=nixpak` 在支持的 Linux 平台构建 `nixpak/` 下的封装，`nixpkgs` 更新保持全仓构建。缓存发布名单和大小限制见 [构建 workflow](../.github/workflows/build.yml)。
+- `packages=nixpak` 在支持的 Linux 平台构建 `nixpak/` 下的封装，`nixpkgs` 更新保持全仓构建。FlClash 与 Droidloom 源码构建结果也参与缓存。超过上传大小限制时保留构建结果，并跳过该产物的缓存发布。发布名单和大小限制见 [构建 workflow](../.github/workflows/build.yml)。
 
 | 二进制包 | x86_64-linux | aarch64-linux | aarch64-darwin |
 | --- | --- | --- | --- |

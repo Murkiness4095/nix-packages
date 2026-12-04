@@ -32,9 +32,9 @@ jobs:
         run: |
           if [[ -n "$PR_BASE" ]]; then
             git fetch --no-tags --depth=1 origin "$PR_BASE"
-            changes=$(git diff --name-only --no-renames FETCH_HEAD HEAD -- . \
-              ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)AGENTS.md')
-            if [[ -z "$changes" ]]; then
+            git diff --name-only -z --no-renames FETCH_HEAD HEAD -- . \
+              ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)AGENTS.md' > "$RUNNER_TEMP/pr-changes"
+            if [[ ! -s "$RUNNER_TEMP/pr-changes" ]]; then
               echo "build=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -57,7 +57,11 @@ jobs:
         env:
           REQUESTED_PACKAGES: ${{ inputs.packages }}
         run: |
-          matrix=$(python3 .github/scripts/build-matrix.py "$REQUESTED_PACKAGES")
+          args=("$REQUESTED_PACKAGES")
+          if [[ -f "$RUNNER_TEMP/pr-changes" ]]; then
+            args+=("$RUNNER_TEMP/pr-changes")
+          fi
+          matrix=$(python3 .github/scripts/build-matrix.py "${args[@]}")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   packages:
@@ -113,14 +117,13 @@ jobs:
               fi
             fi
             case "$package:$SYSTEM" in
-              denial:*|onekey-wallet:*) ;; # Compile downstream from source
+              denial:*|onekey-wallet:*|flclash:*|droidloom:*) ;; # Build downstream from source
               *) continue ;; # Keep building, but fetch vendor binaries from upstream
             esac
             while IFS= read -r output; do
               size=$(nix-store --query --size "$output")
               if (( size > MAX_CACHE_OUTPUT_BYTES )); then
-                echo "::error::$package ($SYSTEM) output is ${size} bytes and exceeds the Cachix upload limit of ${MAX_CACHE_OUTPUT_BYTES} bytes."
-                failed=1
+                echo "::warning::$package ($SYSTEM) exceeds the Cachix upload limit (${size} bytes); skipping cache publication."
                 continue
               fi
               printf '%s\n' "$output" >> "$RUNNER_TEMP/store-paths"

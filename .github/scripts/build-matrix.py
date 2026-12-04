@@ -24,6 +24,24 @@ EXPECTED = APPLICATIONS | NIXPAK | DATA_OUTPUTS
 PUBLIC_EXCLUSIONS = {"steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"}
 
 
+RELATED_BUILDS = {"dingtalk-unwrapped": {"dingtalk"}, "droidloom": {"droidloom-gapps"}}
+
+
+def targets_for_changes(paths):
+    selected = set()
+    for path in paths:
+        parts = Path(path).parts
+        if len(parts) < 3:
+            return "all"
+        root, name = parts[:2]
+        packages = {"pkgs": APPLICATIONS, "nixpak": NIXPAK}
+        if name not in packages.get(root, {}):
+            return "all"
+        selected.add(name)
+        selected.update(RELATED_BUILDS.get(name, ()))
+    return ",".join(sorted(selected)) or "all"
+
+
 def plan(exports, requested):
     for system in RUNNERS:
         actual = set(exports[system])
@@ -88,6 +106,10 @@ if __name__ == "__main__":
           }))
         """,
     ]))
-    result = plan(exports, sys.argv[1])
+    requested = sys.argv[1]
+    if not requested and len(sys.argv) > 2:
+        changes = Path(sys.argv[2]).read_bytes().decode(errors="surrogateescape").split("\0")
+        requested = targets_for_changes(path for path in changes if path)
+    result = plan(exports, requested)
     check_metadata(exports)
     print(json.dumps(result))
