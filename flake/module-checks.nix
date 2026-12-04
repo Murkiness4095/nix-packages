@@ -22,6 +22,26 @@ let
       config.users.users.tester.isNormalUser = true;
       options.user = "tester";
     };
+    flclash = {
+      system = "x86_64-linux";
+      option = [
+        "programs"
+        "flclash"
+      ];
+      config.users.users.tester.isNormalUser = true;
+      extraCheck =
+        config: evaluate:
+        let
+          tun = evaluate {
+            enable = true;
+            tunMode = true;
+          };
+        in
+        !(config.systemd.services ? flclash-helper)
+        && tun.programs.flclash.owner == "tester"
+        && tun.systemd.services.flclash-helper.serviceConfig.Group == "users"
+        && builtins.elem "FlClash" tun.networking.firewall.trustedInterfaces;
+    };
     steam-aarch64 = {
       system = "aarch64-linux";
       option = [
@@ -69,7 +89,10 @@ let
     && lib.assertMsg (installed enabled package) "${name}: enabling the module must install its default flake package"
     && lib.assertMsg (
       installed enabledOverride override && !installed enabledOverride package
-    ) "${name}: an explicit package override must replace the default";
+    ) "${name}: an explicit package override must replace the default"
+    && lib.assertMsg ((case.extraCheck or (_: _: true)) enabled
+      evaluate
+    ) "${name}: optional integration settings must remain compatible";
 in
 {
   perSystem =

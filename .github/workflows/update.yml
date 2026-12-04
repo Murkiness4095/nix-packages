@@ -47,12 +47,12 @@ jobs:
       - id: probe
         env:
           GH_TOKEN: ${{ github.token }}
-          PACKAGES: >-
-            ${{ inputs.packages ||
-            '["brave-origin","denial","dengshell","dingtalk-unwrapped","droidloom","hyprism","oh-my-pi",
-            "omp-gui","omp-studio","onekey-wallet","steam-aarch64","nixpkgs","nixpak"]' }}
+          PACKAGES: ${{ inputs.packages }}
           SKIP_NIXPKGS: ${{ inputs.skip_nixpkgs || github.event.schedule == '23 20 * * 0-3,5-6' }}
         run: |
+          if [[ -z "$PACKAGES" ]]; then
+            PACKAGES=$(python3 .github/scripts/update-packages.py --targets)
+          fi
           packages=$(jq -ce --arg skip "$SKIP_NIXPKGS" '
             if type != "array" or any(.[]; type != "string") then error("expected package names")
             elif $skip == "true" then map(select(. != "nixpkgs"))
@@ -181,7 +181,6 @@ jobs:
           if [[ -z "$run_id" ]]; then
             case "$PACKAGE" in
               nixpkgs) gh workflow run build.yml --ref "$branch" -f packages=all ;;
-              droidloom) gh workflow run build.yml --ref "$branch" -f packages=droidloom,droidloom-gapps ;;
               dingtalk-unwrapped) gh workflow run build.yml --ref "$branch" -f packages=dingtalk-unwrapped,dingtalk ;;
               *) gh workflow run build.yml --ref "$branch" -f "packages=$PACKAGE" ;;
             esac

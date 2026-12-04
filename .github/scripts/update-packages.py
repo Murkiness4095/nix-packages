@@ -76,6 +76,10 @@ BINARY_RELEASES = {
         "arm64": "brave-origin_{version}_arm64.deb",
         "dmg": "Brave-Origin-arm64.dmg",
     }),
+    "flclash": ("chen08209/FlClash", {
+        "amd64": "FlClash-{version}-linux-amd64.deb",
+        "arm64": "FlClash-{version}-linux-arm64.deb",
+    }),
     "hyprism": ("hyprismteam/HyPrism", {
         "appimage": "Hyprism-linux-x64-{version}.AppImage",
         "dmg": "Hyprism-mac-arm64-{version}.dmg",
@@ -263,6 +267,18 @@ def onekey(path, text, probe=False):
     path.write_text(replace(text, hash_pattern, match[1]))
 
 
+PACKAGE_SOURCE_UPDATES = {"denial": denial, "droidloom": droidloom, "dingtalk-unwrapped": dingtalk}
+
+
+def targets():
+    return [
+        *sorted(BINARY_RELEASES.keys() | PACKAGE_SOURCE_UPDATES.keys() | {
+            "dengshell", "onekey-wallet", "steam-aarch64",
+        }),
+        "nixpkgs", "nixpak",
+    ]
+
+
 def main(package, probe=False):
     if package == "steam-aarch64":
         url = "https://github.com/kossLAN/steam-aarch64-nix"
@@ -291,20 +307,15 @@ def main(package, probe=False):
         if package == "onekey-wallet":
             onekey(path, text, probe)
             return
-        if package == "droidloom":
-            updated = droidloom(text, probe)
-        elif package == "dingtalk-unwrapped":
-            updated = dingtalk(text, probe)
-        elif package == "denial":
-            updated = denial(text, probe)
-        else:
-            raise ValueError(f"Unknown update target: {package}")
+        updated = PACKAGE_SOURCE_UPDATES[package](text, probe)
         if updated != text:
             path.write_text(updated)
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--plan":
+    if sys.argv[1] == "--targets":
+        print(json.dumps(targets()))
+    elif sys.argv[1] == "--plan":
         from concurrent.futures import ThreadPoolExecutor
 
         def pending(package):
@@ -318,6 +329,8 @@ if __name__ == "__main__":
             return False
 
         packages = list(dict.fromkeys(json.loads(sys.argv[2])))
+        if unknown := sorted(set(packages) - set(targets())):
+            raise SystemExit(f"Unknown update targets: {', '.join(unknown)}")
         with ThreadPoolExecutor(max_workers=4) as pool:
             selected = [name for name, changed in zip(packages, pool.map(pending, packages)) if changed]
         print(json.dumps(selected))

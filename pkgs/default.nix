@@ -5,6 +5,7 @@
     ./dengshell
     ./dingtalk-unwrapped
     ./droidloom
+    ./flclash
     ./hyprism
     ./oh-my-pi
     ./omp-gui

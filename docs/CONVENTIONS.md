@@ -33,7 +33,7 @@
 ## 自动更新
 
 - DengShell 以发布 tag 和 DEB 的 SHA-256 检测更新。同 tag 下重新上传资产也会进入候选构建。
-- 新增稳定发布源时，在 `.github/scripts/update-packages.py` 和 `.github/workflows/update.yml` 注册。常规更新每天北京时间 04:23 检查，`nixpkgs` 只在周五检查。手动触发可用 `skip_nixpkgs` 跳过它，或用 `packages` 指定包名 JSON 数组。
+- 新增包需在 `.github/scripts/update-packages.py` 注册更新规则。定时 workflow 从该脚本读取更新目标，新增包的 flake 导出不会自行产生更新规则。常规更新每天北京时间 04:23 检查，`nixpkgs` 只在周五检查。手动触发可用 `skip_nixpkgs` 跳过它，或用 `packages` 指定包名 JSON 数组。
 - 先并行探测上游元数据，不下载构建资产；没变化的目标不进入更新矩阵。探测失败的目标由更新任务再检查；`nixpkgs` 按原计划在更新阶段检查锁文件。
 - 同一轮按包串行验证和发布。从当时最新的 `main` 创建或刷新 `updates/<package>` 候选，复用开放 PR，且仅快进发布 CI 验证过的提交。PR 的 `package-update/candidate-build` 链接构建日志；整轮若推进了 `main`，最多再启动一次公共构建。
 - 因取消、超时或启动失败结束的候选可自动重跑一次；普通失败不自动重跑。Droidloom 的 PipeWire 测试失败会在单次构建中重试一次。重复失败阻止发布。
@@ -42,6 +42,7 @@
 | 二进制包 | x86_64-linux | aarch64-linux | aarch64-darwin |
 | --- | --- | --- | --- |
 | DengShell | DEB | — | — |
+| FlClash | DEB | DEB | — |
 | HyPrism | AppImage | — | DMG |
 | OMP Studio | AppImage | 上游仅提供远程运行环境 | DMG |
 | Brave Origin | DEB | DEB | DMG |
