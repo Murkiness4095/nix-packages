@@ -10,7 +10,7 @@
 
   inputs = {
     droidloom-source = {
-      url = "tarball+https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-57.tar.gz";
+      url = "tarball+https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-59.tar.gz";
       flake = false;
     };
     denial-source = {
