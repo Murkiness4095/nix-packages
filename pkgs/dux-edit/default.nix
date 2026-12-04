@@ -17,6 +17,19 @@
         };
       };
       asset = assets.${system};
+
+      qtBaseSrc = pkgs.fetchFromGitHub {
+        owner = "duxlabs-dev";
+        repo = "dux-qt-base";
+        tag = "v0.4.75";
+        hash = "sha256-Qw9Bq2wvHm9avPg/DOFlAi5w12wpe0rfq6307LZf72k=";
+      };
+
+      duxQtBase = (pkgs.callPackage "${qtBaseSrc}/default.nix" {
+        gitRev = "v0.4.75";
+      }).overrideAttrs (_: {
+        src = qtBaseSrc;
+      });
     in
     lib.mkIf (builtins.hasAttr system assets) {
       packages.${pname} = pkgs.stdenvNoCC.mkDerivation {
@@ -29,13 +42,18 @@
         nativeBuildInputs = [
           pkgs.autoPatchelfHook
           pkgs.makeWrapper
+          pkgs.qt6.wrapQtAppsHook
+        ];
+        buildInputs = [
+          pkgs.qt6.qtbase
+          pkgs.qt6.qtdeclarative
+          pkgs.qt6.qtwayland
         ];
         installPhase = ''
           runHook preInstall
           install -Dm755 ${lib.removeSuffix ".tar.gz" asset.name} "$out/bin/dux-edit"
           wrapProgram "$out/bin/dux-edit" \
-            --prefix PATH : ${lib.makeBinPath [ pkgs.quickshell ]} \
-            --set DUX_EDIT_QS_CHILD 1
+            --prefix LD_LIBRARY_PATH : "${duxQtBase}/lib"
           runHook postInstall
         '';
         meta = {
