@@ -42,7 +42,26 @@ class UpdateTests(unittest.TestCase):
             for arch in ("x86_64", "aarch64")
         ]
         with patch.dict(update.__globals__, github=lambda _: {"assets": assets}):
-            self.assertEqual(update("current source", probe=True), "current source")
+            with self.assertRaisesRegex(updater["UpdateDeferred"], "complete release"):
+                update("current source", probe=True)
+            self.assertEqual(update("current source"), "current source")
+
+    def test_probe_summary_keeps_deferred_releases_out_of_matrix(self):
+        probe = updater["probe_package"]
+
+        def simulate(package, probe):
+            if package == "held":
+                raise updater["UpdateDeferred"]("Waiting for an asset")
+            if package == "new":
+                raise updater["UpdateAvailable"]
+            if package == "error":
+                raise TimeoutError("metadata request timed out")
+
+        with patch.dict(probe.__globals__, main=simulate):
+            self.assertEqual(probe("held"), (False, "Waiting for an asset"))
+            self.assertEqual(probe("new"), (True, "Scheduled for update"))
+            self.assertTrue(probe("error")[0])
+            self.assertEqual(probe("unchanged"), (False, "No candidate changes"))
 
     def test_flclash_refreshes_four_hashes_and_restores_on_failure(self):
         update = updater["flclash"]
