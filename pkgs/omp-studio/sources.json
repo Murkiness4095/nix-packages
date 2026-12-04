@@ -1,7 +1,7 @@
 {
-  "version": "0.2.12",
+  "version": "0.2.14",
   "hashes": {
-    "appimage": "sha256-phb8xH6EdV3/pDOaikF24GjFyeZ6zX6x1u1te/VMX1M=",
-    "dmg": "sha256-bu5sHe274nHoc4oWm6q73bTOHCXEbYlhyDF9YA5bwDI="
+    "appimage": "sha256-sR1Z/+wZ32IYJbZRr+UkVwm4e0oq4MVNqERUWvy4TLA=",
+    "dmg": "sha256-mvsovFvJ91AJDcnaTcjmt3QQaONSILTajKpjrPj+mqo="
   }
 }
