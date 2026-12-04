@@ -76,6 +76,10 @@ BINARY_RELEASES = {
         "arm64": "brave-origin_{version}_arm64.deb",
         "dmg": "Brave-Origin-arm64.dmg",
     }),
+    "hyprism": ("hyprismteam/HyPrism", {
+        "appimage": "Hyprism-linux-x64-{version}.AppImage",
+        "dmg": "Hyprism-mac-arm64-{version}.dmg",
+    }),
     "oh-my-pi": ("can1357/oh-my-pi", {
         name: name for name in ("omp-linux-x64", "omp-linux-arm64", "omp-darwin-arm64")
     }),

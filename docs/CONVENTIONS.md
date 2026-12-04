@@ -40,7 +40,10 @@
 
 | 二进制包 | x86_64-linux | aarch64-linux | aarch64-darwin |
 | --- | --- | --- | --- |
+| HyPrism | AppImage | — | DMG |
 | OMP Studio | AppImage | 上游仅提供远程运行环境 | DMG |
 | Brave Origin | DEB | DEB | DMG |
 
 OMP Studio 的 Linux 桌面版需要 x86-64-v3（AVX2）。
+
+HyPrism 在 NixOS 上沿用宿主的 nix-ld 和图形驱动环境。macOS 版要求 macOS 15 或更新版本。
