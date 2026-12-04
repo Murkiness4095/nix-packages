@@ -21,6 +21,17 @@ let
       ];
       config.users.users.tester.isNormalUser = true;
       options.user = "tester";
+      extraCheck =
+        config: evaluate:
+        let
+          gapps = evaluate {
+            enable = true;
+            user = "tester";
+            gapps = true;
+          };
+        in
+        config.systemd.services.droidloomd.serviceConfig.IPAccounting == false
+        && gapps.environment.etc."droidloom/nix-gapps.json".text != "";
     };
     flclash = {
       system = "x86_64-linux";
@@ -99,6 +110,17 @@ in
     { pkgs, system, ... }:
     lib.optionalAttrs (system == "x86_64-linux") {
       checks.nixos-modules =
+        let
+          denialArm = cases.denial // {
+            system = "aarch64-linux";
+            config.i18n.inputMethod = {
+              enable = true;
+              type = "fcitx5";
+            };
+            extraCheck =
+              config: _: builtins.elem "denial-session.target" config.systemd.user.services.fcitx5.wantedBy;
+          };
+        in
         assert lib.assertMsg (
           builtins.attrNames cases == builtins.attrNames self.nixosModules
         ) "Every exported NixOS module must have a module check";
@@ -106,6 +128,7 @@ in
           map (lib.removeSuffix ".nix") (builtins.attrNames moduleFiles) == builtins.attrNames cases
         ) "Every modules/<name>.nix must be exported and checked";
         assert lib.all (name: check name cases.${name}) (builtins.attrNames cases);
+        assert check "denial" denialArm;
         pkgs.runCommand "nixos-module-checks" { } "touch $out";
     };
 }
