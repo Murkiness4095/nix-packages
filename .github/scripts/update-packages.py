@@ -76,10 +76,6 @@ BINARY_RELEASES = {
         "arm64": "brave-origin_{version}_arm64.deb",
         "dmg": "Brave-Origin-arm64.dmg",
     }),
-    "flclash": ("chen08209/FlClash", {
-        "amd64": "FlClash-{version}-linux-amd64.deb",
-        "arm64": "FlClash-{version}-linux-arm64.deb",
-    }),
     "hyprism": ("hyprismteam/HyPrism", {
         "appimage": "Hyprism-linux-x64-{version}.AppImage",
         "dmg": "Hyprism-mac-arm64-{version}.dmg",
@@ -267,16 +263,41 @@ def onekey(path, text, probe=False):
     path.write_text(replace(text, hash_pattern, match[1]))
 
 
+def fake_hash_build(attr):
+    with tempfile.TemporaryFile(mode="w+") as log:
+        result = subprocess.run(["nix", "build", "--no-link", attr], stdout=log, stderr=log, text=True)
+        log.seek(0)
+        output = log.read()
+    match = re.search(r"got:\s+(sha256-[A-Za-z0-9+/=]+)", output)
+    if result.returncode == 0 or not match:
+        raise RuntimeError(f"Could not determine hash for {attr}:\n{output}")
+    return match[1]
+
+
+def flclash(path, text, probe=False):
+    version = release_version(latest("chen08209/FlClash"))
+    if version == read_field(text, "version"):
+        return
+    require_update(probe)
+    fake = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    text = field(text, "version", version)
+    for key, attr in (("hash", ".#flclash.src"), ("vendorHash", ".#flclash"), ("cargoHash", ".#flclash")):
+        text = field(text, key, fake)
+        path.write_text(text)
+        text = field(text, key, fake_hash_build(attr))
+        path.write_text(text)
+
+
 PACKAGE_SOURCE_UPDATES = {"denial": denial, "droidloom": droidloom, "dingtalk-unwrapped": dingtalk}
 
 
 def targets():
-    return [
-        *sorted(BINARY_RELEASES.keys() | PACKAGE_SOURCE_UPDATES.keys() | {
-            "dengshell", "onekey-wallet", "steam-aarch64",
-        }),
-        "nixpkgs", "nixpak",
+    pkgs = [
+        entry.name
+        for entry in sorted(Path("pkgs").iterdir())
+        if entry.is_dir() and not (entry / ".no-autoupdate").exists()
     ]
+    return [*pkgs, "nixpkgs", "nixpak"]
 
 
 def main(package, probe=False):
@@ -302,11 +323,18 @@ def main(package, probe=False):
     elif package in BINARY_RELEASES:
         update_binary(package, Path("pkgs") / package / "sources.json", probe)
     else:
-        path = Path("pkgs") / package / "default.nix"
+        pkg_dir = Path("pkgs") / package
+        if package == "flclash":
+            path = pkg_dir / "package.nix"
+            flclash(path, path.read_text(), probe)
+            return
+        path = pkg_dir / "default.nix"
         text = path.read_text()
         if package == "onekey-wallet":
             onekey(path, text, probe)
             return
+        if package not in PACKAGE_SOURCE_UPDATES:
+            raise ValueError(f"No updater configured for {package}; add .no-autoupdate or an updater")
         updated = PACKAGE_SOURCE_UPDATES[package](text, probe)
         if updated != text:
             path.write_text(updated)
