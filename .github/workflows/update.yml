@@ -16,11 +16,7 @@ on:
         default: false
 
 permissions:
-  actions: write
-  checks: read
-  contents: write
-  pull-requests: write
-  statuses: write
+  contents: read
 
 concurrency:
   group: package-updates
@@ -61,6 +57,11 @@ jobs:
           echo "packages=$selected" >> "$GITHUB_OUTPUT"
 
   update:
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+      statuses: write
     needs: baseline
     if: needs.baseline.outputs.packages != '[]'
     runs-on: ubuntu-24.04
@@ -90,10 +91,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if git diff --quiet; then
+          paths=(flake.nix flake.lock)
+          if [[ -d "pkgs/$PACKAGE" ]]; then
+            paths+=("pkgs/$PACKAGE")
+          fi
+          git add -- "${paths[@]}"
+          if git diff --cached --quiet; then
             exit 0
           fi
-          git diff --check
+          git diff --cached --check
           nix flake check --no-build --all-systems --no-update-lock-file
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
@@ -124,7 +130,6 @@ jobs:
               previous_candidate=$(git show -s --format='%P %T' FETCH_HEAD)
             fi
           fi
-          git add -u -- flake.nix flake.lock pkgs/
           if [[ "$previous_candidate" == "$base $(git write-tree)" ]]; then
             head="$previous_head"
           else
@@ -183,7 +188,6 @@ jobs:
               nixpkgs) gh workflow run build.yml --ref "$branch" -f packages=all ;;
               droidloom) gh workflow run build.yml --ref "$branch" -f packages=droidloom,droidloom-gapps ;;
               dingtalk-unwrapped) gh workflow run build.yml --ref "$branch" -f packages=dingtalk-unwrapped,dingtalk ;;
-              droidloom) gh workflow run build.yml --ref "$branch" -f packages=droidloom,droidloom-gapps ;;
               *) gh workflow run build.yml --ref "$branch" -f "packages=$PACKAGE" ;;
             esac
             for _ in {1..24}; do
@@ -271,6 +275,9 @@ jobs:
           done
 
   build-main:
+    permissions:
+      actions: write
+      contents: read
     needs: [baseline, update]
     if: ${{ !cancelled() && needs.baseline.result == 'success' }}
     runs-on: ubuntu-24.04

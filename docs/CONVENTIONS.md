@@ -32,10 +32,11 @@
 
 ## 自动更新
 
-- DengShell 以发布 tag 和 DEB 的 SHA-256 检测更新。同 tag 下重新上传资产也会进入候选构建。
-- 新增包需在 `.github/scripts/update-packages.py` 注册更新规则。定时 workflow 从该脚本读取更新目标，新增包的 flake 导出不会自行产生更新规则。常规更新每天北京时间 04:23 检查，`nixpkgs` 只在周五检查。手动触发可用 `skip_nixpkgs` 跳过它，或用 `packages` 指定包名 JSON 数组。
+- 通用二进制更新器拒绝降级，并比较已公布的 SHA-256。同一版本重传资产也会进入候选构建。DengShell 以发布 tag 和 DEB 的 SHA-256 检测更新。
+- 定时任务从 `pkgs/*/default.nix` 自动发现包。新增包必须在 `.github/scripts/update-packages.py` 提供更新规则，或在包目录显式添加 `.no-autoupdate`。CI 会检查漏配。常规更新每天北京时间 04:23 检查，`nixpkgs` 只在周五检查。手动触发可用 `skip_nixpkgs` 跳过它，或用 `packages` 指定包名 JSON 数组。
 - 先并行探测上游元数据，不下载构建资产；没变化的目标不进入更新矩阵。探测失败的目标由更新任务再检查；`nixpkgs` 按原计划在更新阶段检查锁文件。
 - 同一轮按包串行验证和发布。从当时最新的 `main` 创建或刷新 `updates/<package>` 候选，复用开放 PR，且仅快进发布 CI 验证过的提交。PR 的 `package-update/candidate-build` 链接构建日志；整轮若推进了 `main`，最多再启动一次公共构建。
+- 需要暂停坏版本时，在 `.github/update-holds.json` 记录包名、发布标识和原因，例如 `{"hyprism":{"v4.0.0":"启动回归，等待上游修复"}}`。Droidloom 使用 `版本-构建号`，例如 `0.1.0-56`。恢复时删除对应条目。
 - Denial 和 Droidloom 更新通过候选构建后仍保留 PR，需确认下游模块配置再合并。修改公开模块选项时保留兼容别名，或在同一个 PR 提供迁移说明。
 - 因取消、超时或启动失败结束的候选可自动重跑一次；普通失败不自动重跑。Droidloom 的 PipeWire 测试失败会在单次构建中重试一次。重复失败阻止发布。
 - `packages=nixpak` 在支持的 Linux 平台构建 `nixpak/` 下的封装，`nixpkgs` 更新保持全仓构建。缓存发布名单和大小限制见 [构建 workflow](../.github/workflows/build.yml)。

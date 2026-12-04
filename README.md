@@ -40,3 +40,19 @@ nix.settings = {
 ```
 
 Keep the package flake's pinned `nixpkgs` to match the derivations built by CI.
+
+## Updating and rolling back
+
+In your own NixOS configuration repository, update only this input and build
+the target configuration before switching:
+
+```sh
+nix flake update nix-packages
+sudo nixos-rebuild build --flake .#my-host
+```
+
+Review and commit the lock file change after the build succeeds. If the new
+generation has already been activated and fails at runtime, use
+`sudo nixos-rebuild switch --rollback` to reactivate the previous generation.
+Bring the `nix-packages` input in your lock file back to the last working
+revision as well, so the next rebuild uses the working packages and modules.

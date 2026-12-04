@@ -46,6 +46,10 @@ jobs:
         if: steps.scope.outputs.build == 'true'
         run: |
           python3 -B .github/scripts/test-build-matrix.py
+          python3 -B .github/scripts/test-update-packages.py
+          python3 -B .github/scripts/update-packages.py --targets
+          nixpkgs=$(nix eval --raw --impure --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs.outPath')
+          nix shell "$nixpkgs#actionlint" "$nixpkgs#shellcheck" --command actionlint
           nix fmt -- --fail-on-change
           nix build --no-link --no-update-lock-file .#checks.x86_64-linux.nixos-modules
       - id: plan
