@@ -26,10 +26,16 @@
           inherit (asset) hash;
         };
         sourceRoot = ".";
-        nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+        nativeBuildInputs = [
+          pkgs.autoPatchelfHook
+          pkgs.makeWrapper
+        ];
         installPhase = ''
           runHook preInstall
           install -Dm755 ${lib.removeSuffix ".tar.gz" asset.name} "$out/bin/dux-edit"
+          wrapProgram "$out/bin/dux-edit" \
+            --prefix PATH : ${lib.makeBinPath [ pkgs.quickshell ]} \
+            --set DUX_EDIT_QS_CHILD 1
           runHook postInstall
         '';
         meta = {
