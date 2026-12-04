@@ -125,6 +125,25 @@ def update_binary(package, path, probe=False):
     path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
 
 
+def update_dengshell(path, probe=False):
+    release = latest("BitsFlowCloud/DengShell")
+    tag = release["tag_name"]
+    if not re.fullmatch(r"v\d+(?:\.\d+)+-build\.\d+", tag):
+        raise ValueError(f"Unexpected DengShell release tag: {tag}")
+    assets = {asset["name"]: asset for asset in release["assets"]}
+    name = "DengShell-linux-x64.deb"
+    if name not in assets:
+        print(f"Waiting for DengShell {tag} asset: {name}", file=sys.stderr)
+        return
+    # Compare the published bytes even when the tag was reused.
+    if not (assets[name].get("digest") or "").startswith("sha256:"):
+        raise ValueError(f"Missing published SHA-256 for DengShell {tag}")
+    source = {"tag": tag, "hash": digest(assets, name)}
+    if source != json.loads(path.read_text()):
+        require_update(probe)
+        path.write_text(json.dumps(source, indent=2) + "\n")
+
+
 def release_version(release):
     tag = release["tag_name"]
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
@@ -262,6 +281,8 @@ def main(package, probe=False):
         else:
             require_update(probe)
             subprocess.run(["nix", "flake", "update", "nixpkgs"], check=True)
+    elif package == "dengshell":
+        update_dengshell(Path("pkgs/dengshell/sources.json"), probe)
     elif package in BINARY_RELEASES:
         update_binary(package, Path("pkgs") / package / "sources.json", probe)
     else:

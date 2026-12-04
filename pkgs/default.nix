@@ -2,6 +2,7 @@
   imports = [
     ./brave-origin
     ./denial
+    ./dengshell
     ./dingtalk-unwrapped
     ./droidloom
     ./hyprism

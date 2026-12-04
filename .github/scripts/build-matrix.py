@@ -16,7 +16,7 @@ NIXPAK = {
 }
 DATA_OUTPUTS = {"droidloom-gapps": LINUX}
 APPLICATIONS = {
-    "brave-origin": ALL, "denial": LINUX, "dingtalk-unwrapped": ALL,
+    "brave-origin": ALL, "denial": LINUX, "dengshell": (X86,), "dingtalk-unwrapped": ALL,
     "droidloom": LINUX, "hyprism": (X86, MAC), "oh-my-pi": ALL, "omp-gui": (X86, MAC),
     "omp-studio": (X86, MAC), "onekey-wallet": LINUX, "steam-aarch64": (ARM,),
 }
