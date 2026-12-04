@@ -1,0 +1,15 @@
+{
+  "platforms": [
+    "x86_64-linux",
+    "aarch64-darwin"
+  ],
+  "updates": {
+    "github": "nornzach/oh-my-pi-gui",
+    "assets": {
+      "appimage": "omp-{version}.AppImage",
+      "dmg": "omp-{version}-arm64.dmg"
+    }
+  },
+  "checkLauncher": true,
+  "linuxDesktop": "omp-gui"
+}

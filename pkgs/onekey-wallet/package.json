@@ -1,0 +1,9 @@
+{
+  "platforms": [
+    "x86_64-linux",
+    "aarch64-linux"
+  ],
+  "updates": "custom",
+  "checkLauncher": true,
+  "linuxDesktop": "onekey-wallet"
+}

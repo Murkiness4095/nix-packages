@@ -1,17 +1,7 @@
+let
+  names = builtins.attrNames (builtins.readDir ./.);
+  registered = builtins.filter (name: builtins.pathExists (./. + "/${name}/package.json")) names;
+in
 {
-  imports = [
-    ./brave-origin
-    ./denial
-    ./dengshell
-    ./dingtalk-unwrapped
-    ./droidloom
-    ./dux-edit
-    ./flclash
-    ./hyprism
-    ./oh-my-pi
-    ./omp-gui
-    ./omp-studio
-    ./onekey-wallet
-    ./steam-aarch64
-  ];
+  imports = map (name: ./. + "/${name}") registered;
 }

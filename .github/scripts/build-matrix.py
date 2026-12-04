@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from package_catalog import PACKAGES
+
 RUNNERS = {"x86_64-linux": "ubuntu-24.04", "aarch64-linux": "ubuntu-24.04-arm", "aarch64-darwin": "macos-15"}
 X86, ARM, MAC = RUNNERS
 LINUX = (X86, ARM)
@@ -14,18 +16,22 @@ NIXPAK = {
     "nheko": LINUX, "qq": LINUX, "telegram": LINUX, "vesktop": LINUX,
     "wechat": LINUX, "wechat-uos": LINUX,
 }
-DATA_OUTPUTS = {"droidloom-gapps": LINUX}
-APPLICATIONS = {
-    "brave-origin": ALL, "denial": LINUX, "dengshell": (X86,), "dingtalk-unwrapped": ALL,
-    "droidloom": LINUX, "dux-edit": LINUX, "flclash": LINUX, "hyprism": (X86, MAC), "oh-my-pi": ALL, "omp-gui": (X86, MAC),
-    "omp-studio": (X86, MAC), "onekey-wallet": LINUX, "steam-aarch64": (ARM,),
+DATA_OUTPUTS = {
+    output: tuple(data["platforms"])
+    for data in PACKAGES.values()
+    for output in data.get("dataOutputs", [])
 }
+APPLICATIONS = {name: tuple(data["platforms"]) for name, data in PACKAGES.items()}
 EXPECTED = APPLICATIONS | NIXPAK | DATA_OUTPUTS
-PUBLIC_EXCLUSIONS = {"steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"}
+PUBLIC_EXCLUSIONS = {name for name, data in PACKAGES.items() if not data.get("publicBuild", True)} | {
+    "dingtalk", "feishu", "qq", "wechat", "wechat-uos",
+}
 
-
-DROIDLOOM_BUILDS = {"droidloom", "droidloom-gapps"}
-RELATED_BUILDS = {"dingtalk-unwrapped": {"dingtalk"}, "droidloom": {"droidloom-gapps"}}
+DROIDLOOM_BUILDS = {"droidloom", *PACKAGES["droidloom"]["dataOutputs"]}
+RELATED_BUILDS = {
+    name: {*data.get("relatedBuilds", []), *data.get("dataOutputs", [])}
+    for name, data in PACKAGES.items()
+}
 
 
 def targets_for_changes(paths):

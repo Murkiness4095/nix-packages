@@ -8,6 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from package_catalog import PACKAGES
+
 
 class UpdateAvailable(Exception):
     pass
@@ -85,29 +87,9 @@ def pin_input(name, url):
 
 
 BINARY_RELEASES = {
-    "brave-origin": ("brave/brave-browser", {
-        "amd64": "brave-origin_{version}_amd64.deb",
-        "arm64": "brave-origin_{version}_arm64.deb",
-        "dmg": "Brave-Origin-arm64.dmg",
-    }),
-    "dux-edit": ("duxlabs-dev/dux-edit", {
-        "amd64": "dux-edit-linux-amd64.tar.gz",
-        "arm64": "dux-edit-linux-arm64.tar.gz",
-    }),
-    "hyprism": ("hyprismteam/HyPrism", {
-        "appimage": "Hyprism-linux-x64-{version}.AppImage",
-        "dmg": "Hyprism-mac-arm64-{version}.dmg",
-    }),
-    "oh-my-pi": ("can1357/oh-my-pi", {
-        name: name for name in ("omp-linux-x64", "omp-linux-arm64", "omp-darwin-arm64")
-    }),
-    "omp-gui": ("nornzach/oh-my-pi-gui", {
-        "appimage": "omp-{version}.AppImage", "dmg": "omp-{version}-arm64.dmg",
-    }),
-    "omp-studio": ("the-snowpear/omp-studio", {
-        "appimage": "OMP-Studio-{version}-linux-x64.AppImage",
-        "dmg": "OMP-Studio-{version}-macos-arm64.dmg",
-    }),
+    package: (rule["github"], rule["assets"])
+    for package, data in PACKAGES.items()
+    if isinstance(rule := data["updates"], dict)
 }
 
 
@@ -374,14 +356,14 @@ PACKAGE_SOURCE_UPDATES = {"denial": denial, "droidloom": droidloom, "dingtalk-un
 
 def targets():
     pkgs = [
-        entry.name
-        for entry in sorted(Path("pkgs").iterdir())
-        if (entry / "default.nix").is_file() and not (entry / ".no-autoupdate").exists()
+        name
+        for name, entry in PACKAGES.items()
+        if entry["updates"] is not None and not Path("pkgs", name, ".no-autoupdate").exists()
     ]
     configured = BINARY_RELEASES.keys() | PACKAGE_SOURCE_UPDATES.keys() | {
         "dengshell", "flclash", "onekey-wallet", "steam-aarch64",
     }
-    if missing := sorted(set(pkgs) - configured):
+    if missing := sorted(name for name in pkgs if name not in configured):
         raise ValueError(f"Missing updater or .no-autoupdate: {', '.join(missing)}")
     return [*pkgs, "nixpkgs", "nixpak"]
 
