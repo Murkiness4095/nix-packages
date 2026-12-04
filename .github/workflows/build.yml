@@ -96,12 +96,28 @@ jobs:
           skipPush: true
 
       - name: Cache Droidloom Nix store
+        id: droidloom-cache
         if: matrix.cache == 'droidloom'
         uses: nix-community/cache-nix-action@v7.0.2
         continue-on-error: true
         with:
           primary-key: droidloom-nix-v1-${{ matrix.system }}-${{ hashFiles('flake.lock', 'flake.nix', 'flake/**', 'pkgs/droidloom/**', 'pkgs/default.nix') }}-${{ matrix.packages }}
+          restore-prefixes-first-match: droidloom-nix-v1-${{ matrix.system }}-
           gc-max-store-size-linux: 4G
+
+      - name: Report Droidloom cache status
+        if: matrix.cache == 'droidloom'
+        env:
+          EXACT_HIT: ${{ steps.droidloom-cache.outputs.hit-primary-key }}
+          PREFIX_HIT: ${{ steps.droidloom-cache.outputs.hit-first-match }}
+        run: |
+          if [[ "$EXACT_HIT" == true ]]; then
+            printf 'Droidloom cache: exact hit.\n' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$PREFIX_HIT" == true ]]; then
+            printf 'Droidloom cache: restored a previous store for this architecture.\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'Droidloom cache: no matching store restored.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Build public packages
         shell: bash
