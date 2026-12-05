@@ -10,6 +10,14 @@ from package_catalog import PACKAGES
 
 
 def check(package, system, program, outputs):
+    if package == "dingtalk-unwrapped" and system.endswith("-linux"):
+        for output in outputs:
+            files = output / "opt/apps/com.alibabainc.dingtalk/files"
+            if (files / "version").is_file():
+                version = (files / "version").read_text().strip()
+                if os.access(files / version / "DingTalk", os.X_OK):
+                    return
+        raise ValueError("DingTalk vendor executable is missing")
     candidates = [output for output in outputs if os.access(output / "bin" / program, os.X_OK)]
     if len(candidates) != 1:
         raise ValueError(f"{package}: expected one executable bin/{program} in the package outputs")
