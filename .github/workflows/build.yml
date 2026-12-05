@@ -138,7 +138,7 @@ jobs:
             printf '%s\n' "$installed_log" >&2
 
             # The resource DLL must exhibit the same upstream issue in the original image.
-            dmg=$(nix build --no-link --print-out-paths ".#packages.$SYSTEM.hyprism.src") || return 1
+            dmg=$(nix build --no-link --print-out-paths ".#hyprism.src") || return 1
             mount=$(mktemp -d "$RUNNER_TEMP/hyprism-dmg.XXXXXX") || return 1
             trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount"' EXIT
             hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg" >/dev/null || return 1
