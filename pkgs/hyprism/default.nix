@@ -41,6 +41,7 @@
         ];
         # Preserve the signed macOS application bundle.
         dontFixup = pkgs.stdenv.hostPlatform.isDarwin;
+        passthru.src = src;
 
         installPhase =
           if pkgs.stdenv.hostPlatform.isDarwin then
