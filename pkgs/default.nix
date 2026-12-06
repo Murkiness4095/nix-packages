@@ -8,6 +8,7 @@
     ./dux-edit
     ./flclash
     ./hyprism
+    ./kephal
     ./oh-my-pi
     ./omp-gui
     ./omp-studio
