@@ -35,8 +35,11 @@ in
           env.CGO_ENABLED = 0;
           doCheck = false;
 
-          # MyGo's Linux backend dlopens GTK 3, WebKitGTK 4.1, epoxy, GL and
-          # audio libraries at run time with purego instead of linking cgo.
+          # MyGo's Linux backend dlopens GTK 3, Pango, WebKitGTK 4.1, epoxy,
+          # GL and audio libraries at run time with purego instead of linking
+          # cgo, so every library in its dlopen list must be on the search
+          # path. Pango/fontconfig/harfbuzz draw the text; without them MyGo
+          # renders layout boxes with no glyphs.
           nativeBuildInputs = [ pkgs.makeWrapper ];
           postFixup = lib.optionalString (pkgs.stdenv.hostPlatform.isLinux) ''
             wrapProgram "$out/bin/kephal" \
@@ -47,10 +50,20 @@ in
                     gtk3
                     glib
                     cairo
+                    pango
+                    harfbuzz
+                    fontconfig
                     libepoxy
                     webkitgtk_4_1
                     libsoup_3
-                    libGL
+                    libX11
+                    libXtst
+                    wayland
+                    gtk-layer-shell
+                    libsecret
+                    libdbusmenu-gtk3
+                    libayatana-appindicator
+                    libglvnd
                     libpulseaudio
                     alsa-lib
                   ]
