@@ -106,7 +106,10 @@ let
 
     # global-hotkey 走 glib-sys/gtk-sys，需要 pkg-config 与 GTK3。
     nativeBuildInputs = [ pkg-config ];
-    buildInputs = [ glib gtk3 ];
+    buildInputs = [
+      glib
+      gtk3
+    ];
 
     # crate-type 是 cdylib，默认按 bin 安装；用 find 兜住 workspace 的 target 目录。
     installPhase = ''
@@ -220,6 +223,9 @@ flutter.buildFlutterApplication {
   meta = meta // {
     mainProgram = "FlClash";
     sourceProvenance = with lib.sourceTypes; [ fromSource ];
-    platforms = [ "x86_64-linux" "aarch64-linux" ];
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
   };
 }

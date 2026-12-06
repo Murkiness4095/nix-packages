@@ -41,11 +41,15 @@
   withI3 ? true,
   withPolkit ? true,
   withNetworkManager ? true,
-}: stdenv.mkDerivation {
+}:
+stdenv.mkDerivation {
   pname = "dux-qt-base${lib.optionalString debug "-debug"}";
   inherit version src;
 
-  outputs = [ "out" "dev" ];
+  outputs = [
+    "out"
+    "dev"
+  ];
 
   # qtbase's setup hook aborts without this when no wrapQtAppsHook is present
   dontWrapQtApps = true;
@@ -68,16 +72,28 @@
     cli11
   ]
   ++ lib.optional withQtSvg qt6.qtsvg
-  ++ lib.optional withCrashHandler (cpptrace.overrideAttrs (prev: {
-    cmakeFlags = prev.cmakeFlags ++ [ "-DCPPTRACE_UNWIND_WITH_LIBUNWIND=TRUE" ];
-    buildInputs = prev.buildInputs ++ [ libunwind ];
-  }))
-  ++ lib.optionals withWayland [ qt6.qtwayland wayland wayland-protocols ]
-  ++ lib.optionals (withWayland && libgbm != null) [ libgbm vulkan-headers ]
+  ++ lib.optional withCrashHandler (
+    cpptrace.overrideAttrs (prev: {
+      cmakeFlags = prev.cmakeFlags ++ [ "-DCPPTRACE_UNWIND_WITH_LIBUNWIND=TRUE" ];
+      buildInputs = prev.buildInputs ++ [ libunwind ];
+    })
+  )
+  ++ lib.optionals withWayland [
+    qt6.qtwayland
+    wayland
+    wayland-protocols
+  ]
+  ++ lib.optionals (withWayland && libgbm != null) [
+    libgbm
+    vulkan-headers
+  ]
   ++ lib.optional withX11 libxcb
   ++ lib.optional withPam pam
   ++ lib.optional withPipewire pipewire
-  ++ lib.optionals withPolkit [ polkit glib ];
+  ++ lib.optionals withPolkit [
+    polkit
+    glib
+  ];
 
   cmakeBuildType = if debug then "Debug" else "RelWithDebInfo";
 
