@@ -25,11 +25,11 @@
         hash = "sha256-Qw9Bq2wvHm9avPg/DOFlAi5w12wpe0rfq6307LZf72k=";
       };
 
-      duxQtBase = (pkgs.callPackage "${qtBaseSrc}/default.nix" {
-        gitRev = "v0.4.75";
-      }).overrideAttrs (_: {
+      duxQtBase = pkgs.callPackage ./dux-qt-base.nix {
         src = qtBaseSrc;
-      });
+        gitRev = "v0.4.75";
+        version = "0.4.75";
+      };
     in
     lib.mkIf (builtins.hasAttr system assets) {
       packages.${pname} = pkgs.stdenvNoCC.mkDerivation {
