@@ -103,7 +103,8 @@ jobs:
         with:
           primary-key: droidloom-nix-v1-${{ matrix.system }}-${{ hashFiles('flake.lock', 'flake.nix', 'flake/**', 'pkgs/droidloom/**', 'pkgs/default.nix') }}-${{ matrix.packages }}
           restore-prefixes-first-match: droidloom-nix-v1-${{ matrix.system }}-
-          gc-max-store-size-linux: 4G
+          save: ${{ github.ref == 'refs/heads/main' }}
+          gc-max-store-size-linux: 8G
 
       - name: Report Droidloom cache status
         if: matrix.cache == 'droidloom'
@@ -235,7 +236,7 @@ jobs:
         if: >-
           ${{ matrix.cache != 'droidloom' && !cancelled() && (
             (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
-            (success() && github.event_name == 'workflow_dispatch' &&
+            (github.event_name == 'workflow_dispatch' &&
               github.actor == 'github-actions[bot]' && startsWith(github.ref, 'refs/heads/updates/'))
           ) }}
         env:
