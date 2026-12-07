@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from package_catalog import PACKAGES
+
 RUNNERS = {"x86_64-linux": "ubuntu-24.04", "aarch64-linux": "ubuntu-24.04-arm", "aarch64-darwin": "macos-15"}
 X86, ARM, MAC = RUNNERS
 LINUX = (X86, ARM)
@@ -14,16 +16,37 @@ NIXPAK = {
     "nheko": LINUX, "qq": LINUX, "telegram": LINUX, "vesktop": LINUX,
     "wechat": LINUX, "wechat-uos": LINUX,
 }
-DATA_OUTPUTS = {"droidloom-gapps": LINUX}
-APPLICATIONS = {
-    "brave-origin": ALL, "denial": LINUX, "dengshell": (X86,), "dingtalk-unwrapped": ALL,
-    "droidloom": LINUX, "dux-edit": LINUX, "flclash": LINUX, "hyprism": (X86, MAC),
-    "kephal": ALL, "oh-my-pi": ALL,
-    "omp-gui": (X86, MAC),
-    "omp-studio": (X86, MAC), "onekey-wallet": LINUX, "steam-aarch64": (ARM,),
+DATA_OUTPUTS = {
+    output: tuple(data["platforms"])
+    for data in PACKAGES.values()
+    for output in data.get("dataOutputs", [])
 }
+APPLICATIONS = {name: tuple(data["platforms"]) for name, data in PACKAGES.items()}
 EXPECTED = APPLICATIONS | NIXPAK | DATA_OUTPUTS
-PUBLIC_EXCLUSIONS = {"steam-aarch64", "dingtalk", "dingtalk-unwrapped", "feishu", "qq", "wechat", "wechat-uos"}
+PUBLIC_EXCLUSIONS = {name for name, data in PACKAGES.items() if not data.get("publicBuild", True)} | {
+    "dingtalk", "feishu", "qq", "wechat", "wechat-uos",
+}
+
+DROIDLOOM_BUILDS = {"droidloom", *PACKAGES["droidloom"]["dataOutputs"]}
+RELATED_BUILDS = {
+    name: {*data.get("relatedBuilds", []), *data.get("dataOutputs", [])}
+    for name, data in PACKAGES.items()
+}
+
+
+def targets_for_changes(paths):
+    selected = set()
+    for path in paths:
+        parts = Path(path).parts
+        if len(parts) < 3:
+            return "all"
+        root, name = parts[:2]
+        packages = {"pkgs": APPLICATIONS, "nixpak": NIXPAK}
+        if name not in packages.get(root, {}):
+            return "all"
+        selected.add(name)
+        selected.update(RELATED_BUILDS.get(name, ()))
+    return ",".join(sorted(selected)) or "all"
 
 
 def plan(exports, requested):
@@ -48,8 +71,10 @@ def plan(exports, requested):
     rows = []
     for system, runner in RUNNERS.items():
         names = selected.intersection(exports[system])
-        if names:
-            rows.append(dict(system=system, runner=runner, packages=" ".join(sorted(names))))
+        for cache, group in (("public", names - DROIDLOOM_BUILDS),
+                             ("droidloom", names & DROIDLOOM_BUILDS)):
+            if group:
+                rows.append(dict(system=system, runner=runner, packages=" ".join(sorted(group)), cache=cache))
     if not rows:
         raise ValueError("No build targets selected")
     return {"include": rows}
@@ -90,6 +115,10 @@ if __name__ == "__main__":
           }))
         """,
     ]))
-    result = plan(exports, sys.argv[1])
+    requested = sys.argv[1]
+    if not requested and len(sys.argv) > 2:
+        changes = Path(sys.argv[2]).read_bytes().decode(errors="surrogateescape").split("\0")
+        requested = targets_for_changes(path for path in changes if path)
+    result = plan(exports, requested)
     check_metadata(exports)
     print(json.dumps(result))

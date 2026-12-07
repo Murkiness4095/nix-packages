@@ -1,0 +1,7 @@
+{
+  "platforms": [
+    "aarch64-linux"
+  ],
+  "updates": "custom",
+  "publicBuild": false
+}

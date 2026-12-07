@@ -1,24 +1,24 @@
 { lib, ... }:
-let
-  inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
-  assets = {
-    x86_64-linux = {
-      name = "omp-linux-x64";
-      hash = hashes.omp-linux-x64;
-    };
-    aarch64-linux = {
-      name = "omp-linux-arm64";
-      hash = hashes.omp-linux-arm64;
-    };
-    aarch64-darwin = {
-      name = "omp-darwin-arm64";
-      hash = hashes.omp-darwin-arm64;
-    };
-  };
-in
 {
   perSystem =
     { pkgs, system, ... }:
+    let
+      inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
+      assets = {
+        x86_64-linux = {
+          name = "omp-linux-x64";
+          hash = hashes.omp-linux-x64;
+        };
+        aarch64-linux = {
+          name = "omp-linux-arm64";
+          hash = hashes.omp-linux-arm64;
+        };
+        aarch64-darwin = {
+          name = "omp-darwin-arm64";
+          hash = hashes.omp-darwin-arm64;
+        };
+      };
+    in
     lib.mkIf (builtins.hasAttr system assets) {
       packages.oh-my-pi = pkgs.stdenvNoCC.mkDerivation {
         pname = "oh-my-pi";

@@ -54,6 +54,8 @@
           mkdir -p "$iconDir"
           ${lib.getExe pkgs.imagemagick} ${appimageContents}/.DirIcon \
             -resize 256x256 "$iconDir/omp-studio.png"
+          grep -Fx 'Icon=omp-studio' "$out/share/applications/omp-studio.desktop"
+          test -s "$iconDir/omp-studio.png"
         '';
       };
 
@@ -65,6 +67,7 @@
           src
           ;
         nativeBuildInputs = [
+          pkgs.file
           pkgs.makeWrapper
           pkgs.undmg
         ];
@@ -76,6 +79,15 @@
           cp -R "OMP Studio.app" "$out/Applications/"
           makeWrapper "$out/Applications/OMP Studio.app/Contents/MacOS/OMP Studio" "$out/bin/omp-studio"
           runHook postInstall
+        '';
+        doInstallCheck = true;
+        installCheckPhase = ''
+          runHook preInstallCheck
+          test -x "$out/bin/omp-studio"
+          bundle="$out/Applications/OMP Studio.app"
+          test -s "$bundle/Contents/Info.plist"
+          file "$bundle/Contents/MacOS/OMP Studio" | grep -F 'arm64'
+          runHook postInstallCheck
         '';
       };
     in

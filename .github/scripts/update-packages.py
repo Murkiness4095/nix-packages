@@ -8,9 +8,21 @@ import sys
 import tempfile
 from pathlib import Path
 
+from package_catalog import PACKAGES
+
 
 class UpdateAvailable(Exception):
     pass
+
+
+class UpdateDeferred(Exception):
+    pass
+
+
+def wait_for_assets(probe, message):
+    if probe:
+        raise UpdateDeferred(message)
+    print(message, file=sys.stderr)
 
 
 def require_update(probe):
@@ -19,7 +31,11 @@ def require_update(probe):
 
 
 def run(*args):
-    return subprocess.check_output(args, text=True).strip()
+    if args[0] in {"gh", "git", "curl"}:
+        timeout = 120
+    else:
+        timeout = 900
+    return subprocess.check_output(args, text=True, timeout=timeout).strip()
 
 
 def github(path):
@@ -71,30 +87,19 @@ def pin_input(name, url):
 
 
 BINARY_RELEASES = {
-    "brave-origin": ("brave/brave-browser", {
-        "amd64": "brave-origin_{version}_amd64.deb",
-        "arm64": "brave-origin_{version}_arm64.deb",
-        "dmg": "Brave-Origin-arm64.dmg",
-    }),
-    "dux-edit": ("duxlabs-dev/dux-edit", {
-        "amd64": "dux-edit-linux-amd64.tar.gz",
-        "arm64": "dux-edit-linux-arm64.tar.gz",
-    }),
-    "hyprism": ("hyprismteam/HyPrism", {
-        "appimage": "Hyprism-linux-x64-{version}.AppImage",
-        "dmg": "Hyprism-mac-arm64-{version}.dmg",
-    }),
-    "oh-my-pi": ("can1357/oh-my-pi", {
-        name: name for name in ("omp-linux-x64", "omp-linux-arm64", "omp-darwin-arm64")
-    }),
-    "omp-gui": ("nornzach/oh-my-pi-gui", {
-        "appimage": "omp-{version}.AppImage", "dmg": "omp-{version}-arm64.dmg",
-    }),
-    "omp-studio": ("the-snowpear/omp-studio", {
-        "appimage": "OMP-Studio-{version}-linux-x64.AppImage",
-        "dmg": "OMP-Studio-{version}-macos-arm64.dmg",
-    }),
+    package: (rule["github"], rule["assets"])
+    for package, data in PACKAGES.items()
+    if isinstance(rule := data["updates"], dict)
 }
+
+
+def release_on_hold(package, identity, *, probe=False):
+    path = Path(".github/update-holds.json")
+    holds = json.loads(path.read_text()) if path.exists() else {}
+    reason = holds.get(package, {}).get(identity)
+    if reason:
+        wait_for_assets(probe, f"Holding {package} {identity}: {reason}")
+    return bool(reason)
 
 
 def update_binary(package, path, probe=False):
@@ -107,7 +112,7 @@ def update_binary(package, path, probe=False):
         }
         # Wait for the stable release to reach all packaged platforms.
         if len(versions) != 1:
-            print("Waiting for Brave Origin to reach all packaged platforms.", file=sys.stderr)
+            wait_for_assets(probe, "Waiting for Brave Origin to reach all packaged platforms")
             return
         version = versions.pop()
         if not re.fullmatch(r"\d+\.\d+\.\d+", version):
@@ -116,14 +121,26 @@ def update_binary(package, path, probe=False):
     else:
         release = latest(repo)
     version = release_version(release)
-    if version == json.loads(path.read_text())["version"]:
+    current = json.loads(path.read_text())
+    if release_on_hold(package, release["tag_name"], probe=probe):
+        return
+    if version_key(version) < version_key(current["version"]):
+        print(f"Ignoring older {package} release {version}", file=sys.stderr)
         return
     assets = {asset["name"]: asset for asset in release["assets"]}
     names = {key: name.format(version=version) for key, name in filenames.items()}
     missing = sorted(set(names.values()) - assets.keys())
     if missing:
-        print(f"Waiting for {package} {version} assets: {', '.join(missing)}", file=sys.stderr)
+        wait_for_assets(probe, f"Waiting for {version} assets: {', '.join(missing)}")
         return
+    if version == current["version"]:
+        changed = any(
+            (assets[name].get("digest") or "").startswith("sha256:")
+            and digest(assets, name) != current["hashes"].get(key)
+            for key, name in names.items()
+        )
+        if not changed:
+            return
     require_update(probe)
     hashes = {key: digest(assets, name) for key, name in names.items()}
     path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
@@ -137,15 +154,22 @@ def update_dengshell(path, probe=False):
     assets = {asset["name"]: asset for asset in release["assets"]}
     name = "DengShell-linux-x64.deb"
     if name not in assets:
-        print(f"Waiting for DengShell {tag} asset: {name}", file=sys.stderr)
+        wait_for_assets(probe, f"Waiting for {tag} asset: {name}")
         return
     # Compare the published bytes even when the tag was reused.
     if not (assets[name].get("digest") or "").startswith("sha256:"):
         raise ValueError(f"Missing published SHA-256 for DengShell {tag}")
     source = {"tag": tag, "hash": digest(assets, name)}
-    if source != json.loads(path.read_text()):
+    current = json.loads(path.read_text())
+    if release_on_hold("dengshell", tag, probe=probe) or int(tag.rsplit(".", 1)[1]) < int(current["tag"].rsplit(".", 1)[1]):
+        return
+    if source != current:
         require_update(probe)
         path.write_text(json.dumps(source, indent=2) + "\n")
+
+
+def version_key(version):
+    return tuple(map(int, version.split(".")))
 
 
 def release_version(release):
@@ -164,7 +188,7 @@ def denial(text, probe=False):
         key=lambda r: tuple(map(int, release_version(r).split("."))),
     )
     version = release_version(release)
-    if version == read_field(text, "version"):
+    if release_on_hold("denial", release["tag_name"], probe=probe) or version_key(version) <= version_key(read_field(text, "version")):
         return text
     require_update(probe)
     assets = {asset["name"]: asset for asset in release["assets"]}
@@ -189,16 +213,24 @@ def droidloom(text, probe=False):
             if all(f"droidloom-{kind}-{version}-{revision}-{arch}.pkg.tar.zst" in assets
                    for kind in ("runtime", "image") for arch in arches):
                 releases.append((tuple(map(int, version.split("."))), int(revision), name))
-    version_tuple, revision, source_name = max(releases)
-    version = ".".join(map(str, version_tuple))
-    base_revision = max(
-        int(match[1])
-        for name in assets
-        if (match := re.fullmatch(rf"droidloom-base-{re.escape(version)}-(\d+)-x86_64\.pkg\.tar\.zst", name))
-        and name.replace("x86_64", "aarch64") in assets
-    )
+    for version_tuple, revision, source_name in sorted(releases, reverse=True):
+        version = ".".join(map(str, version_tuple))
+        if release_on_hold("droidloom", f"{version}-{revision}"):
+            continue
+        bases = [
+            int(match[1])
+            for name in assets
+            if (match := re.fullmatch(rf"droidloom-base-{re.escape(version)}-(\d+)-x86_64\.pkg\.tar\.zst", name))
+            and name.replace("x86_64", "aarch64") in assets
+        ]
+        if bases:
+            base_revision = max(bases)
+            break
+    else:
+        wait_for_assets(probe, "Waiting for a complete release on both architectures")
+        return text
     old = tuple(read_field(text, name) for name in ("version", "release", "baseRelease"))
-    if old == (version, str(revision), str(base_revision)):
+    if (version_tuple, revision, base_revision) <= (version_key(old[0]), int(old[1]), int(old[2])):
         return text
     require_update(probe)
     for arch in arches:
@@ -269,7 +301,7 @@ def onekey(path, text, probe=False):
 
 def fake_hash_build(attr):
     with tempfile.TemporaryFile(mode="w+") as log:
-        result = subprocess.run(["nix", "build", "--no-link", attr], stdout=log, stderr=log, text=True)
+        result = subprocess.run(["nix", "build", "--no-link", attr], stdout=log, stderr=log, text=True, timeout=1800)
         log.seek(0)
         output = log.read()
     match = re.search(r"got:\s+(sha256-[A-Za-z0-9+/=]+)", output)
@@ -279,17 +311,44 @@ def fake_hash_build(attr):
 
 
 def flclash(path, text, probe=False):
-    version = release_version(latest("chen08209/FlClash"))
-    if version == read_field(text, "version"):
+    release = latest("chen08209/FlClash")
+    version = release_version(release)
+    if release_on_hold("flclash", release["tag_name"], probe=probe):
+        return
+    if version_key(version) <= version_key(read_field(text, "version")):
         return
     require_update(probe)
     fake = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    original = text
     text = field(text, "version", version)
-    for key, attr in (("hash", ".#flclash.src"), ("vendorHash", ".#flclash"), ("cargoHash", ".#flclash")):
-        text = field(text, key, fake)
+    try:
+        for key, attr in (
+            ("sourceHash", ".#flclash.src"),
+            ("goVendorHash", ".#flclash.core.goModules"),
+            ("helperCargoHash", ".#flclash.helper.cargoDeps"),
+            ("rustApiCargoHash", ".#flclash.rustApi.cargoDeps"),
+        ):
+            path.write_text(field(text, key, fake))
+            text = field(text, key, fake_hash_build(attr))
         path.write_text(text)
-        text = field(text, key, fake_hash_build(attr))
-        path.write_text(text)
+        source = run("nix", "build", "--no-link", "--print-out-paths", ".#flclash.src")
+        nixpkgs = run("nix", "eval", "--raw", "--impure", "--expr",
+                      "(builtins.getFlake (toString ./.)).inputs.nixpkgs.outPath")
+        lock = run("nix", "run", f"{nixpkgs}#yq-go", "--", "-o=json", ".", str(Path(source) / "pubspec.lock"))
+        with tempfile.TemporaryDirectory() as directory:
+            temporary_lock = Path(directory) / "pubspec.lock.json"
+            temporary_lock.write_text(lock + "\n")
+            fetch_hashes = run("nix", "eval", "--raw", "--impure", "--expr",
+                               f"(import {nixpkgs} {{}}).dart.fetchGitHashesScript")
+            hashes = run("nix", "shell", f"{nixpkgs}#nix-prefetch-git", "--command",
+                         sys.executable, fetch_hashes, "--input", str(temporary_lock))
+        lock_json = json.dumps(json.loads(lock), indent=2, ensure_ascii=False) + "\n"
+        hashes_json = json.dumps(json.loads(hashes), indent=2) + "\n"
+    except BaseException:
+        path.write_text(original)
+        raise
+    path.with_name("pubspec.lock.json").write_text(lock_json)
+    path.with_name("git-hashes.json").write_text(hashes_json)
 
 
 PACKAGE_SOURCE_UPDATES = {"denial": denial, "droidloom": droidloom, "dingtalk-unwrapped": dingtalk}
@@ -297,10 +356,15 @@ PACKAGE_SOURCE_UPDATES = {"denial": denial, "droidloom": droidloom, "dingtalk-un
 
 def targets():
     pkgs = [
-        entry.name
-        for entry in sorted(Path("pkgs").iterdir())
-        if entry.is_dir() and not (entry / ".no-autoupdate").exists()
+        name
+        for name, entry in PACKAGES.items()
+        if entry["updates"] is not None and not Path("pkgs", name, ".no-autoupdate").exists()
     ]
+    configured = BINARY_RELEASES.keys() | PACKAGE_SOURCE_UPDATES.keys() | {
+        "dengshell", "flclash", "onekey-wallet", "steam-aarch64",
+    }
+    if missing := sorted(name for name in pkgs if name not in configured):
+        raise ValueError(f"Missing updater or .no-autoupdate: {', '.join(missing)}")
     return [*pkgs, "nixpkgs", "nixpak"]
 
 
@@ -344,27 +408,36 @@ def main(package, probe=False):
             path.write_text(updated)
 
 
+def probe_package(package):
+    try:
+        main(package, probe=True)
+    except UpdateAvailable:
+        return True, "Scheduled for update"
+    except UpdateDeferred as deferred:
+        return False, str(deferred)
+    except Exception as error:
+        print(f"{package}: probe failed; retry in update job: {error}", file=sys.stderr)
+        return True, "Probe failed; retrying in update job"
+    return False, "No candidate changes"
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--targets":
         print(json.dumps(targets()))
     elif sys.argv[1] == "--plan":
         from concurrent.futures import ThreadPoolExecutor
 
-        def pending(package):
-            try:
-                main(package, probe=True)
-            except UpdateAvailable:
-                return True
-            except Exception as error:
-                print(f"{package}: probe failed; retry in update job: {error}", file=sys.stderr)
-                return True
-            return False
-
         packages = list(dict.fromkeys(json.loads(sys.argv[2])))
         if unknown := sorted(set(packages) - set(targets())):
             raise SystemExit(f"Unknown update targets: {', '.join(unknown)}")
         with ThreadPoolExecutor(max_workers=4) as pool:
-            selected = [name for name, changed in zip(packages, pool.map(pending, packages)) if changed]
-        print(json.dumps(selected))
+            results = list(pool.map(probe_package, packages))
+        if len(sys.argv) > 3:
+            with Path(sys.argv[3]).open("a") as summary:
+                print("### Update probe\n\n| Package | Result |\n| --- | --- |", file=summary)
+                for name, (_, result) in zip(packages, results):
+                    safe = " ".join(result.split()).replace("|", "&#124;")
+                    print(f"| {name} | {safe} |", file=summary)
+        print(json.dumps([name for name, (selected, _) in zip(packages, results) if selected]))
     else:
         main(sys.argv[1])

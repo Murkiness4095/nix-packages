@@ -3,24 +3,24 @@
   lib,
   ...
 }:
-let
-  version = "0.6.14";
-  assets = {
-    x86_64-linux = {
-      arch = "x86_64";
-      shell = "04bf382b615f28e4e85867533e68a4af7c580c79a4b87b2f02d077ba68f8aa66";
-      engine = "e212fc1755297e50a32710e992e3191ce37ffd1d26a9e0989a5d4ee12f8fe9ac";
-    };
-    aarch64-linux = {
-      arch = "aarch64";
-      shell = "e8bbad0f7f5c3a4348123793fa57242e490389c318e2df85265420bbe297c1bd";
-      engine = "46ddd8092d55389c825555e6fc0b5223e4695ad7f2b198848e57800c2bc94eb7";
-    };
-  };
-in
 {
   perSystem =
     { pkgs, system, ... }:
+    let
+      version = "0.6.14";
+      assets = {
+        x86_64-linux = {
+          arch = "x86_64";
+          shell = "04bf382b615f28e4e85867533e68a4af7c580c79a4b87b2f02d077ba68f8aa66";
+          engine = "e212fc1755297e50a32710e992e3191ce37ffd1d26a9e0989a5d4ee12f8fe9ac";
+        };
+        aarch64-linux = {
+          arch = "aarch64";
+          shell = "e8bbad0f7f5c3a4348123793fa57242e490389c318e2df85265420bbe297c1bd";
+          engine = "46ddd8092d55389c825555e6fc0b5223e4695ad7f2b198848e57800c2bc94eb7";
+        };
+      };
+    in
     lib.mkIf (builtins.hasAttr system assets) (
       let
         source = /. + builtins.unsafeDiscardStringContext inputs.denial-source.outPath;

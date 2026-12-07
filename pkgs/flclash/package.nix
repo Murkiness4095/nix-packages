@@ -20,6 +20,10 @@
 let
   pname = "flclash";
   version = "0.9.5";
+  rustApiCargoHash = "sha256-PbZtKbvjgfQSbIuPO43SBsD7BeLWa2dlB4DdDaz6G7I=";
+  helperCargoHash = "sha256-M7m+rs96S4CkQK/mnJ+5IcHXQKMl3Yp2bovdpwc+Nn4=";
+  goVendorHash = "sha256-UqV876KJcvr4xCdo2SktvGdNaj0v9YgADPWV6Pu22aQ=";
+  sourceHash = "sha256-+EBrNQnR4o6LShhN/g3fUQT8Ef6FFJjnuFLwFMGexH0=";
 
   src = fetchFromGitHub {
     owner = "chen08209";
@@ -30,7 +34,7 @@ let
       export GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf
       export GIT_CONFIG_VALUE_0=git@github.com:
     '';
-    hash = "sha256-+EBrNQnR4o6LShhN/g3fUQT8Ef6FFJjnuFLwFMGexH0=";
+    hash = sourceHash;
     fetchSubmodules = true;
   };
 
@@ -51,7 +55,7 @@ let
 
     # go.mod 要求 go >= 1.27；传 go = go_1_27 不生效，必须用 buildGo127Module。
 
-    vendorHash = "sha256-UqV876KJcvr4xCdo2SktvGdNaj0v9YgADPWV6Pu22aQ=";
+    vendorHash = goVendorHash;
 
     env.CGO_ENABLED = 0;
 
@@ -82,7 +86,7 @@ let
 
     sourceRoot = "source/services/helper";
 
-    cargoHash = "sha256-M7m+rs96S4CkQK/mnJ+5IcHXQKMl3Yp2bovdpwc+Nn4=";
+    cargoHash = helperCargoHash;
 
     preBuild = ''
       export CORE_SHA256=$(${coreSha256Cmd})
@@ -102,7 +106,7 @@ let
 
     sourceRoot = "source/plugins/rust_api/rust";
 
-    cargoHash = "sha256-PbZtKbvjgfQSbIuPO43SBsD7BeLWa2dlB4DdDaz6G7I=";
+    cargoHash = rustApiCargoHash;
 
     # global-hotkey 走 glib-sys/gtk-sys，需要 pkg-config 与 GTK3。
     nativeBuildInputs = [ pkg-config ];
@@ -217,7 +221,6 @@ flutter.buildFlutterApplication {
 
   passthru = {
     inherit core helper rustApi;
-    updateScript = ./update.sh;
   };
 
   meta = meta // {

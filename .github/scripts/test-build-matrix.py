@@ -1,4 +1,5 @@
 import runpy
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -33,6 +34,47 @@ class BuildMatrixTests(unittest.TestCase):
         self.assertEqual([r["system"] for r in rows], ["x86_64-linux", "aarch64-linux"])
         self.assertIn("dingtalk", rows[0]["packages"].split())
         self.assertNotIn("dingtalk-unwrapped", rows[0]["packages"].split())
+
+
+    def test_package_pr_selects_related_outputs(self):
+        select = matrix["targets_for_changes"]
+        self.assertEqual(select(["pkgs/droidloom/gapps.nix", "pkgs/hyprism/sources.json"]),
+                         "droidloom,droidloom-gapps,hyprism")
+        self.assertEqual(select(["pkgs/dingtalk-unwrapped/default.nix"]),
+                         "dingtalk,dingtalk-unwrapped")
+
+    def test_shared_or_unknown_changes_keep_full_build(self):
+        select = matrix["targets_for_changes"]
+        for path in ("flake.lock", "pkgs/default.nix", "nixpak/common.nix", "modules/flclash.nix",
+                     "pkgs/unknown/default.nix"):
+            with self.subTest(path=path):
+                self.assertEqual(select([path]), "all")
+
+
+    def test_droidloom_has_an_isolated_cache_row(self):
+        rows = plan(self.exports, "droidloom,droidloom-gapps,flclash")["include"]
+        for system in ("x86_64-linux", "aarch64-linux"):
+            groups = {row["cache"]: row["packages"] for row in rows if row["system"] == system}
+            self.assertEqual(groups, {"public": "flclash", "droidloom": "droidloom droidloom-gapps"})
+
+
+    def test_desktop_smoke_check_requires_launcher_and_icon(self):
+        script = Path(__file__).with_name("check-installed-package.py")
+        check = runpy.run_path(script)["check"]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            executable = output / "bin/dengshell"
+            executable.parent.mkdir()
+            executable.touch(mode=0o755)
+            desktop = output / "share/applications/dengshell.desktop"
+            desktop.parent.mkdir(parents=True)
+            desktop.write_text("[Desktop Entry]\nExec=dengshell %U\nIcon=dengshell\n")
+            with self.assertRaisesRegex(ValueError, "icon dengshell is missing"):
+                check("dengshell", "x86_64-linux", "dengshell", [output])
+            icon = output / "share/icons/hicolor/256x256/apps/dengshell.png"
+            icon.parent.mkdir(parents=True)
+            icon.write_bytes(b"fixture")
+            check("dengshell", "x86_64-linux", "dengshell", [output])
 
 
 if __name__ == "__main__":

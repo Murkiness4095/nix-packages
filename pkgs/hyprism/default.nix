@@ -35,18 +35,26 @@
         inherit pname version;
 
         dontUnpack = true;
-        nativeBuildInputs = lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs._7zz ];
+        nativeBuildInputs = lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
+          pkgs.file
+        ];
         # Preserve the signed macOS application bundle.
         dontFixup = pkgs.stdenv.hostPlatform.isDarwin;
+        passthru.src = src;
 
         installPhase =
           if pkgs.stdenv.hostPlatform.isDarwin then
             ''
               runHook preInstall
 
-              7zz x -bd -o"dmg" ${src}
+              # Extract through the read-only image and copy with ditto so the
+              # upstream bundle keeps the metadata its code signature covers.
+              mount=$(mktemp -d "$TMPDIR/hyprism-dmg.XXXXXX")
+              hdiutil attach -readonly -nobrowse -mountpoint "$mount" ${src} >/dev/null
+              trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount"' EXIT
+
               mkdir -p "$out/Applications" "$out/bin"
-              cp -R "dmg/Hyprism Launcher.app" "$out/Applications/Hyprism Launcher.app"
+              ditto "$mount/Hyprism Launcher.app" "$out/Applications/Hyprism Launcher.app"
               chmod +x "$out/Applications/Hyprism Launcher.app/Contents/MacOS/Hyprism Launcher"
               ln -s "$out/Applications/Hyprism Launcher.app/Contents/MacOS/Hyprism Launcher" "$out/bin/hyprism"
 
@@ -115,6 +123,30 @@
                 --replace-fail 'Exec=hyprism' "Exec=$out/bin/hyprism"
 
               runHook postInstall
+            '';
+
+        doInstallCheck = true;
+        installCheckPhase =
+          if pkgs.stdenv.hostPlatform.isDarwin then
+            ''
+              runHook preInstallCheck
+              test -x "$out/bin/hyprism"
+              bundle="$out/Applications/Hyprism Launcher.app"
+              test -s "$bundle/Contents/Info.plist"
+              file "$bundle/Contents/MacOS/Hyprism Launcher" | grep -F 'Mach-O 64-bit arm64'
+              runHook postInstallCheck
+            ''
+          else
+            ''
+              runHook preInstallCheck
+              test -x "$out/bin/hyprism"
+              test -x "$out/lib/hyprism/Hyprism Launcher"
+              test -x "$out/lib/hyprism-bin/chmod"
+              desktop="$out/share/applications/io.github.hyprismteam.Hyprism.desktop"
+              grep -Fx "Exec=$out/bin/hyprism" "$desktop"
+              grep -Fx 'Icon=io.github.hyprismteam.Hyprism' "$desktop"
+              test -s "$out/share/icons/hicolor/scalable/apps/io.github.hyprismteam.Hyprism.svg"
+              runHook postInstallCheck
             '';
 
         meta = with pkgs.lib; {

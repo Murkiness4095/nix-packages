@@ -4,6 +4,11 @@
     { pkgs, system, ... }:
     let
       inherit (builtins.fromJSON (builtins.readFile ./sources.json)) tag hash;
+      archiveHash = builtins.convertHash {
+        inherit hash;
+        hashAlgo = "sha256";
+        toHashFormat = "base16";
+      };
       homepage = "https://github.com/BitsFlowCloud/DengShell";
       supported = system == "x86_64-linux";
 
@@ -32,7 +37,10 @@
         pname = "dengshell";
         version = lib.removePrefix "v" tag;
         src = pkgs.fetchurl {
-          url = "${homepage}/releases/download/${tag}/DengShell-linux-x64.deb";
+          urls = [
+            "https://github.com/Murkiness4095/nix-packages/releases/download/dengshell-source-${archiveHash}/DengShell-linux-x64.deb"
+            "${homepage}/releases/download/${tag}/DengShell-linux-x64.deb"
+          ];
           inherit hash;
         };
 

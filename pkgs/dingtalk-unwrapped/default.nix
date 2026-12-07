@@ -301,6 +301,8 @@ in
   perSystem =
     { system, ... }:
     let
+      # 官方分发包是 unfree，且依赖被 nixpkgs 标记为 broken 的 gtk2，
+      # 所以这里需要允许 unfree 的独立包集，而不是模块默认的 pkgs。
       pkgs = import inputs.nixpkgs.outPath {
         inherit system;
         config.allowUnfree = true;

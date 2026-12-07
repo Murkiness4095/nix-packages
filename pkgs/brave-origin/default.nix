@@ -1,9 +1,8 @@
-{ inputs, lib, ... }:
+{ lib, ... }:
 {
   perSystem =
-    { system, ... }:
+    { pkgs, system, ... }:
     let
-      pkgs = import inputs.nixpkgs { inherit system; };
       pname = "brave-origin";
       inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
       baseUrl = "https://github.com/brave/brave-browser/releases/download/v${version}";

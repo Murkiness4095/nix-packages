@@ -14,6 +14,10 @@ on:
         description: Comma-separated package names, nixpak, all, or empty for the public set
         required: false
         type: string
+      runtime_checks:
+        description: Run the FlClash helper NixOS VM check
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,9 +36,9 @@ jobs:
         run: |
           if [[ -n "$PR_BASE" ]]; then
             git fetch --no-tags --depth=1 origin "$PR_BASE"
-            changes=$(git diff --name-only --no-renames FETCH_HEAD HEAD -- . \
-              ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)AGENTS.md')
-            if [[ -z "$changes" ]]; then
+            git diff --name-only -z --no-renames FETCH_HEAD HEAD -- . \
+              ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)AGENTS.md' > "$RUNNER_TEMP/pr-changes"
+            if [[ ! -s "$RUNNER_TEMP/pr-changes" ]]; then
               echo "build=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -46,6 +50,10 @@ jobs:
         if: steps.scope.outputs.build == 'true'
         run: |
           python3 -B .github/scripts/test-build-matrix.py
+          python3 -B .github/scripts/test-update-packages.py
+          python3 -B .github/scripts/update-packages.py --targets
+          nixpkgs=$(nix eval --raw --impure --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs.outPath')
+          nix shell "$nixpkgs#actionlint" "$nixpkgs#shellcheck" --command actionlint
           nix fmt -- --fail-on-change
           nix build --no-link --no-update-lock-file .#checks.x86_64-linux.nixos-modules
       - id: plan
@@ -53,7 +61,11 @@ jobs:
         env:
           REQUESTED_PACKAGES: ${{ inputs.packages }}
         run: |
-          matrix=$(python3 .github/scripts/build-matrix.py "$REQUESTED_PACKAGES")
+          args=("$REQUESTED_PACKAGES")
+          if [[ -f "$RUNNER_TEMP/pr-changes" ]]; then
+            args+=("$RUNNER_TEMP/pr-changes")
+          fi
+          matrix=$(python3 .github/scripts/build-matrix.py "${args[@]}")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   packages:
@@ -83,6 +95,31 @@ jobs:
           name: nix-packages
           skipPush: true
 
+      - name: Cache Droidloom Nix store
+        id: droidloom-cache
+        if: matrix.cache == 'droidloom'
+        uses: nix-community/cache-nix-action@v7.0.2
+        continue-on-error: true
+        with:
+          primary-key: droidloom-nix-v1-${{ matrix.system }}-${{ hashFiles('flake.lock', 'flake.nix', 'flake/**', 'pkgs/droidloom/**', 'pkgs/default.nix') }}-${{ matrix.packages }}
+          restore-prefixes-first-match: droidloom-nix-v1-${{ matrix.system }}-
+          save: ${{ github.ref == 'refs/heads/main' }}
+          gc-max-store-size-linux: 8G
+
+      - name: Report Droidloom cache status
+        if: matrix.cache == 'droidloom'
+        env:
+          EXACT_HIT: ${{ steps.droidloom-cache.outputs.hit-primary-key }}
+          PREFIX_HIT: ${{ steps.droidloom-cache.outputs.hit-first-match }}
+        run: |
+          if [[ "$EXACT_HIT" == true ]]; then
+            printf 'Droidloom cache: exact hit.\n' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$PREFIX_HIT" == true ]]; then
+            printf 'Droidloom cache: restored a previous store for this architecture.\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'Droidloom cache: no matching store restored.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Build public packages
         shell: bash
         run: |
@@ -93,6 +130,50 @@ jobs:
             nix build -L --no-link --print-out-paths ".#packages.$SYSTEM.$1" \
               2>&1 > "$RUNNER_TEMP/package-outputs" | tee "$RUNNER_TEMP/package-build.log" >&2
           }
+          verify_hyprism_bundle() (
+            set -euo pipefail
+            bundle=$1
+            if installed_log=$(codesign --verify --deep --strict "$bundle" 2>&1); then
+              return 0
+            fi
+            printf '%s\n' "$installed_log" >&2
+
+            # The resource DLL must exhibit the same upstream issue in the original image.
+            dmg=$(nix build --no-link --print-out-paths ".#packages.$SYSTEM.hyprism.src") || return 1
+            mount=$(mktemp -d "$RUNNER_TEMP/hyprism-dmg.XXXXXX") || return 1
+            trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount"' EXIT
+            hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg" >/dev/null || return 1
+            original="$mount/Hyprism Launcher.app"
+            if original_log=$(codesign --verify --deep --strict "$original" 2>&1); then
+              echo "::error::HyPrism passes recursive validation in the official DMG but fails after packaging."
+              return 1
+            fi
+            printf 'Official DMG recursive verification: %s\n' "$original_log"
+            # Compare the complete payload, including the upstream signature envelope.
+            diff -qr "$original" "$bundle" || return 1
+            codesign --verify --strict "$bundle/Contents/MacOS/Hyprism Launcher" || return 1
+            echo "::notice::HyPrism matches the official DMG byte-for-byte. Upstream bundle verification also fails; its main executable signature is valid."
+          )
+          validate_macos_bundle() {
+            local package=$1 bundle match
+            local -a matches=()
+            while IFS= read -r match; do
+              matches+=("$match")
+            done < <(find "$2/Applications" -maxdepth 1 -name '*.app' -type d)
+            if (( ${#matches[@]} != 1 )); then
+              echo "::error::$package must install one macOS application bundle."
+              return 1
+            fi
+            bundle=${matches[0]}
+            if ! codesign --display "$bundle" >/dev/null 2>&1; then
+              echo "::notice::$package does not expose a macOS bundle signature."
+            elif [[ "$package" == hyprism ]]; then
+              verify_hyprism_bundle "$bundle" || return 1
+            else
+              codesign --verify --deep --strict "$bundle" || return 1
+            fi
+          }
+          printf '| Package | Platform | Build |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
           failed=0
           for package in "${packages[@]}"; do
             if ! build_package "$package"; then
@@ -100,23 +181,50 @@ jobs:
                 && grep -Fq 'droidloom-audio --test pipewire' "$RUNNER_TEMP/package-build.log"; then
                 echo "::warning::$package PipeWire integration test failed; retrying once."
                 if ! build_package "$package"; then
+                  printf '| %s | %s | Failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
                   failed=1
                   continue
                 fi
               else
+                printf '| %s | %s | Failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
+                failed=1
+                continue
+              fi
+            fi
+            if [[ -f "pkgs/$package/package.json" ]] \
+              && jq -e '.checkLauncher // false' "pkgs/$package/package.json" >/dev/null; then
+              program=$(nix eval --raw ".#packages.$SYSTEM.$package.meta.mainProgram")
+              if ! python3 .github/scripts/check-installed-package.py "$package" "$SYSTEM" "$program" "$RUNNER_TEMP/package-outputs"; then
+                printf '| %s | %s | Launcher check failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
                 failed=1
                 continue
               fi
             fi
             case "$package:$SYSTEM" in
-              denial:*|onekey-wallet:*) ;; # Compile downstream from source
+              hyprism:aarch64-darwin|omp-studio:aarch64-darwin)
+                if ! validate_macos_bundle "$package" "$(head -n 1 "$RUNNER_TEMP/package-outputs")"; then
+                  printf '| %s | %s | Bundle check failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
+                  failed=1
+                  continue
+                fi
+                ;;
+            esac
+            printf '| %s | %s | Passed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
+            case "$package:$SYSTEM" in
+              droidloom:*|droidloom-gapps:*)
+                mkdir -p "$RUNNER_TEMP/droidloom-roots"
+                while IFS= read -r output; do
+                  nix-store --add-root "$RUNNER_TEMP/droidloom-roots/${output##*/}" --realise "$output" >/dev/null
+                done < "$RUNNER_TEMP/package-outputs"
+                continue
+                ;;
+              denial:*|onekey-wallet:*|flclash:*) ;; # Build downstream from source
               *) continue ;; # Keep building, but fetch vendor binaries from upstream
             esac
             while IFS= read -r output; do
               size=$(nix-store --query --size "$output")
               if (( size > MAX_CACHE_OUTPUT_BYTES )); then
-                echo "::error::$package ($SYSTEM) output is ${size} bytes and exceeds the Cachix upload limit of ${MAX_CACHE_OUTPUT_BYTES} bytes."
-                failed=1
+                echo "::warning::$package ($SYSTEM) exceeds the Cachix upload limit (${size} bytes); skipping cache publication."
                 continue
               fi
               printf '%s\n' "$output" >> "$RUNNER_TEMP/store-paths"
@@ -126,9 +234,9 @@ jobs:
 
       - name: Publish successful builds to Cachix
         if: >-
-          ${{ !cancelled() && (
+          ${{ matrix.cache != 'droidloom' && !cancelled() && (
             (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
-            (success() && github.event_name == 'workflow_dispatch' &&
+            (github.event_name == 'workflow_dispatch' &&
               github.actor == 'github-actions[bot]' && startsWith(github.ref, 'refs/heads/updates/'))
           ) }}
         env:
@@ -143,15 +251,35 @@ jobs:
           fi
           cachix push nix-packages < "$RUNNER_TEMP/store-paths"
 
+  runtime:
+    name: FlClash helper VM
+    needs: plan
+    if: inputs.runtime_checks && needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          enable_kvm: true
+      - uses: cachix/cachix-action@v17
+        with:
+          name: nix-packages
+          skipPush: true
+      - run: nix build -L --no-link --no-update-lock-file .#checks.x86_64-linux.flclash-helper
+
   gate:
     name: Repository checks
-    needs: [plan, packages]
+    needs: [plan, packages, runtime]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     env:
       PLAN: ${{ needs.plan.result }}
       BUILD: ${{ needs.plan.outputs.build }}
       PACKAGES: ${{ needs.packages.result }}
+      RUNTIME: ${{ needs.runtime.result }}
     steps:
       - run: |
+          set -e
+          [[ "$RUNTIME" == success || "$RUNTIME" == skipped ]]
           [[ "$PLAN" == success && ( "$PACKAGES" == success || ( "$BUILD" == false && "$PACKAGES" == skipped ) ) ]]
