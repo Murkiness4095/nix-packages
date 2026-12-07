@@ -12,6 +12,8 @@
   perSystem =
     { system, ... }:
     let
+      # The upstream GUI bundle is unfree and the flake-level nixpkgs does not
+      # enable unfree packages, so this package instantiates its own set.
       pkgs = import inputs.nixpkgs {
         inherit system;
         config.allowUnfree = true;

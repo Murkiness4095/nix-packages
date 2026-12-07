@@ -16,15 +16,12 @@
 # http://localhost:3001 instead of the built bundle.
 {
   lib,
-  inputs,
   ...
 }:
 {
   perSystem =
-    { system, ... }:
+    { pkgs, ... }:
     let
-      pkgs = import inputs.nixpkgs { inherit system; };
-
       pname = "onekey-wallet";
       version = "6.8.0";
       rev = "d2c11eade8bf7d588c801e41126950c5c2601b3c";

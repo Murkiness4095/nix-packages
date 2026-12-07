@@ -5,6 +5,7 @@
     lib.mkIf (system == "aarch64-linux") {
       packages.steam-aarch64 =
         let
+          # Steam is unfree and its GTK 3 dependency is marked broken upstream.
           pkgs = import inputs.nixpkgs {
             inherit system;
             config = {

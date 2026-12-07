@@ -2,10 +2,6 @@
   lib,
   ...
 }:
-let
-  version = "0-unstable-2026-12-06";
-  rev = "b02d13ca5686db105f23e672f3c1100b3fa3de6a";
-in
 {
   perSystem =
     {
@@ -14,6 +10,8 @@ in
       ...
     }:
     let
+      version = "0-unstable-2026-12-06";
+      rev = "b02d13ca5686db105f23e672f3c1100b3fa3de6a";
       isLinux = pkgs.stdenv.hostPlatform.isLinux;
       src = pkgs.fetchFromGitHub {
         owner = "Viking602";
