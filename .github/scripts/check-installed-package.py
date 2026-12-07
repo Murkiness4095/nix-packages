@@ -15,7 +15,10 @@ def check(package, system, program, outputs):
             files = output / "opt/apps/com.alibabainc.dingtalk/files"
             if (files / "version").is_file():
                 version = (files / "version").read_text().strip()
-                if os.access(files / version / "DingTalk", os.X_OK):
+                if any(
+                    os.access(files / version / name, os.X_OK)
+                    for name in ("com.alibabainc.dingtalk", "DingTalk")
+                ):
                     return
         raise ValueError("DingTalk vendor executable is missing")
     candidates = [output for output in outputs if os.access(output / "bin" / program, os.X_OK)]
