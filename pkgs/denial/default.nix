@@ -4,17 +4,17 @@
   ...
 }:
 let
-  version = "0.6.13";
+  version = "0.6.14";
   assets = {
     x86_64-linux = {
       arch = "x86_64";
-      shell = "9af5ed6e6b3df9766fd52829144cea19d084087df97a1c15928199abd403b09d";
-      engine = "22b4a3ea4b2f47bf910ad62b24badcba701b28da0bfd98dda5fbea7131d23bd7";
+      shell = "04bf382b615f28e4e85867533e68a4af7c580c79a4b87b2f02d077ba68f8aa66";
+      engine = "e212fc1755297e50a32710e992e3191ce37ffd1d26a9e0989a5d4ee12f8fe9ac";
     };
     aarch64-linux = {
       arch = "aarch64";
-      shell = "127a8232de19f8a759593eef0fe12771b332ae2a48db39ec22b2ea9a1f724f65";
-      engine = "b156ef3782ad05cea242fb2bd7af3619739aeb8392cd0fcd37d59323d9b2809b";
+      shell = "e8bbad0f7f5c3a4348123793fa57242e490389c318e2df85265420bbe297c1bd";
+      engine = "46ddd8092d55389c825555e6fc0b5223e4695ad7f2b198848e57800c2bc94eb7";
     };
   };
 in
