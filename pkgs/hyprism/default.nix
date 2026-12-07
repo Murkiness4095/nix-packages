@@ -36,7 +36,6 @@
 
         dontUnpack = true;
         nativeBuildInputs = lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
-          pkgs._7zz
           pkgs.file
         ];
         # Preserve the signed macOS application bundle.
@@ -48,9 +47,14 @@
             ''
               runHook preInstall
 
-              7zz x -bd -o"dmg" ${src}
+              # Extract through the read-only image and copy with ditto so the
+              # upstream bundle keeps the metadata its code signature covers.
+              mount=$(mktemp -d "$TMPDIR/hyprism-dmg.XXXXXX")
+              hdiutil attach -readonly -nobrowse -mountpoint "$mount" ${src} >/dev/null
+              trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount"' EXIT
+
               mkdir -p "$out/Applications" "$out/bin"
-              cp -R "dmg/Hyprism Launcher.app" "$out/Applications/Hyprism Launcher.app"
+              ditto "$mount/Hyprism Launcher.app" "$out/Applications/Hyprism Launcher.app"
               chmod +x "$out/Applications/Hyprism Launcher.app/Contents/MacOS/Hyprism Launcher"
               ln -s "$out/Applications/Hyprism Launcher.app/Contents/MacOS/Hyprism Launcher" "$out/bin/hyprism"
 
