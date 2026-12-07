@@ -1,7 +1,7 @@
 {
-  "version": "1.3.1",
+  "version": "1.4.1",
   "hashes": {
-    "appimage": "sha256-GOoWmFaOgotk7+Fs4cWRFWw3IJ3RC982HNMlPps/Ps4=",
-    "dmg": "sha256-s44ozlcvrODFSPG3q2OAFNAbwQhj8T0Yd2ALjL2F76o="
+    "appimage": "sha256-54J5PCet38J1d1XoEPQPCdl4nAVGs+SqaIGyPNnnx1g=",
+    "dmg": "sha256-R35l2crkyfvtgkMrWxi6gibbRLvzYZPWNYapiZkhgdk="
   }
 }

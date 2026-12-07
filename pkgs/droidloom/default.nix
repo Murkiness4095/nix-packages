@@ -144,6 +144,7 @@ in
               [
                 "cgroup_delegation::tests::a_delegated_parent_gives_the_cell_memory_and_pids"
                 "development::tests::physical_input_hotplug_cannot_create_nodes"
+                "development::tests::stop_namespace_owner_terminates_pid1_without_waiting_on_uncaught_sigterm"
                 "storage_backup::tests::walk_lists_every_entry_and_skips_sockets"
                 "storage_backup::tests::walk_lists_the_password_file"
               ];
