@@ -1,0 +1,8 @@
+{
+  "version": "159.0.1-1",
+  "hashes": {
+    "x86_64-linux": "sha256-Brwyp+g3WdRUyRiKcbI2sT+CqBrF8qZf+xOqlKcVFyQ=",
+    "aarch64-linux": "sha256-Pw2htxei6nkIR52VLXO5YqjQ7I1+WyqLweba8/Kgals=",
+    "aarch64-darwin": "sha256-7ZKxOgFQWf2i4n6LLF3n2AGEPl+g1+6SsRvUh/XGi/Q="
+  }
+}

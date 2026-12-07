@@ -78,6 +78,7 @@
 | HyPrism | AppImage | — | DMG |
 | OMP Studio | AppImage | 上游仅提供远程运行环境 | DMG |
 | Brave Origin | DEB | DEB | DMG |
+| LibreWolf | AppImage | AppImage | DMG |
 
 OMP Studio 的 Linux 桌面版需要 x86-64-v3（AVX2）。
 
