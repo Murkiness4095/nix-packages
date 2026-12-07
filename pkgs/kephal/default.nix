@@ -13,6 +13,108 @@ in
       system,
       ...
     }:
+    let
+      isLinux = pkgs.stdenv.hostPlatform.isLinux;
+      src = pkgs.fetchFromGitHub {
+        owner = "Viking602";
+        repo = "Kephal";
+        inherit rev;
+        hash = "sha256-LFxxe04Yh2b/XdZ3auN4W2VDHTSaxC1eBGzOw5MGTpw=";
+      };
+
+      # MyGo loads its Linux backend with purego instead of cgo. This is the
+      # complete set of dlopen targets used by Kephal's MyGo version, including
+      # the GTK rendering data dependencies and both tray implementations.
+      runtimeLibraries = with pkgs; [
+        gtk3
+        gdk-pixbuf
+        at-spi2-core
+        glib
+        cairo
+        pango
+        harfbuzz
+        fontconfig
+        libepoxy
+        webkitgtk_4_1
+        libsoup_3
+        libX11
+        libXtst
+        wayland
+        gtk-layer-shell
+        libsecret
+        libdbusmenu-gtk3
+        libayatana-appindicator
+        libappindicator-gtk3
+        libglvnd
+        libpulseaudio
+        alsa-lib
+      ];
+      runtimeTools = [ pkgs.xdg-utils ];
+
+      desktopItem = pkgs.makeDesktopItem {
+        name = "kephal";
+        desktopName = "Kephal";
+        comment = "Native, local-first multi-agent engineering workbench";
+        exec = "kephal";
+        icon = "kephal";
+        categories = [ "Development" ];
+        startupWMClass = "kephal";
+      };
+
+      kephal = pkgs.buildGoModule {
+        pname = "kephal";
+        inherit version src;
+        vendorHash = "sha256-MeYwR+b5D8SWX163S5LfgTRMocBMPAAhkVWJ52pzsR8=";
+
+        subPackages = [ "cmd/kephal" ];
+        # Upstream never creates a StatusNotifierItem, so panels such as
+        # Noctalia cannot show an entry for a running Kephal window.
+        patches = [ ./tray.patch ];
+        env.CGO_ENABLED = 0;
+        doCheck = false;
+
+        nativeBuildInputs = [ pkgs.makeWrapper ] ++ lib.optional isLinux pkgs.wrapGAppsHook3;
+        buildInputs = lib.optionals isLinux runtimeLibraries;
+        dontWrapGApps = true;
+
+        postInstall = lib.optionalString isLinux ''
+          # MyGo derives the Wayland app_id from os.Executable(). Keeping the
+          # real binary named "kephal" lets Noctalia match running windows to
+          # kephal.desktop instead of the wrapper's ".kephal-wrapped" name.
+          mkdir -p "$out/libexec"
+          mv "$out/bin/kephal" "$out/libexec/kephal"
+
+          install -Dm644 ${src}/assets/brand/mark-color-onlight.svg \
+            "$out/share/icons/hicolor/scalable/apps/kephal.svg"
+          install -Dm644 ${src}/internal/ui/brand/kephal-win-256.png \
+            "$out/share/icons/hicolor/256x256/apps/kephal.png"
+          install -Dm644 ${src}/internal/ui/brand/kephal-win-256.png \
+            "$out/share/pixmaps/kephal.png"
+          install -Dm644 ${desktopItem}/share/applications/kephal.desktop \
+            "$out/share/applications/kephal.desktop"
+        '';
+        postFixup = lib.optionalString isLinux ''
+          makeWrapper "$out/libexec/kephal" "$out/bin/kephal" \
+            "''${gappsWrapperArgs[@]}" \
+            --prefix PATH : ${lib.makeBinPath runtimeTools} \
+            --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}
+        '';
+
+        passthru.runtimeLibraries = runtimeLibraries;
+
+        meta = {
+          description = "Native, local-first multi-agent engineering workbench built with Go and MyGo";
+          homepage = "https://github.com/Viking602/Kephal";
+          license = lib.licenses.mit;
+          mainProgram = "kephal";
+          platforms = [
+            "x86_64-linux"
+            "aarch64-linux"
+            "aarch64-darwin"
+          ];
+        };
+      };
+    in
     lib.mkIf
       (builtins.elem system [
         "x86_64-linux"
@@ -20,67 +122,47 @@ in
         "aarch64-darwin"
       ])
       {
-        packages.kephal = pkgs.buildGoModule {
-          pname = "kephal";
-          inherit version;
-          src = pkgs.fetchFromGitHub {
-            owner = "Viking602";
-            repo = "Kephal";
-            inherit rev;
-            hash = "sha256-LFxxe04Yh2b/XdZ3auN4W2VDHTSaxC1eBGzOw5MGTpw=";
-          };
-          vendorHash = "sha256-MeYwR+b5D8SWX163S5LfgTRMocBMPAAhkVWJ52pzsR8=";
+        packages.kephal = kephal;
 
-          subPackages = [ "cmd/kephal" ];
-          env.CGO_ENABLED = 0;
-          doCheck = false;
+        checks = lib.optionalAttrs isLinux {
+          kephal-runtime = pkgs.runCommand "kephal-runtime-check" { } ''
+            export HOME="$(mktemp -d)"
+            export XDG_CONFIG_HOME="$HOME/.config"
+            export XDG_DATA_HOME="$HOME/.local/share"
+            export XDG_CACHE_HOME="$HOME/.cache"
+            mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
 
-          # MyGo's Linux backend dlopens GTK 3, Pango, WebKitGTK 4.1, epoxy,
-          # GL and audio libraries at run time with purego instead of linking
-          # cgo, so every library in its dlopen list must be on the search
-          # path. Pango/fontconfig/harfbuzz draw the text; without them MyGo
-          # renders layout boxes with no glyphs.
-          nativeBuildInputs = [ pkgs.makeWrapper ];
-          postFixup = lib.optionalString (pkgs.stdenv.hostPlatform.isLinux) ''
-            wrapProgram "$out/bin/kephal" \
-              --prefix LD_LIBRARY_PATH : ${
-                lib.makeLibraryPath (
-                  with pkgs;
-                  [
-                    gtk3
-                    glib
-                    cairo
-                    pango
-                    harfbuzz
-                    fontconfig
-                    libepoxy
-                    webkitgtk_4_1
-                    libsoup_3
-                    libX11
-                    libXtst
-                    wayland
-                    gtk-layer-shell
-                    libsecret
-                    libdbusmenu-gtk3
-                    libayatana-appindicator
-                    libglvnd
-                    libpulseaudio
-                    alsa-lib
-                  ]
-                )
-              }
+            test -x ${lib.getExe kephal}
+            test -x ${kephal}/libexec/kephal
+            test -s ${kephal}/share/applications/kephal.desktop
+            test -s ${kephal}/share/icons/hicolor/scalable/apps/kephal.svg
+            test -s ${kephal}/share/icons/hicolor/256x256/apps/kephal.png
+            test -s ${kephal}/share/pixmaps/kephal.png
+            grep -qx 'Exec=kephal' ${kephal}/share/applications/kephal.desktop
+            grep -qx 'Icon=kephal' ${kephal}/share/applications/kephal.desktop
+            grep -qx 'StartupWMClass=kephal' ${kephal}/share/applications/kephal.desktop
+
+            set +e
+            output=$(${lib.getExe kephal} --help 2>&1)
+            status=$?
+            set -e
+            if [ "$status" -ne 0 ]; then
+              printf 'kephal --help failed (%s):\n%s\n' "$status" "$output" >&2
+              exit 1
+            fi
+            case "$output" in
+              *"mygo: "*)
+                printf 'MyGo runtime library error:\n%s\n' "$output" >&2
+                exit 1
+                ;;
+              *"Usage of gui:"*) ;;
+              *)
+                printf 'unexpected kephal --help output:\n%s\n' "$output" >&2
+                exit 1
+                ;;
+            esac
+            touch "$out"
           '';
-          meta = {
-            description = "Native, local-first multi-agent engineering workbench built with Go and MyGo";
-            homepage = "https://github.com/Viking602/Kephal";
-            license = lib.licenses.mit;
-            mainProgram = "kephal";
-            platforms = [
-              "x86_64-linux"
-              "aarch64-linux"
-              "aarch64-darwin"
-            ];
-          };
         };
       };
 }
