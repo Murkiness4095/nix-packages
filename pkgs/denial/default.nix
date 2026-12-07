@@ -25,6 +25,10 @@ in
       let
         source = /. + builtins.unsafeDiscardStringContext inputs.denial-source.outPath;
         asset = assets.${system};
+        # Upstream 0.6.14 moved the sensor backend into system_sensor.rs and
+        # dropped orientation_sensor_dbus_tests.rs, so the downstream
+        # SensorProxy patch needs porting before it can apply again.
+        useOrientationPatch = lib.versionOlder version "0.6.14";
         release =
           name: sha256:
           pkgs.fetchurl {
@@ -57,7 +61,7 @@ in
                   platforms = builtins.attrNames assets;
                 };
               }
-              // lib.optionalAttrs (system == "aarch64-linux") {
+              // lib.optionalAttrs (system == "aarch64-linux" && useOrientationPatch) {
                 patches = (old.patches or [ ]) ++ [ ./0001-use-standard-orientation-sensor.patch ];
                 patchFlags = [ "-p2" ];
                 nativeCheckInputs = (old.nativeCheckInputs or [ ]) ++ [ pkgs.dbus ];
