@@ -19,6 +19,33 @@
 4. **二进制**：用上游官方资产和固定 SHA-256，普通发布包把版本与哈希放在 `sources.json`。不同平台可以有各自的版本；不能把缺失资产的平台标为支持。标明 `meta.sourceProvenance`，用对应的 DEB、AppImage 或 DMG 工具，并检查安装后的命令、版本或 bundle。参考 [`oh-my-pi`](../pkgs/oh-my-pi/default.nix)。
 5. **混合**：分别固定源码和预编译资产，元数据标明实际来源；校验版本匹配及安装后的关键产物。参考 [`denial`](../pkgs/denial/default.nix)。`dontFixup`、跳过测试或关闭应用沙盒等例外需说明原因和验证方式。
 
+## 包格式约束
+
+`pkgs/<name>/default.nix` 统一是 flake-parts 模块，只通过 `perSystem.packages` 导出；不要在顶层直接返回 `packages`，也不要另建注册表。需要限制平台时使用下面的形状：
+
+```nix
+{ lib, ... }:
+{
+  perSystem =
+    { pkgs, system, ... }:
+    let
+      supported = [ "x86_64-linux" ];
+    in
+    lib.mkIf (builtins.elem system supported) {
+      packages.<name> = pkgs.callPackage ./package.nix { };
+    };
+}
+```
+
+- `lib.mkIf` 包住整个 `packages` 属性集，而不是只包住其中的 derivation；不支持的平台不导出占位包。条件需要的平台表放在 `perSystem` 的 `let` 中，避免条件和导出平台各写一份。
+- 默认使用模块传入的 `pkgs`。只有确实需要不同包集配置时才 `import inputs.nixpkgs`，并在导入处注释说明原因（如 unfree 或 broken 依赖）。
+- 常量放在 `perSystem` 的 `let` 中。顶层 `let` 只在值同时供 `perSystem` 之外的输出使用时保留；`droidloom` 因同时导出库函数和数据产物是当前唯一例外。
+- 版本与哈希只保留一份：通用二进制发布放 `sources.json`；自定义更新器维护它负责的文件（多数是 `default.nix`，`flclash` 是 `package.nix`，`dengshell` 是 `sources.json`）；依赖锁定的哈希放对应数据文件（`git-hashes.json`、`missing-hashes.json`、`pubspec.lock.json`）。不要在多个文件重复同一版本或哈希。
+- `default.nix` 只做模块入口和装配。需要被 `callPackage`、被其他包复用或单独构建测试时拆出 `package.nix`（参考 `flclash`）；同一包的多产物用 `<用途>.nix`（参考 `droidloom/gapps.nix`）。
+- 辅助文件与包同目录，使用描述性的 kebab-case 名称：`sources.json`、`package.json`、`*.patch`、`*.nix` 和更新器数据。上游补丁序列用 `0001-<description>.patch`，本地维护的补丁用短名（如 `tray.patch`）。
+- `package.json` 是本仓库的包注册元数据，不是 npm manifest。`platforms` 和 `updates` 必填；`checkLauncher`、`linuxDesktop`、`relatedBuilds`、`dataOutputs`、`publicBuild` 按需填写。`meta.platforms` 必须与 `platforms` 完全一致；`updates` 为 `null` 表示明确跳过自动更新，不再放 `.no-autoupdate` 标记文件。
+- 所有 Nix 文件保持 `nixfmt` 输出格式（RFC 166）；CI 会用 `nix fmt -- --fail-on-change` 检查。
+
 ## 沙盒与 NixOS 模块
 
 - **NixPak**：从 `pkgs` 或已导出的裸包复用软件本体，不重复发布源或编译。可执行入口声明 `meta.mainProgram`；公共配置仅放所有沙盒都应继承的策略。具体权限见 [沙盒模块约定](nixpak-sandbox-policy.md)。
