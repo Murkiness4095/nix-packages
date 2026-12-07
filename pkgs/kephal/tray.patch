@@ -1,0 +1,49 @@
+--- a/internal/ui/ui.go
++++ b/internal/ui/ui.go
+@@ -341,6 +341,7 @@
+ 	client                       ipc.Client
+ 	ensure                       func(context.Context) error
+ 	win                          *mygo.Window
++	tray                         *mygo.Tray
+ 	postOverride                 func(func()) // test hook for s.post without a live OS window
+ 	target                       atomic.Value
+ 	changes                      chan struct{}
+@@ -785,6 +786,38 @@
+ 				_ = s.win.SetIcon(pngBytes)
+ 			}
+ 		}
++		if runtime.GOOS == "linux" {
++			// MyGo can publish a StatusNotifierItem, but Kephal never creates
++			// one, so panels such as Noctalia show no entry for the running
++			// window. Offer the usual show/quit actions from the tray.
++			showLabel, quitLabel := "Show Kephal", "Quit"
++			if s.isZH() {
++				showLabel, quitLabel = "显示 Kephal", "退出"
++			}
++			show := func() {
++				s.postSafe(func() {
++					if s.win == nil || s.closing.Load() {
++						return
++					}
++					s.win.Restore()
++					s.win.Show()
++					s.win.Focus()
++					platform.BringWindowToFront(s.win.NativeHandle())
++				})
++			}
++			if pngBytes := kephalAppIconPNG(initPal, false); len(pngBytes) > 0 {
++				s.tray, _ = mygo.NewTray(mygo.TrayOptions{
++					ID:      "kephal",
++					Icon:    pngBytes,
++					ToolTip: buildinfo.AppTitle(),
++					Menu: mygo.NewMenu([]*mygo.MenuItem{
++						{Label: showLabel, Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
++						mygo.Separator(),
++						{Label: quitLabel, Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
++					}),
++				})
++			}
++		}
+ 		if s.prefs.Appearance == "light" || s.prefs.Appearance == "dark" {
+ 			s.lastAppIconKey = fmt.Sprintf("%s|%t", s.prefs.Theme, initDark)
+ 		}
