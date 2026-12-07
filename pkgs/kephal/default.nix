@@ -49,7 +49,11 @@ in
         libpulseaudio
         alsa-lib
       ];
-      runtimeTools = [ pkgs.xdg-utils ];
+      runtimeTools = with pkgs; [
+        bash
+        curl
+        xdg-utils
+      ];
 
       desktopItem = pkgs.makeDesktopItem {
         name = "kephal";
@@ -72,6 +76,13 @@ in
         patches = [ ./tray.patch ];
         env.CGO_ENABLED = 0;
         doCheck = false;
+
+        postPatch = ''
+          # The CUA driver installer hardcodes /bin/bash, which does not exist
+          # on NixOS. Resolve bash from the wrapped PATH instead.
+          substituteInPlace internal/cua/installer.go \
+            --replace-fail '/bin/bash' 'bash'
+        '';
 
         nativeBuildInputs = [ pkgs.makeWrapper ] ++ lib.optional isLinux pkgs.wrapGAppsHook3;
         buildInputs = lib.optionals isLinux runtimeLibraries;
