@@ -16,7 +16,7 @@
 1. 每个应用从 `pkgs/<name>/default.nix` 通过 `perSystem.packages.<name>` 导出。默认用 `perSystem.pkgs`；如果确实需要定制包集，说明原因，闭源依赖优先用精确的 `allowUnfreePredicate`。简单包可在入口定义；需要独立调用、复用或测试时，再拆出 `package.nix` 用 `callPackage` 接入。
 2. 声明确实支持的平台，不为凑数导出占位包。应用的 `meta` 至少有 `description`、`homepage`、`license`、`mainProgram`、`platforms`；数据产物不需要 `mainProgram`。在 `.github/scripts/build-matrix.py` 声明同一组预期目标，CI 会对照实际输出。
 3. **源码**：选用对应生态的 Nix 构建器；固定源码和依赖，不在普通构建阶段联网。运行适用的上游测试。编译工具放 `nativeBuildInputs`，运行目标所需库放 `buildInputs`。参考 [`droidloom`](../pkgs/droidloom/default.nix) 的 Rust 构建。
-4. **二进制**：用上游官方资产和固定 SHA-256，普通发布包把版本与哈希放在 `sources.json`。不同平台可以有各自的版本；不能把缺失资产的平台标为支持。标明 `meta.sourceProvenance`，用对应的 DEB、AppImage 或 DMG 工具，并检查安装后的命令、版本或 bundle。参考 [`oh-my-pi`](../pkgs/oh-my-pi/default.nix)。
+4. **二进制**：用上游官方资产和固定 SHA-256，普通发布包把版本与哈希放在 `sources.json`。不同平台可以有各自的版本；不能把缺失资产的平台标为支持。标明 `meta.sourceProvenance`，用对应的 DEB、AppImage 或 DMG 工具，并检查安装后的命令、版本或 bundle。参考 [`dux-edit`](../pkgs/dux-edit/default.nix)。
 5. **混合**：分别固定源码和预编译资产，元数据标明实际来源；校验版本匹配及安装后的关键产物。参考 [`denial`](../pkgs/denial/default.nix)。`dontFixup`、跳过测试或关闭应用沙盒等例外需说明原因和验证方式。
 
 ## 包格式约束

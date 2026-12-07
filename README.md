@@ -14,7 +14,7 @@ In a NixOS module with access to `inputs`:
 { pkgs, inputs, ... }:
 {
   environment.systemPackages = [
-    inputs.nix-packages.packages.${pkgs.stdenv.hostPlatform.system}.oh-my-pi
+    inputs.nix-packages.packages.${pkgs.stdenv.hostPlatform.system}.flclash
   ];
 }
 ```

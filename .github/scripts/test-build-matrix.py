@@ -16,8 +16,8 @@ class BuildMatrixTests(unittest.TestCase):
         }
 
     def test_public_build_rejects_missing_supported_output(self):
-        self.exports["aarch64-darwin"].remove("oh-my-pi")
-        with self.assertRaisesRegex(ValueError, "oh-my-pi.*aarch64-darwin"):
+        self.exports["aarch64-darwin"].remove("brave-origin")
+        with self.assertRaisesRegex(ValueError, "brave-origin.*aarch64-darwin"):
             plan(self.exports, "")
 
     def test_public_build_rejects_export_on_unsupported_system(self):
