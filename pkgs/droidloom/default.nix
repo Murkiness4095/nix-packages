@@ -6,19 +6,19 @@
 }:
 let
   version = "0.1.0";
-  release = "57";
+  release = "63";
   baseRelease = "49";
   assets = {
     x86_64-linux = {
       arch = "x86_64";
-      runtime = "528a0dbac7eb4dbca5f067df65cb2bde482a945b7762dddf888273b0e3c13eda";
-      image = "8959275eeb106c000ba4525253446432c02c3f8896f44d31414a9eab1a90bcf6";
+      runtime = "4925354e05a64b23380101b4f101ec961fd40cf0b8985343c344306c9cf624d4";
+      image = "4c62ba95867aa76fec6286b97c2d596df074a3e3766200663d3fb943f0c5b12f";
       base = "aa313d072f8935c6c56732a7440a2d7bab8eb797540e30e07411ca91b95f726e";
     };
     aarch64-linux = {
       arch = "aarch64";
-      runtime = "73d19c00e37755d9840ffa181eed7de8b97c5b0147b08c3256ec42078ccec89d";
-      image = "24fbbffdcf6b3d50a3eef30bbe3a17b6be019275e63b9b46511ae25d83b3d348";
+      runtime = "7b44f508d09e0891470708a33038091bb64ada2c9ec8f53beab9289ac45abdf1";
+      image = "36eb5a01d66ac53787686858f20f1ce5524cd2588070a3648eebd386fba32edd";
       base = "40712a6eb1bcc451c8c4bdd2ca5b2951f845d041c4746a4bb2a07b3259b49473";
     };
   };
