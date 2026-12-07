@@ -10,14 +10,14 @@
       ...
     }:
     let
-      version = "0-unstable-2026-12-06";
-      rev = "b02d13ca5686db105f23e672f3c1100b3fa3de6a";
+      version = "0-unstable-2026-12-07";
+      rev = "cadc5c48403bc7f3e605b7f682372d39e27859af";
       isLinux = pkgs.stdenv.hostPlatform.isLinux;
       src = pkgs.fetchFromGitHub {
         owner = "Viking602";
         repo = "Kephal";
         inherit rev;
-        hash = "sha256-LFxxe04Yh2b/XdZ3auN4W2VDHTSaxC1eBGzOw5MGTpw=";
+        hash = "sha256-ZSIhd6S/35Ddrwbn2gJanP0VEj2U7QZ9f+ofEqtq2+o=";
       };
 
       # MyGo loads its Linux backend with purego instead of cgo. This is the
