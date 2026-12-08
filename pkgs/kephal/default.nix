@@ -10,14 +10,14 @@
       ...
     }:
     let
-      version = "0-unstable-2026-12-07";
-      rev = "cadc5c48403bc7f3e605b7f682372d39e27859af";
+      version = "0-unstable-2026-12-08";
+      rev = "41803a674cea97f539ebe04cef28260efd7a2e48";
       isLinux = pkgs.stdenv.hostPlatform.isLinux;
       src = pkgs.fetchFromGitHub {
         owner = "Viking602";
         repo = "Kephal";
         inherit rev;
-        hash = "sha256-ZSIhd6S/35Ddrwbn2gJanP0VEj2U7QZ9f+ofEqtq2+o=";
+        hash = "sha256-ZU5KbGntrii179qldnF4tKG8bWz+5L2kfqtBloLzpus=";
       };
 
       # MyGo loads its Linux backend with purego instead of cgo. This is the
@@ -66,7 +66,7 @@
       kephal = pkgs.buildGoModule {
         pname = "kephal";
         inherit version src;
-        vendorHash = "sha256-MeYwR+b5D8SWX163S5LfgTRMocBMPAAhkVWJ52pzsR8=";
+        vendorHash = "sha256-EvfN5LFpwo7uBAHRDzjrlcO9a9dXIu/gZhOyj/ZQo7c=";
 
         subPackages = [ "cmd/kephal" ];
         # Upstream never creates a StatusNotifierItem, so panels such as
