@@ -24,7 +24,7 @@
       # complete set of dlopen targets used by Kephal's MyGo version, including
       # the GTK rendering data dependencies and both tray implementations.
       runtimeLibraries = with pkgs; [
-        gtk3
+        gtk4
         gdk-pixbuf
         at-spi2-core
         glib
@@ -32,13 +32,13 @@
         pango
         harfbuzz
         fontconfig
-        libepoxy
-        webkitgtk_4_1
+        vulkan-loader
+        webkitgtk_6_0
         libsoup_3
         libX11
         libXtst
         wayland
-        gtk-layer-shell
+        gtk4-layer-shell
         libsecret
         libdbusmenu-gtk3
         libayatana-appindicator
