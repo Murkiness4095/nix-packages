@@ -8,6 +8,7 @@
 
         nodes.machine = {
           imports = [ self.nixosModules.flclash ];
+          programs.flclash.package = self.packages.${system}.flclash;
 
           users.groups.flclash-tester = { };
           users.users.tester = {

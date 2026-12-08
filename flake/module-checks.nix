@@ -6,6 +6,23 @@
 }:
 let
   cases = {
+    dae = {
+      system = "x86_64-linux";
+      option = [
+        "services"
+        "dae"
+      ];
+      options = {
+        config = "global { tproxy_port: 12345 }";
+        doona.openFirewall = true;
+      };
+      extraCheck =
+        config: _:
+        builtins.elem 9527 config.networking.firewall.allowedTCPPorts
+        && lib.any (entry: lib.hasPrefix "api.dae:" entry) (
+          config.systemd.services.dae.serviceConfig.LoadCredential
+        );
+    };
     denial = {
       system = "x86_64-linux";
       option = [
@@ -53,6 +70,20 @@ let
         && tun.systemd.services.flclash-helper.serviceConfig.Group == "users"
         && builtins.elem "FlClash" tun.networking.firewall.trustedInterfaces;
     };
+    honk-core = {
+      system = "x86_64-linux";
+      option = [
+        "services"
+        "honk-core"
+      ];
+      extraCheck =
+        config: _:
+        builtins.elem "nfnetlink_queue" config.boot.kernelModules
+        && lib.hasInfix "native_api" (
+          builtins.readFile config.environment.etc."honk/config.d/10-nix.dae".source
+        )
+        && lib.hasInfix "ui:" (builtins.readFile config.environment.etc."honk/config.d/10-nix.dae".source);
+    };
     steam-aarch64 = {
       system = "aarch64-linux";
       option = [
@@ -61,13 +92,10 @@ let
       ];
     };
   };
-  moduleFiles = lib.filterAttrs (
-    name: kind: kind == "regular" && name != "default.nix" && lib.hasSuffix ".nix" name
-  ) (builtins.readDir ../modules);
+  moduleNames = builtins.attrNames (import ../modules/module-list.nix { inherit inputs; });
   check =
     name: case:
     let
-      package = self.packages.${case.system}.${name};
       evaluate =
         settings:
         (inputs.nixpkgs.lib.nixosSystem {
@@ -75,6 +103,7 @@ let
             self.nixosModules.${name}
             {
               nixpkgs.hostPlatform = case.system;
+              nixpkgs.overlays = [ self.overlays.default ];
               system.stateVersion = "26.05";
             }
             (case.config or { })
@@ -85,6 +114,7 @@ let
         config: target: lib.any (pkg: pkg.outPath == target.outPath) config.environment.systemPackages;
       disabled = evaluate { };
       enabled = evaluate ({ enable = true; } // (case.options or { }));
+      package = lib.getAttrFromPath (case.option ++ [ "package" ]) enabled;
       override = package.overrideAttrs { name = "${name}-module-check-override"; };
       enabledOverride = evaluate (
         {
@@ -122,11 +152,11 @@ in
           };
         in
         assert lib.assertMsg (
-          builtins.attrNames cases == builtins.attrNames self.nixosModules
-        ) "Every exported NixOS module must have a module check";
+          builtins.attrNames cases == moduleNames
+        ) "Every NixOS module in modules/module-list.nix must have a module check";
         assert lib.assertMsg (
-          map (lib.removeSuffix ".nix") (builtins.attrNames moduleFiles) == builtins.attrNames cases
-        ) "Every modules/<name>.nix must be exported and checked";
+          builtins.attrNames (builtins.removeAttrs self.nixosModules [ "imports" ]) == moduleNames
+        ) "Every module in modules/module-list.nix must be exported as nixosModules.<name>";
         assert lib.all (name: check name cases.${name}) (builtins.attrNames cases);
         assert check "denial" denialArm;
         pkgs.runCommand "nixos-module-checks" { } "touch $out";

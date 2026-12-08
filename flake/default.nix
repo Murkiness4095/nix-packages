@@ -5,8 +5,8 @@
     ./runtime-checks.nix
     ./systems.nix
     ./treefmt.nix
-    ../modules
+    ../modules/flake-module.nix
     ../nixpak
-    ../pkgs
+    ../pkgs/flake-module.nix
   ];
 }
