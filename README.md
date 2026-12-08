@@ -22,6 +22,22 @@ In a NixOS module with access to `inputs`:
 List packages and NixOS modules with `nix flake show github:Murkiness4095/nix-packages`.
 Import modules from `inputs.nix-packages.nixosModules`.
 
+Module defaults point at this flake's packages through the overlay, so apply it
+in the same configuration (an explicit `package` option does not need it):
+
+```nix
+{
+  nixpkgs.overlays = [ inputs.nix-packages.overlays.default ];
+  imports = [ inputs.nix-packages.nixosModules.honk-core ];
+}
+```
+
+The package set is also available as `inputs.nix-packages.overlays.default`,
+`inputs.nix-packages.lib` and `inputs.nix-packages.packageMetadata`.
+
+Platform support is declared per package: `honk-core`, `doona-web` and the
+`dae` / `honk-core` NixOS modules are Linux-only.
+
 ## Contributing
 
 Package definitions live in `pkgs/`, app sandboxes in `nixpak/`, and NixOS integrations in `modules/`. See the [repository and packaging conventions](docs/CONVENTIONS.md) before adding or changing an output.
