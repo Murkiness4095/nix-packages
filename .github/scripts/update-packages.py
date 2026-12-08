@@ -146,6 +146,74 @@ def update_binary(package, path, probe=False):
     path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
 
 
+def librewolf_version_key(version):
+    return tuple(int(part) for part in re.split(r"[.-]", version))
+
+
+def update_librewolf(path, probe=False):
+    releases = json.loads(
+        run(
+            "curl",
+            "-fsSL",
+            "--retry",
+            "2",
+            "--retry-all-errors",
+            "--max-time",
+            "30",
+            "https://codeberg.org/api/v1/repos/librewolf/bsys6/releases?limit=50",
+        )
+    )
+    if not isinstance(releases, list):
+        raise ValueError(f"Unexpected Codeberg response: {releases}")
+    candidates = [
+        release
+        for release in releases
+        if not release["prerelease"]
+        and not release["draft"]
+        and re.fullmatch(r"\d+\.\d+(?:\.\d+)?-\d+", release["tag_name"])
+    ]
+    if not candidates:
+        raise ValueError("No stable LibreWolf release found")
+    version = max(candidates, key=lambda release: librewolf_version_key(release["tag_name"]))["tag_name"]
+    if release_on_hold("librewolf", version, probe=probe):
+        return
+    current = json.loads(path.read_text())
+    if librewolf_version_key(version) < librewolf_version_key(current["version"]):
+        return
+    sums = run(
+        "curl",
+        "-fsSL",
+        "--retry",
+        "2",
+        "--retry-all-errors",
+        "--max-time",
+        "30",
+        f"https://dl.librewolf.net/librewolf/{version}/sha256sums.txt",
+    )
+    published = {}
+    for line in sums.splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})\s+\*?(.+)", line.strip())
+        if match:
+            published[match[2]] = match[1]
+    artifacts = {
+        "x86_64-linux": f"librewolf-{version}-linux-x86_64-appimage.AppImage",
+        "aarch64-linux": f"librewolf-{version}-linux-arm64-appimage.AppImage",
+        "aarch64-darwin": f"librewolf-{version}-macos-arm64-package.dmg",
+    }
+    missing = sorted(set(artifacts.values()) - published.keys())
+    if missing:
+        wait_for_assets(probe, f"Waiting for {version} assets: {', '.join(missing)}")
+        return
+    hashes = {
+        key: "sha256-" + base64.b64encode(bytes.fromhex(published[name])).decode()
+        for key, name in artifacts.items()
+    }
+    if version == current["version"] and hashes == current["hashes"]:
+        return
+    require_update(probe)
+    path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
+
+
 def update_dengshell(path, probe=False):
     release = latest("BitsFlowCloud/DengShell")
     tag = release["tag_name"]
@@ -361,7 +429,7 @@ def targets():
         if entry["updates"] is not None and not Path("pkgs", name, ".no-autoupdate").exists()
     ]
     configured = BINARY_RELEASES.keys() | PACKAGE_SOURCE_UPDATES.keys() | {
-        "dengshell", "flclash", "onekey-wallet", "steam-aarch64",
+        "dengshell", "flclash", "librewolf", "onekey-wallet", "steam-aarch64",
     }
     if missing := sorted(name for name in pkgs if name not in configured):
         raise ValueError(f"Missing updater or .no-autoupdate: {', '.join(missing)}")
@@ -388,6 +456,8 @@ def main(package, probe=False):
             subprocess.run(["nix", "flake", "update", "nixpkgs"], check=True)
     elif package == "dengshell":
         update_dengshell(Path("pkgs/dengshell/sources.json"), probe)
+    elif package == "librewolf":
+        update_librewolf(Path("pkgs/librewolf/sources.json"), probe)
     elif package in BINARY_RELEASES:
         update_binary(package, Path("pkgs") / package / "sources.json", probe)
     else:

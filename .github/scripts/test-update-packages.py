@@ -1,3 +1,4 @@
+import base64
 import json
 import runpy
 import tempfile
@@ -10,6 +11,44 @@ updater = runpy.run_path(Path(__file__).with_name("update-packages.py"))
 
 
 class UpdateTests(unittest.TestCase):
+    def test_librewolf_tracks_stable_codeberg_release_and_published_checksums(self):
+        update = updater["update_librewolf"]
+        releases = [
+            {"tag_name": "162.0-1", "prerelease": True, "draft": False},
+            {"tag_name": "161.0.1-1", "prerelease": False, "draft": False},
+            {"tag_name": "160.0.1-1", "prerelease": False, "draft": False},
+        ]
+        names = {
+            "linux-x86_64": "librewolf-161.0.1-1-linux-x86_64-appimage.AppImage",
+            "linux-arm64": "librewolf-161.0.1-1-linux-arm64-appimage.AppImage",
+            "macos-arm64": "librewolf-161.0.1-1-macos-arm64-package.dmg",
+        }
+        hex_hashes = {key: f"{index:02x}" * 32 for index, key in enumerate(names, 1)}
+        sums = "\n".join(f"{hex_hashes[key]}  {name}" for key, name in names.items()) + "\n"
+
+        def fake_run(*args):
+            return json.dumps(releases) if "codeberg.org" in args[-1] else sums
+
+        platforms = ("x86_64-linux", "aarch64-linux", "aarch64-darwin")
+        with tempfile.TemporaryDirectory() as directory, patch.dict(update.__globals__, run=fake_run):
+            path = Path(directory) / "sources.json"
+            old = {"version": "159.0.1-1", "hashes": dict.fromkeys(platforms, "sha256-old")}
+            path.write_text(json.dumps(old))
+            with self.assertRaises(updater["UpdateAvailable"]):
+                update(path, probe=True)
+            self.assertEqual(json.loads(path.read_text()), old)
+            update(path)
+            data = json.loads(path.read_text())
+            self.assertEqual(data["version"], "161.0.1-1")
+            self.assertEqual(
+                data["hashes"]["x86_64-linux"],
+                "sha256-" + base64.b64encode(bytes.fromhex(hex_hashes["linux-x86_64"])).decode(),
+            )
+            path.write_text(json.dumps({"version": "162.0-1", "hashes": {}}))
+            update(path)
+            self.assertEqual(json.loads(path.read_text())["version"], "162.0-1")
+
+
     def test_binary_update_ignores_downgrades_and_detects_reuploads(self):
         update = updater["update_binary"]
         tag = "4.0.0"

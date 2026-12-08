@@ -4,7 +4,7 @@
     "aarch64-linux",
     "aarch64-darwin"
   ],
-  "updates": null,
+  "updates": "custom",
   "checkLauncher": true,
   "linuxDesktop": "net.librewolf.LibreWolf"
 }
