@@ -6,86 +6,84 @@
 {
   lib,
   inputs,
+  pkgs,
+  system ? pkgs.stdenv.hostPlatform.system,
   ...
 }:
-{
-  perSystem =
-    { system, ... }:
-    let
-      # The upstream GUI bundle is unfree and the flake-level nixpkgs does not
-      # enable unfree packages, so this package instantiates its own set.
-      pkgs = import inputs.nixpkgs {
-        inherit system;
-        config.allowUnfree = true;
-      };
+let
+  # The upstream GUI bundle is unfree and the flake-level nixpkgs does not
+  # enable unfree packages, so this package instantiates its own set.
+  pkgs = import inputs.nixpkgs {
+    inherit system;
+    config.allowUnfree = true;
+  };
 
-      inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
-      pname = "omp-gui";
-      owner = "nornzach";
-      repo = "oh-my-pi-gui";
-      baseUrl = "https://github.com/${owner}/${repo}/releases/download/v${version}";
+  inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
+  pname = "omp-gui";
+  owner = "nornzach";
+  repo = "oh-my-pi-gui";
+  baseUrl = "https://github.com/${owner}/${repo}/releases/download/v${version}";
 
-      meta = {
-        description = "oh-my-pi GUI — desktop client for the oh-my-pi coding agent";
-        homepage = "https://github.com/${owner}/${repo}";
-        license = lib.licenses.unfree;
-        sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
-        mainProgram = pname;
-        platforms = [
-          "x86_64-linux"
-          "aarch64-darwin"
-        ];
-        maintainers = [ ];
-      };
+  meta = {
+    description = "oh-my-pi GUI — desktop client for the oh-my-pi coding agent";
+    homepage = "https://github.com/${owner}/${repo}";
+    license = lib.licenses.unfree;
+    sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
+    mainProgram = pname;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-darwin"
+    ];
+    maintainers = [ ];
+  };
 
-      appimageSrc = pkgs.fetchurl {
-        url = "${baseUrl}/omp-${version}.AppImage";
-        hash = hashes.appimage;
-      };
+  appimageSrc = pkgs.fetchurl {
+    url = "${baseUrl}/omp-${version}.AppImage";
+    hash = hashes.appimage;
+  };
 
-      appimageContents = pkgs.appimageTools.extract {
-        inherit pname version;
-        src = appimageSrc;
-      };
+  appimageContents = pkgs.appimageTools.extract {
+    inherit pname version;
+    src = appimageSrc;
+  };
 
-      linuxPackage = pkgs.appimageTools.wrapType2 {
-        inherit pname version meta;
-        src = appimageSrc;
-        extraInstallCommands = ''
-          install -Dm644 ${appimageContents}/omp-gui.desktop \
-            $out/share/applications/omp-gui.desktop
-          substituteInPlace $out/share/applications/omp-gui.desktop \
-            --replace-fail 'Exec=AppRun' 'Exec=omp-gui' \
-            --replace-fail 'Name=omp' 'Name=omp-gui'
-          mkdir -p $out/share/icons
-          cp -r ${appimageContents}/usr/share/icons/hicolor $out/share/icons/
-        '';
-      };
+  linuxPackage = pkgs.appimageTools.wrapType2 {
+    inherit pname version meta;
+    src = appimageSrc;
+    extraInstallCommands = ''
+      install -Dm644 ${appimageContents}/omp-gui.desktop \
+        $out/share/applications/omp-gui.desktop
+      substituteInPlace $out/share/applications/omp-gui.desktop \
+        --replace-fail 'Exec=AppRun' 'Exec=omp-gui' \
+        --replace-fail 'Name=omp' 'Name=omp-gui'
+      mkdir -p $out/share/icons
+      cp -r ${appimageContents}/usr/share/icons/hicolor $out/share/icons/
+    '';
+  };
 
-      # aarch64-darwin: extract the arm64 DMG and wrap the .app executable.
-      darwinPackage = pkgs.stdenvNoCC.mkDerivation {
-        inherit pname version meta;
-        src = pkgs.fetchurl {
-          url = "${baseUrl}/omp-${version}-arm64.dmg";
-          hash = hashes.dmg;
-        };
-        nativeBuildInputs = [
-          pkgs.makeWrapper
-          pkgs.undmg
-        ];
-        sourceRoot = ".";
-        installPhase = ''
-          runHook preInstall
-          mkdir -p $out/Applications $out/bin
-          cp -r *.app $out/Applications/
-          makeWrapper $out/Applications/omp.app/Contents/MacOS/omp $out/bin/omp-gui
-          runHook postInstall
-        '';
-        # Do not run fixup on a signed/notarized macOS app bundle.
-        dontFixup = true;
-      };
-    in
-    lib.mkIf (builtins.elem system meta.platforms) {
-      packages.omp-gui = if pkgs.stdenv.hostPlatform.isDarwin then darwinPackage else linuxPackage;
+  # aarch64-darwin: extract the arm64 DMG and wrap the .app executable.
+  darwinPackage = pkgs.stdenvNoCC.mkDerivation {
+    inherit pname version meta;
+    src = pkgs.fetchurl {
+      url = "${baseUrl}/omp-${version}-arm64.dmg";
+      hash = hashes.dmg;
     };
+    nativeBuildInputs = [
+      pkgs.makeWrapper
+      pkgs.undmg
+    ];
+    sourceRoot = ".";
+    installPhase = ''
+      runHook preInstall
+      mkdir -p $out/Applications $out/bin
+      cp -r *.app $out/Applications/
+      makeWrapper $out/Applications/omp.app/Contents/MacOS/omp $out/bin/omp-gui
+      runHook postInstall
+    '';
+    # Do not run fixup on a signed/notarized macOS app bundle.
+    dontFixup = true;
+  };
+in
+lib.optionalAttrs (builtins.elem system meta.platforms) {
+  packages.omp-gui = if pkgs.stdenv.hostPlatform.isDarwin then darwinPackage else linuxPackage;
 }

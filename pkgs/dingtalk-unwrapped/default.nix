@@ -19,7 +19,13 @@
 #   curl -sL -r 0-0 -o /dev/null -w '%{url_effective}\n' 'https://www.dingtalk.com/win/d/qd=linux_arm64'
 #   curl -sL -r 0-0 -o /dev/null -w '%{url_effective}\n' 'https://www.dingtalk.com/mac/d/qd=mac-arm64'
 #   nix store prefetch-file --json <新 URL>   # 输出里的 hash 换进 sources
-{ inputs, lib, ... }:
+{
+  inputs,
+  lib,
+  pkgs,
+  system ? pkgs.stdenv.hostPlatform.system,
+  ...
+}:
 let
   # ── 官方发行版声明：跟随官方更新的唯一改动点 ──────────────────────────────
   sources = {
@@ -297,26 +303,26 @@ let
       dontFixup = true;
     };
 in
-{
-  perSystem =
-    { system, ... }:
+lib.optionalAttrs (sources ? ${system}) {
+  packages.dingtalk-unwrapped =
     let
       # 官方分发包是 unfree，且依赖被 nixpkgs 标记为 broken 的 gtk2，
       # 所以这里需要允许 unfree 的独立包集，而不是模块默认的 pkgs。
-      pkgs = import inputs.nixpkgs.outPath {
+      dingtalkPkgs = import inputs.nixpkgs.outPath {
         inherit system;
         config.allowUnfree = true;
       };
+      inherit (sources.${system}) version url hash;
+      src = dingtalkPkgs.fetchurl { inherit url hash; };
     in
-    lib.mkIf (sources ? ${system}) {
-      packages.dingtalk-unwrapped =
-        let
-          inherit (sources.${system}) version url hash;
-          src = pkgs.fetchurl { inherit url hash; };
-        in
-        if pkgs.stdenv.hostPlatform.isDarwin then
-          mkDarwin { inherit pkgs src version; }
-        else
-          mkLinux { inherit pkgs src version; };
-    };
+    if dingtalkPkgs.stdenv.hostPlatform.isDarwin then
+      mkDarwin {
+        pkgs = dingtalkPkgs;
+        inherit src version;
+      }
+    else
+      mkLinux {
+        pkgs = dingtalkPkgs;
+        inherit src version;
+      };
 }

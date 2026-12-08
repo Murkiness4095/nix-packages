@@ -1,13 +1,14 @@
-{ lib, ... }:
 {
-  perSystem =
-    { pkgs, system, ... }:
-    lib.mkIf
-      (builtins.elem system [
-        "x86_64-linux"
-        "aarch64-linux"
-      ])
-      {
-        packages.flclash = pkgs.callPackage ./package.nix { };
-      };
-}
+  lib,
+  pkgs,
+  system ? pkgs.stdenv.hostPlatform.system,
+  ...
+}:
+lib.optionalAttrs
+  (builtins.elem system [
+    "x86_64-linux"
+    "aarch64-linux"
+  ])
+  {
+    packages.flclash = pkgs.callPackage ./package.nix { };
+  }
