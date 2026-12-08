@@ -20,6 +20,14 @@
         hash = "sha256-ZU5KbGntrii179qldnF4tKG8bWz+5L2kfqtBloLzpus=";
       };
 
+      # Kephal pins MyGo v1.0.0-beta.2, whose window.laidOut panics with
+      # "slice bounds out of range [:-1]" when the first layout arrives
+      # before any size history exists. v1.0.0-beta.6 guards that slice.
+      mygoSrc = pkgs.fetchurl {
+        url = "https://github.com/egoist/mygo/archive/refs/tags/v1.0.0-beta.6.tar.gz";
+        hash = "sha256-P0xRwDedUUCrWuCHBGz/ybgKQCPafHUXG/9CJY2XMCw=";
+      };
+
       # MyGo loads its Linux backend with purego instead of cgo. This is the
       # complete set of dlopen targets used by Kephal's MyGo version, including
       # the GTK rendering data dependencies and both tray implementations.
@@ -66,7 +74,7 @@
       kephal = pkgs.buildGoModule {
         pname = "kephal";
         inherit version src;
-        vendorHash = "sha256-EvfN5LFpwo7uBAHRDzjrlcO9a9dXIu/gZhOyj/ZQo7c=";
+        vendorHash = "sha256-gKZmlvFF4CfqYF5ffX7Xrob8vrmX8eqYKQXqIP+S0m0=";
 
         subPackages = [ "cmd/kephal" ];
         # Upstream never creates a StatusNotifierItem, so panels such as
@@ -76,6 +84,14 @@
         doCheck = false;
 
         postPatch = ''
+          # Build against v1.0.0-beta.6 (see mygoSrc) through a local replace,
+          # so go.sum keeps the pinned module's entries untouched.
+          mkdir -p _vendor
+          tar -xzf ${mygoSrc} -C _vendor
+          mv _vendor/mygo-1.0.0-beta.6 _vendor/mygo
+          chmod -R u+w _vendor/mygo
+          printf '\nreplace github.com/egoist/mygo => ./_vendor/mygo\n' >> go.mod
+
           # The CUA driver installer hardcodes /bin/bash, which does not exist
           # on NixOS. Resolve bash from the wrapped PATH instead.
           substituteInPlace internal/cua/installer.go \
