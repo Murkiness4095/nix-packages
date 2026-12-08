@@ -78,11 +78,12 @@ let
       ];
       extraCheck =
         config: _:
+        let
+          generated = config.environment.etc."honk/config.d/10-nix.dae".text;
+        in
         builtins.elem "nfnetlink_queue" config.boot.kernelModules
-        && lib.hasInfix "native_api" (
-          builtins.readFile config.environment.etc."honk/config.d/10-nix.dae".source
-        )
-        && lib.hasInfix "ui:" (builtins.readFile config.environment.etc."honk/config.d/10-nix.dae".source);
+        && lib.hasInfix "native_api" generated
+        && lib.hasInfix "ui:" generated;
     };
     steam-aarch64 = {
       system = "aarch64-linux";

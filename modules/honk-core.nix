@@ -62,11 +62,11 @@ let
     }
   '';
 
-  generatedConfig = pkgs.writeText "10-nix.dae" generatedConfigText;
-
   generatedFragments = {
     "10-nix.dae" = {
-      source = generatedConfig;
+      # Keep this as text: the module check inspects the value at evaluation
+      # time, and reading a store path would require it to be built first.
+      text = generatedConfigText;
     };
   };
 
@@ -341,9 +341,13 @@ in
       # The generated fragment carries the startup-only settings, so changing
       # it restarts the unit. Everything else - the entry config and the user
       # fragments - is picked up by honk's reload.
-      restartTriggers = [ generatedConfig ];
+      restartTriggers = [ generatedConfigText ];
       reloadTriggers = lib.mapAttrsToList (
-        name: _: config.environment.etc."${configBaseName}/config.d/${name}".source
+        name: _:
+        let
+          entry = config.environment.etc."${configBaseName}/config.d/${name}";
+        in
+        if entry.text != null then entry.text else entry.source
       ) cfg.configFiles;
       serviceConfig = {
         # A drop-in replaces Exec* only after an empty assignment clears the
