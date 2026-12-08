@@ -93,7 +93,10 @@ def check_metadata(exports):
     for system, packages in exports.items():
         for name, meta in packages.items():
             if name in APPLICATIONS:
-                missing = [key for key in ("description", "homepage", "mainProgram", "license") if not meta[key]]
+                required = ["description", "homepage", "license"]
+                if PACKAGES[name].get("mainProgram", True):
+                    required.append("mainProgram")
+                missing = [key for key in required if not meta[key]]
                 if missing:
                     raise ValueError(f"{name} ({system}): missing metadata: {', '.join(missing)}")
                 if set(meta["platforms"]) != set(EXPECTED[name]):

@@ -55,6 +55,7 @@ jobs:
           nixpkgs=$(nix eval --raw --impure --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs.outPath')
           nix shell "$nixpkgs#actionlint" "$nixpkgs#shellcheck" --command actionlint
           nix fmt -- --fail-on-change
+          nix flake check --no-build --all-systems --no-update-lock-file
           nix build --no-link --no-update-lock-file .#checks.x86_64-linux.nixos-modules
       - id: plan
         if: steps.scope.outputs.build == 'true'
@@ -186,8 +187,8 @@ jobs:
                 continue
               fi
             fi
-            if [[ -f "pkgs/$package/package.json" ]] \
-              && jq -e '.checkLauncher // false' "pkgs/$package/package.json" >/dev/null; then
+            if jq -e --arg package "$package" '.[$package].checkLauncher // false' \
+              <<< "$(nix eval --json .#packageMetadata)" >/dev/null; then
               program=$(nix eval --raw ".#packages.$SYSTEM.$package.meta.mainProgram")
               if ! python3 .github/scripts/check-installed-package.py "$package" "$SYSTEM" "$program" "$RUNNER_TEMP/package-outputs"; then
                 printf '| %s | %s | Launcher check failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"

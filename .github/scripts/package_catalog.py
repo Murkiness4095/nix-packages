@@ -1,20 +1,26 @@
 """Read package registration shared by flake imports, CI and update planning."""
 
 import json
+import subprocess
 from pathlib import Path
 
 
-def load_packages(root):
-    packages = {}
-    registered = {path.parent.name for path in root.glob("*/package.json")}
-    definitions = {path.parent.name for path in root.glob("*/default.nix")}
+def load_packages():
+    packages = json.loads(
+        subprocess.check_output(
+            ["nix", "eval", "--json", "--no-update-lock-file", ".#packageMetadata"],
+            text=True,
+        )
+    )
+    registered = set(packages)
+    definitions = {path.parent.name for path in Path("pkgs").glob("*/default.nix")}
     if registered != definitions:
         raise ValueError(
             f"Package registrations differ from definitions: missing {sorted(definitions - registered)}, "
             f"unexpected {sorted(registered - definitions)}"
         )
     for name in sorted(registered):
-        data = json.loads((root / name / "package.json").read_text())
+        data = packages[name]
         platforms = data.get("platforms")
         if not isinstance(platforms, list) or not platforms or len(set(platforms)) != len(platforms):
             raise ValueError(f"{name}: provide a non-empty list of distinct platforms")
@@ -26,8 +32,7 @@ def load_packages(root):
                 raise ValueError(f"{name}: GitHub updates require a repository and asset names")
         elif rule not in ("custom", None):
             raise ValueError(f"{name}: use a GitHub rule, custom updater, or null to opt out")
-        packages[name] = data
     return packages
 
 
-PACKAGES = load_packages(Path("pkgs"))
+PACKAGES = load_packages()
