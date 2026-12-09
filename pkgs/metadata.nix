@@ -196,6 +196,22 @@
     linuxDesktop = "shotori";
   };
 
+  sing-box-app = {
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+      "aarch64-darwin"
+    ];
+    updates = {
+      github = "SagerNet/sing-box";
+      assets = {
+        aarch64-darwin = "SFM-{version}-Universal.pkg";
+      };
+    };
+    checkLauncher = true;
+    linuxDesktop = "sing-box";
+  };
+
   steam-aarch64 = {
     platforms = [ "aarch64-linux" ];
     updates = "custom";

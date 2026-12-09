@@ -36,7 +36,8 @@ The package set is also available as `inputs.nix-packages.overlays.default`,
 `inputs.nix-packages.lib` and `inputs.nix-packages.packageMetadata`.
 
 Platform support is declared per package: `honk-core`, `doona-web` and the
-`dae` / `honk-core` NixOS modules are Linux-only.
+`dae` / `honk-core` NixOS modules are Linux-only. `sing-box-app` ships the
+Electron desktop client on Linux and the SFM app on macOS.
 
 ## Contributing
 
