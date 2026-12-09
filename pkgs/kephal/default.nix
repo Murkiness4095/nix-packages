@@ -5,14 +5,14 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-08";
-  rev = "41803a674cea97f539ebe04cef28260efd7a2e48";
+  version = "0-unstable-2026-12-09";
+  rev = "adcd38fc72cb7720bdea75beff7ed9f6f4620c76";
   isLinux = pkgs.stdenv.hostPlatform.isLinux;
   src = pkgs.fetchFromGitHub {
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-ZU5KbGntrii179qldnF4tKG8bWz+5L2kfqtBloLzpus=";
+    hash = "sha256-WtDusrrSnxI79ZoHcVviGFopuvOpe6871zc0PgyjXdI=";
   };
 
   # Kephal pins MyGo v1.0.0-beta.2, whose window.laidOut panics with
