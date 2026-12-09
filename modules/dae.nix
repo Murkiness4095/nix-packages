@@ -51,6 +51,7 @@ let
     api {
         enabled: true
         listen: ${quote "${cfg.doona.listenAddress}:${toString cfg.doona.port}"}
+        ${lib.optionalString cfg.doona.enable "ui: ${quote "${cfg.doona.package}"}"}
         ${
           if cfg.doona.secret != null then
             "secret: ${quote cfg.doona.secret}\n    config_write: ${lib.boolToString cfg.doona.configWrite}"
@@ -74,6 +75,7 @@ let
       api {
           enabled: true
           listen: ${quote "${cfg.doona.listenAddress}:${toString cfg.doona.port}"}
+          ${lib.optionalString cfg.doona.enable "ui: ${quote "${cfg.doona.package}"}"}
           secret: '$secret'
           config_write: ${lib.boolToString cfg.doona.configWrite}
       }
