@@ -170,6 +170,7 @@ let
       homepage = "https://github.com/Viking602/Kephal";
       license = lib.licenses.mit;
       mainProgram = "kephal";
+      sourceProvenance = with lib.sourceTypes; [ fromSource ];
       platforms = [
         "x86_64-linux"
         "aarch64-linux"

@@ -208,6 +208,7 @@ let
       homepage = "https://github.com/Viking602/Kephal";
       license = lib.licenses.mit;
       mainProgram = "kephal-zui";
+      sourceProvenance = with lib.sourceTypes; [ fromSource ];
       platforms = platforms;
     };
   };

@@ -214,6 +214,7 @@ let
       changelog = "https://github.com/OneKeyHQ/app-monorepo/releases";
       license = lib.licenses.mit;
       mainProgram = pname;
+      sourceProvenance = with lib.sourceTypes; [ fromSource ];
       platforms = [
         "x86_64-linux"
         "aarch64-linux"

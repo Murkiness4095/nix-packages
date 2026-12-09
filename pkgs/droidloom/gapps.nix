@@ -46,6 +46,9 @@ let
 in
 runCommand "droidloom-gapps-${droidloom.version}"
   {
+    meta.sourceProvenance =
+      with lib.sourceTypes;
+      [ fromSource ] ++ lib.optional (playServicesApk != null) binaryNativeCode;
     nativeBuildInputs = [
       attr
       e2fsprogs

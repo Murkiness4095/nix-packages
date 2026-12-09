@@ -6,7 +6,12 @@
 }:
 {
   perSystem =
-    { pkgs, system, ... }:
+    {
+      pkgs,
+      system,
+      config,
+      ...
+    }:
     let
       packageSet = import ./. {
         inherit
@@ -36,6 +41,9 @@
         in
         sorted (package.meta.platforms or [ ]) != sorted metadata.${name}.platforms
       ) (builtins.filter (name: builtins.hasAttr name metadata) exported);
+      missingProvenance = builtins.filter (
+        name: (config.packages.${name}.meta.sourceProvenance or [ ]) == [ ]
+      ) (builtins.attrNames config.packages);
     in
     {
       packages = packageSet.packages;
@@ -52,6 +60,11 @@
             platformMismatch == [ ]
           ) "meta.platforms differs from pkgs/metadata.nix for: ${lib.concatStringsSep " " platformMismatch}";
           pkgs.runCommand "package-platforms" { } "touch $out";
+        package-provenance =
+          assert lib.assertMsg (missingProvenance == [ ]) ''
+            Packages must declare meta.sourceProvenance:
+            [${lib.concatStringsSep " " missingProvenance}]'';
+          pkgs.runCommand "package-provenance" { } "touch $out";
       };
     };
 

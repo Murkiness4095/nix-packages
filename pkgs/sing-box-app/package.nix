@@ -26,6 +26,7 @@ let
     homepage = "https://github.com/SagerNet/sing-box-for-desktop";
     license = lib.licenses.gpl3Plus;
     mainProgram = pname;
+    sourceProvenance = with lib.sourceTypes; [ fromSource ];
     platforms = [
       "x86_64-linux"
       "aarch64-linux"

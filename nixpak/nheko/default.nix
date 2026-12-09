@@ -99,6 +99,7 @@
           inherit (wrapped.config.script) name passthru;
           meta = (wrapped.config.script.meta or { }) // {
             mainProgram = "nheko";
+            sourceProvenance = with lib.sourceTypes; [ fromSource ];
           };
           paths = [
             wrapped.config.script

@@ -170,6 +170,7 @@
           inherit (wrapped.config.script) name passthru;
           meta = (wrapped.config.script.meta or { }) // {
             mainProgram = "qq";
+            sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
           };
           paths = [
             wrapped.config.script

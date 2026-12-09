@@ -14,7 +14,7 @@
 ## 软件包
 
 1. 每个应用从 `pkgs/<name>/default.nix` 导出。默认使用调用方传入的 `pkgs`；如果确实需要定制包集，说明原因，闭源依赖优先用精确的 `allowUnfreePredicate`。简单包可在入口定义；需要独立调用、复用或测试时，再拆出 `package.nix` 用 `callPackage` 接入。
-2. 声明确实支持的平台，不为凑数导出占位包。应用的 `meta` 至少有 `description`、`homepage`、`license`、`mainProgram`、`platforms`；数据产物不需要 `mainProgram`。`meta.platforms` 必须与 `pkgs/metadata.nix` 的 `platforms` 完全一致。
+2. 声明确实支持的平台，不为凑数导出占位包。应用的 `meta` 至少有 `description`、`homepage`、`license`、`mainProgram`、`platforms` 和 `sourceProvenance`；数据产物不需要 `mainProgram`，但同样要声明 `sourceProvenance`。源码用 `fromSource`，二进制用 `binaryNativeCode`，混合来源列出全部。`meta.platforms` 必须与 `pkgs/metadata.nix` 的 `platforms` 完全一致。
 3. **源码**：选用对应生态的 Nix 构建器；固定源码和依赖，不在普通构建阶段联网。运行适用的上游测试。编译工具放 `nativeBuildInputs`，运行目标所需库放 `buildInputs`。参考 [`droidloom`](../pkgs/droidloom/default.nix) 的 Rust 构建。
 4. **二进制**：用上游官方资产和固定 SHA-256，普通发布包把版本与哈希放在 `sources.json`。不同平台可以有各自的版本；不能把缺失资产的平台标为支持。标明 `meta.sourceProvenance`，用对应的 DEB、AppImage 或 DMG 工具，并检查安装后的命令、版本或 bundle。参考 [`omp-studio`](../pkgs/omp-studio/default.nix)。
 5. **混合**：分别固定源码和预编译资产，元数据标明实际来源；校验版本匹配及安装后的关键产物。参考 [`denial`](../pkgs/denial/default.nix)。`dontFixup`、跳过测试或关闭应用沙盒等例外需说明原因和验证方式。
@@ -52,7 +52,7 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 - `updates` 必填：普通 GitHub Release 填 `{ github = "owner/repo"; assets = { ... }; }`，特殊包填 `"custom"` 并实现更新器，明确跳过填 `null`。
 - `checkLauncher`、`linuxDesktop`、`relatedBuilds`、`dataOutputs`、`publicBuild` 按需填写；没有命令行入口的产物（如纯 Web UI）写 `mainProgram = false`。
 
-`nix flake check` 中的 `package-platforms` 检查会拒绝以下漂移：目录与元数据条目不一致、某系统上的实际导出与 `platforms` 不一致、`meta.platforms` 与 `platforms` 不一致。CI 的 `build-matrix.py` 再用同一份元数据核对构建矩阵。
+`nix flake check` 中的 `package-platforms` 检查会拒绝以下漂移：目录与元数据条目不一致、某系统上的实际导出与 `platforms` 不一致、`meta.platforms` 与 `platforms` 不一致。`package-provenance` 检查要求每个导出包声明非空的 `meta.sourceProvenance`，Cachix 发布据此区分源码与纯二进制产物。CI 的 `build-matrix.py` 再用同一份元数据核对构建矩阵。
 
 ## 沙盒与 NixOS 模块
 

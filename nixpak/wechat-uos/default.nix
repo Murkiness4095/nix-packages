@@ -84,7 +84,10 @@
       {
         packages.wechat-uos = pkgs.buildEnv {
           name = "wechat-uos";
-          meta.mainProgram = "wechat-uos";
+          meta = {
+            mainProgram = "wechat-uos";
+            sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
+          };
           paths = [
             filtered
             (pkgs.makeDesktopItem {

@@ -191,6 +191,7 @@ let
       inherit (wrapped.config.script) name passthru;
       meta = (wrapped.config.script.meta or { }) // {
         mainProgram = "dingtalk";
+        sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
       };
       paths = [
         launcher

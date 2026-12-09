@@ -24,6 +24,9 @@ lib.optionalAttrs (system == "aarch64-linux") {
       };
     in
     (steamPkgs.callPackage (inputs.steam-aarch64-source + "/package.nix") { }).overrideAttrs (old: {
+      meta = (old.meta or { }) // {
+        sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
+      };
       passthru = (old.passthru or { }) // {
         nixosModule = inputs.steam-aarch64-source + "/module.nix";
       };
