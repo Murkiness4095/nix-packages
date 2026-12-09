@@ -13,14 +13,28 @@ let
         "dae"
       ];
       options = {
-        config = "global { tproxy_port: 12345 }";
+        doona.secret = "0123456789abcdef";
         doona.openFirewall = true;
+        initialConfigFiles."dns.dae".text = "dns { }";
       };
       extraCheck =
-        config: _:
+        config: evaluate:
+        let
+          readOnly = evaluate {
+            enable = true;
+            doona.enable = true;
+          };
+        in
         builtins.elem 9527 config.networking.firewall.allowedTCPPorts
-        && lib.any (entry: lib.hasPrefix "api.dae:" entry) (
-          config.systemd.services.dae.serviceConfig.LoadCredential
+        && lib.hasInfix "secret: '0123456789abcdef'" config.environment.etc."dae/api.dae".text
+        && lib.hasInfix "config_write: true" config.environment.etc."dae/api.dae".text
+        && !(lib.hasInfix "config_write" readOnly.environment.etc."dae/api.dae".text)
+        && lib.any (rule: lib.hasPrefix "C /etc/dae/config.d/dns.dae" rule) config.systemd.tmpfiles.rules
+        && lib.any (
+          rule: lib.hasPrefix "C /etc/dae/config.d/routing.dae" rule
+        ) config.systemd.tmpfiles.rules
+        && lib.hasInfix "-c /etc/dae/config.dae" (
+          lib.concatStrings config.systemd.services.dae.serviceConfig.ExecStart
         );
     };
     denial = {

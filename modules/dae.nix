@@ -1,7 +1,9 @@
-# dae's native API can serve doona as its web UI. This module replaces the
-# nixpkgs `services.dae` module (it disables it) and keeps its option surface,
-# adding the panel and keeping secrets out of the Nix store by loading the
-# configuration as systemd credentials.
+# dae's native API can serve doona as its web UI and edit the configuration,
+# but only for the managed layout: an entry config that includes exactly
+# config.d/*.dae and api.dae, one section per file, and a writable config.d.
+# This module replaces the nixpkgs `services.dae` module and builds that tree.
+# global.dae and api.dae stay Nix-managed; the other fragments are seeded once
+# and then belong to dae and the panel.
 {
   config,
   lib,
@@ -18,6 +20,12 @@ let
     ;
 
   cfg = config.services.dae;
+
+  configDir = cfg.configDir;
+  fragmentDir = "${configDir}/config.d";
+  entryPath = "${configDir}/config.dae";
+  apiPath = "${configDir}/api.dae";
+
   assets = cfg.assets;
   genAssetsDrv =
     paths:
@@ -30,28 +38,83 @@ let
 
   quote = value: "'" + builtins.replaceStrings [ "'" ] [ "\\'" ] value + "'";
 
-  apiConfig = pkgs.writeText "api.dae" ''
+  globalText = ''
+    global {
+        tproxy_port: ${toString cfg.tproxyPort}
+        wan_interface: ${cfg.wanInterface}
+        ${lib.optionalString (cfg.lanInterface != "") "lan_interface: ${cfg.lanInterface}"}
+        log_level: ${cfg.logLevel}
+    }
+  '';
+
+  apiText = ''
     api {
         enabled: true
         listen: ${quote "${cfg.doona.listenAddress}:${toString cfg.doona.port}"}
         ${
           if cfg.doona.secret != null then
-            "secret: ${quote cfg.doona.secret}"
+            "secret: ${quote cfg.doona.secret}\n    config_write: ${lib.boolToString cfg.doona.configWrite}"
+          else if cfg.doona.secretFile != null then
+            "secret: 'replace-at-startup'\n    config_write: ${lib.boolToString cfg.doona.configWrite}"
           else
             lib.optionalString cfg.doona.allowAnonymousLoopback "allow_anonymous_loopback: true"
         }
-        ui: ${quote "${cfg.doona.package}"}
     }
   '';
 
-  userConfig = if cfg.config != null then pkgs.writeText "user.dae" cfg.config else cfg.configFile;
+  # The file-based secret is only read when the service starts. The api block
+  # written by environment.etc is a placeholder that this script replaces.
+  apiWriter = lib.optional (cfg.doona.secretFile != null) (
+    pkgs.writeShellScript "write-dae-api" ''
+      set -euo pipefail
+      umask 077
+      secret=$(tr -d '\r\n' < ${lib.escapeShellArg (toString cfg.doona.secretFile)})
+      secret=''${secret//\'/\\\'}
+      cat > ${lib.escapeShellArg apiPath} <<EOF
+      api {
+          enabled: true
+          listen: ${quote "${cfg.doona.listenAddress}:${toString cfg.doona.port}"}
+          secret: '$secret'
+          config_write: ${lib.boolToString cfg.doona.configWrite}
+      }
+      EOF
+    ''
+  );
 
-  entryConfig = pkgs.writeText "config.dae" ''
+  entrySeed = pkgs.writeText "config.dae" ''
     include {
-        ${lib.optionalString (userConfig != null) "'user.dae'"}
-        ${lib.optionalString cfg.doona.enable "'api.dae'"}
+        config.d/*.dae
+        api.dae
     }
   '';
+
+  baseFragments = {
+    "subscription.dae" = {
+      text = "";
+    };
+    "node.dae" = {
+      text = "";
+    };
+    "group.dae" = {
+      text = "";
+    };
+    "routing.dae" = {
+      text = ''
+        routing {
+            fallback: direct
+        }
+      '';
+    };
+    "dns.dae" = {
+      text = "";
+    };
+  };
+
+  fragments = baseFragments // cfg.initialConfigFiles;
+
+  fragmentPath =
+    name: fragment:
+    if fragment.text != null then pkgs.writeText name fragment.text else fragment.source;
 
   daeBin = lib.getExe cfg.package;
 
@@ -59,13 +122,6 @@ let
     iface=$(${lib.getExe' pkgs.iproute2 "ip"} route | ${lib.getExe' pkgs.gawk "awk"} '/default/ {print $5}')
     ${lib.getExe pkgs.ethtool} -K "$iface" tx-checksum-ip-generic off
   '';
-
-  hasApiBlock =
-    text:
-    text != null
-    && lib.any (line: builtins.match "[[:space:]]*api[[:space:]]*\\{.*" line != null) (
-      lib.splitString "\n" text
-    );
 in
 {
   # The nixpkgs module declares the same option namespace and configures the
@@ -77,6 +133,42 @@ in
 
     package = mkPackageOption pkgs "dae" { };
 
+    configDir = mkOption {
+      type = types.path;
+      default = "/etc/dae";
+      description = ''
+        Root of dae's configuration tree. The module creates the managed
+        layout here: {file}`config.dae`, {file}`api.dae` and
+        {file}`config.d/`.
+      '';
+    };
+
+    tproxyPort = mkOption {
+      type = types.port;
+      default = 12345;
+      description = "Port dae's transparent proxy listens on (TCP and UDP).";
+    };
+
+    wanInterface = mkOption {
+      type = types.commas;
+      default = "auto";
+      example = "eth0, eth1";
+      description = "Interfaces carrying this host's own traffic.";
+    };
+
+    lanInterface = mkOption {
+      type = types.commas;
+      default = "";
+      example = "eth1, eth2";
+      description = "Interfaces receiving forwarded LAN traffic.";
+    };
+
+    logLevel = mkOption {
+      type = types.str;
+      default = "info";
+      description = "dae log level.";
+    };
+
     assets = mkOption {
       type = with types; listOf path;
       default = with pkgs; [
@@ -84,23 +176,21 @@ in
         v2ray-domain-list-community
       ];
       defaultText = literalExpression "with pkgs; [ v2ray-geoip v2ray-domain-list-community ]";
-      description = ''
-        Assets required to run dae.
-      '';
+      description = "Assets required to run dae.";
     };
 
     assetsPath = mkOption {
-      type = types.str;
+      type = types.path;
       default = "${genAssetsDrv assets}/share/v2ray";
       defaultText = literalExpression ''
-        (symlinkJoin {
-            name = "dae-assets";
-            paths = assets;
-        })/share/v2ray
+        "''${pkgs.symlinkJoin {
+          name = "dae-assets";
+          paths = config.services.dae.assets;
+        }}/share/v2ray"
       '';
       description = ''
-        The path which contains geolocation database.
-        This option will override `assets`.
+        The path which contains geolocation databases. Overrides
+        {option}`services.dae.assets`.
       '';
     };
 
@@ -110,9 +200,7 @@ in
           enable = mkEnableOption "opening {option}`port` in the firewall";
           port = mkOption {
             type = types.port;
-            description = ''
-              Port to be opened. Consist with field `tproxy_port` in config file.
-            '';
+            description = "Port to open, matching {option}`services.dae.tproxyPort`.";
           };
         };
       };
@@ -120,34 +208,40 @@ in
         enable = true;
         port = 12345;
       };
-      defaultText = literalExpression ''
+      defaultText = literalExpression "{ enable = true; port = 12345; }";
+      description = "Open the transparent proxy port.";
+    };
+
+    initialConfigFiles = mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            source = mkOption {
+              type = types.nullOr types.path;
+              default = null;
+              description = "Path of the fragment, used instead of {option}`text`.";
+            };
+            text = mkOption {
+              type = types.nullOr types.lines;
+              default = null;
+              description = "Contents of the fragment, used when no {option}`source` is set.";
+            };
+          };
+        }
+      );
+      default = { };
+      example = literalExpression ''
         {
-          enable = true;
-          port = 12345;
+          "subscription.dae".text = "subscription { main: 'https://example.com/sub' }";
+          "routing.dae".source = ./dae/routing.dae;
         }
       '';
-      description = "Open the firewall port.";
-    };
-
-    configFile = mkOption {
-      type = types.nullOr types.path;
-      default = null;
-      example = "/path/to/your/config.dae";
       description = ''
-        The path of dae config file, end with `.dae`.
-        It is loaded at service start, so secrets in it do not enter the Nix store.
-      '';
-    };
-
-    config = mkOption {
-      type = types.nullOr types.lines;
-      default = null;
-      description = ''
-        WARNING: This option stores your config unencrypted, world-readable in
-        the Nix store. Prefer {option}`configFile` for secrets.
-
-        Config text for dae.
-        See <https://github.com/daeuniverse/dae/blob/main/example.dae>.
+        Fragments seeded once into {file}`config.d/` when they do not exist
+        yet. Afterwards dae and the web UI own them: changing this option does
+        not overwrite an existing file, and deleting the file re-seeds it on the
+        next activation. {file}`global.dae`, {file}`api.dae` and
+        {file}`config.dae` are managed by the module and cannot be set here.
       '';
     };
 
@@ -162,7 +256,8 @@ in
         example = "0.0.0.0";
         description = ''
           Address dae's native API and the doona web UI bind to. A
-          non-loopback address requires {option}`services.dae.doona.secret`.
+          non-loopback address requires {option}`services.dae.doona.secret` or
+          {option}`services.dae.doona.secretFile`.
         '';
       };
       port = mkOption {
@@ -174,9 +269,18 @@ in
         type = types.nullOr types.str;
         default = null;
         description = ''
-          Static bearer token for the native API. Required for a non-loopback
-          listener. Like any Nix option value it is stored world-readable in
-          the Nix store; use {option}`services.dae.configFile` if that matters.
+          Static bearer token for the native API. Like any Nix option value it
+          is stored world-readable in the Nix store; prefer
+          {option}`services.dae.doona.secretFile` for a real secret.
+        '';
+      };
+      secretFile = mkOption {
+        type = types.nullOr types.path;
+        default = null;
+        description = ''
+          File read when the service starts to fill the native API secret.
+          Keeps the token out of the Nix store. Changing its contents needs a
+          dae restart.
         '';
       };
       allowAnonymousLoopback = mkOption {
@@ -186,6 +290,9 @@ in
           Allow credential-free access to the API from a loopback listener
           when no secret is set.
         '';
+      };
+      configWrite = mkEnableOption "configuration writes through the native API (requires a secret)" // {
+        default = cfg.doona.secret != null || cfg.doona.secretFile != null;
       };
       openFirewall = mkEnableOption "opening the native API and web UI port in the firewall";
     };
@@ -198,39 +305,80 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = !(cfg.config != null && cfg.configFile != null);
-        message = "Option `config` and `configFile` could not be set at the same time.";
+        assertion = !(cfg.doona.secret != null && cfg.doona.secretFile != null);
+        message = "services.dae.doona: set either `secret` or `secretFile`, not both.";
       }
       {
-        assertion = !(cfg.config == null && cfg.configFile == null);
-        message = "Either `config` or `configFile` should be set.";
+        assertion = !cfg.doona.configWrite || cfg.doona.secret != null || cfg.doona.secretFile != null;
+        message = "services.dae.doona: config_write requires `secret` or `secretFile`.";
       }
       {
-        assertion = !cfg.doona.enable || isLoopback cfg.doona.listenAddress || cfg.doona.secret != null;
+        assertion =
+          !cfg.doona.enable
+          || isLoopback cfg.doona.listenAddress
+          || cfg.doona.secret != null
+          || cfg.doona.secretFile != null;
         message = ''
           services.dae.doona: dae refuses a non-loopback native API listener
           without a secret. Set services.dae.doona.secret or bind to loopback.
         '';
       }
       {
-        assertion = !cfg.doona.enable || cfg.doona.secret != null || cfg.doona.allowAnonymousLoopback;
+        assertion =
+          !cfg.doona.enable
+          || cfg.doona.secret != null
+          || cfg.doona.secretFile != null
+          || cfg.doona.allowAnonymousLoopback;
         message = ''
           services.dae.doona: without a secret and with
           allowAnonymousLoopback = false the API cannot authenticate any request.
         '';
       }
       {
-        assertion = !cfg.doona.enable || !(hasApiBlock cfg.config);
+        assertion = lib.all (
+          name:
+          lib.hasSuffix ".dae" name
+          && !(builtins.elem name [
+            "global.dae"
+            "api.dae"
+            "config.dae"
+          ])
+        ) (builtins.attrNames cfg.initialConfigFiles);
         message = ''
-          services.dae.config defines its own `api` block, but
-          services.dae.doona generates one. Remove it from `config`, move it to
-          `configFile`, or disable services.dae.doona.
+          services.dae.initialConfigFiles: names must end in '.dae' and must not
+          be global.dae, api.dae or config.dae.
         '';
+      }
+      {
+        assertion = lib.all (fragment: (fragment.source == null) != (fragment.text == null)) (
+          builtins.attrValues cfg.initialConfigFiles
+        );
+        message = "services.dae.initialConfigFiles: set exactly one of `source` or `text` per fragment.";
       }
     ];
 
     environment.systemPackages = [ cfg.package ];
     systemd.packages = [ cfg.package ];
+
+    environment.etc = {
+      "dae/api.dae" = {
+        text = apiText;
+        mode = "0600";
+      };
+      "dae/config.d/global.dae" = {
+        text = globalText;
+        mode = "0600";
+      };
+    };
+
+    systemd.tmpfiles.rules = [
+      "d ${configDir} 0700 root root - -"
+      "d ${fragmentDir} 0700 root root - -"
+      "C ${entryPath} 0600 root root - ${entrySeed}"
+    ]
+    ++ lib.mapAttrsToList (
+      name: fragment: "C ${fragmentDir}/${name} 0600 root root - ${fragmentPath name fragment}"
+    ) fragments;
 
     networking.firewall = lib.mkIf cfg.openFirewall.enable {
       allowedTCPPorts = [ cfg.openFirewall.port ] ++ lib.optional cfg.doona.openFirewall cfg.doona.port;
@@ -239,39 +387,30 @@ in
 
     systemd.services.dae = {
       wantedBy = [ "multi-user.target" ];
+      after = [ "systemd-tmpfiles-setup.service" ];
 
+      # Hash the texts so a secret never ends up in X-Restart-Triggers.
       restartTriggers = [
-        entryConfig
-        apiConfig
-      ]
-      ++ lib.optional (cfg.config != null) userConfig;
+        (builtins.hashString "sha256" apiText)
+        (builtins.hashString "sha256" globalText)
+      ];
 
       serviceConfig = {
-        # dae resolves `include` paths inside the entry config's directory, so
-        # the entry and every included file are placed together in the
-        # credential directory.
-        LoadCredential = [
-          "config.dae:${entryConfig}"
-        ]
-        ++ lib.optional cfg.doona.enable "api.dae:${apiConfig}"
-        ++ lib.optional (userConfig != null) "user.dae:${userConfig}";
-
-        ExecStartPre = [
-          ""
-          "${daeBin} validate -c \${CREDENTIALS_DIRECTORY}/config.dae"
-        ]
-        ++ lib.optional cfg.disableTxChecksumIpGeneric TxChecksumIpGenericWorkaround;
-
+        ExecStartPre =
+          apiWriter
+          ++ [
+            ""
+            "${daeBin} validate -c ${entryPath}"
+          ]
+          ++ lib.optional cfg.disableTxChecksumIpGeneric TxChecksumIpGenericWorkaround;
         ExecStart = [
           ""
-          "${daeBin} run --disable-timestamp -c \${CREDENTIALS_DIRECTORY}/config.dae"
+          "${daeBin} run --disable-timestamp -c ${entryPath}"
         ];
-
         ExecReload = [
           ""
           "${daeBin} reload $MAINPID"
         ];
-
         Environment = "DAE_LOCATION_ASSET=${cfg.assetsPath}";
       };
     };
