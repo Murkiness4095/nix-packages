@@ -104,6 +104,13 @@
     linuxDesktop = "kephal";
   };
 
+  kephal-zui = {
+    platforms = [ "x86_64-linux" ];
+    updates = null;
+    checkLauncher = true;
+    linuxDesktop = "kephal-zui";
+  };
+
   librewolf = {
     platforms = [
       "x86_64-linux"
