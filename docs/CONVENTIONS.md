@@ -82,7 +82,7 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 - 需要暂停坏版本时，在 `.github/update-holds.json` 记录包名、发布标识和原因，例如 `{"hyprism":{"v4.0.0":"启动回归，等待上游修复"}}`。Droidloom 使用 `版本-构建号`，例如 `0.1.0-56`。恢复时删除对应条目。
 - Denial 和 Droidloom 更新通过候选构建后仍保留 PR，需确认下游模块配置再合并。修改公开模块选项时保留兼容别名，或在同一个 PR 提供迁移说明。
 - 因取消、超时或启动失败结束的候选可自动重跑一次；普通失败不自动重跑。Droidloom 的 PipeWire 测试失败会在单次构建中重试一次。重复失败阻止发布。
-- `packages=nixpak` 在支持的 Linux 平台构建 `nixpak/` 下的封装，`nixpkgs` 更新保持全仓构建。FlClash 构建结果参与公共 Cachix 缓存。Droidloom 和 Droidloom GApps 在独立的矩阵作业中使用 `cache-nix-action` 复用 GitHub Actions 的 Nix store 缓存。精确键未命中时，会尝试恢复当前分支或默认分支中同架构的旧缓存，由 Nix 选择可复用的产物。超过上传大小限制时保留构建结果，并跳过该产物的缓存发布。发布名单和大小限制见 [构建 workflow](../.github/workflows/build.yml)。
+- `packages=nixpak` 在支持的 Linux 平台构建 `nixpak/` 下的封装，`nixpkgs` 更新保持全仓构建。源码构建的产物发布到公共 Cachix 缓存，`meta.sourceProvenance` 全部为二进制（如 `binaryNativeCode`）的包除外，Droidloom 和 Droidloom GApps 也不发布。Droidloom 和 Droidloom GApps 在独立的矩阵作业中使用 `cache-nix-action` 复用 GitHub Actions 的 Nix store 缓存。精确键未命中时，会尝试恢复当前分支或默认分支中同架构的旧缓存，由 Nix 选择可复用的产物。超过上传大小限制时保留构建结果，并跳过该产物的缓存发布。发布规则和大小限制见 [构建 workflow](../.github/workflows/build.yml)。
 
 | 二进制包 | x86_64-linux | aarch64-linux | aarch64-darwin |
 | --- | --- | --- | --- |

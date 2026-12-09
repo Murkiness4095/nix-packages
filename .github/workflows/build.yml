@@ -214,9 +214,12 @@ jobs:
                 done < "$RUNNER_TEMP/package-outputs"
                 continue
                 ;;
-              denial:*|onekey-wallet:*|flclash:*) ;; # Build downstream from source
-              *) continue ;; # Keep building, but fetch vendor binaries from upstream
             esac
+            # Only packages whose provenance is exclusively binary skip Cachix.
+            provenance=$(nix eval --json ".#packages.$SYSTEM.$package.meta.sourceProvenance" 2>/dev/null || echo null)
+            if jq -e 'type == "array" and length > 0 and all(.[]; .isSource == false)' <<< "$provenance" >/dev/null; then
+              continue
+            fi
             while IFS= read -r output; do
               size=$(nix-store --query --size "$output")
               if (( size > MAX_CACHE_OUTPUT_BYTES )); then
