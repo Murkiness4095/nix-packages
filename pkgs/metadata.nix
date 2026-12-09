@@ -157,6 +157,22 @@
     linuxDesktop = "onekey-wallet";
   };
 
+  shotori = {
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+    updates = {
+      github = "shotori-screenshot/shotori";
+      assets = {
+        x86_64-linux = "shotori-v{version}-x86_64.tar.gz";
+        aarch64-linux = "shotori-v{version}-aarch64.tar.gz";
+      };
+    };
+    checkLauncher = true;
+    linuxDesktop = "shotori";
+  };
+
   steam-aarch64 = {
     platforms = [ "aarch64-linux" ];
     updates = "custom";
