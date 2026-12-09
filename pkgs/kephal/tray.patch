@@ -8,7 +8,7 @@
  	postOverride                 func(func()) // test hook for s.post without a live OS window
  	target                       atomic.Value
  	changes                      chan struct{}
-@@ -785,6 +786,38 @@
+@@ -785,6 +786,48 @@
  				_ = s.win.SetIcon(pngBytes)
  			}
  		}
@@ -31,6 +31,16 @@
 +					platform.BringWindowToFront(s.win.NativeHandle())
 +				})
 +			}
++			quit := func() {
++				s.postSafe(func() {
++					s.flushDraft(s.selected)
++					s.call("shutdown", nil, nil, func(_ error) {
++						s.closing.Store(true)
++						s.shuttingDown = true
++						mygo.App.Quit()
++					})
++				})
++			}
 +			if pngBytes := kephalAppIconPNG(initPal, false); len(pngBytes) > 0 {
 +				s.tray, _ = mygo.NewTray(mygo.TrayOptions{
 +					ID:      "kephal",
@@ -39,7 +49,7 @@
 +					Menu: mygo.NewMenu([]*mygo.MenuItem{
 +						{Label: showLabel, Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
 +						mygo.Separator(),
-+						{Label: quitLabel, Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
++						{Label: quitLabel, Click: func(*mygo.MenuItem, *mygo.Window) { quit() }},
 +					}),
 +				})
 +			}
