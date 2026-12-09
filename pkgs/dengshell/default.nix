@@ -88,6 +88,7 @@ let
         --prefix PATH : ${lib.makeBinPath runtimeBins} \
         --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs} \
         --set-default WEBKIT_DISABLE_DMABUF_RENDERER 1 \
+        --run 'if [ -n "$DISPLAY" ] && [ -z "$GDK_BACKEND" ]; then export GDK_BACKEND=x11; fi' \
         --suffix XDG_DATA_DIRS : "$out/share:${pkgs.gdk-pixbuf}/share"
 
       runHook postInstall
