@@ -1,0 +1,82 @@
+diff --git a/internal/browser/sidecar.go b/internal/browser/sidecar.go
+--- a/internal/browser/sidecar.go
++++ b/internal/browser/sidecar.go
+@@ -4,0 +5 @@
++	"bytes"
+@@ -38,0 +40,22 @@
++const maxSidecarStderrBytes = 16 * 1024
++
++// sidecarStderrBuffer retains startup diagnostics without buffering an
++// unbounded stderr stream from a long-lived CEF process.
++type sidecarStderrBuffer struct {
++	buf bytes.Buffer
++}
++
++func (b *sidecarStderrBuffer) Write(p []byte) (int, error) {
++	n := len(p)
++	remaining := maxSidecarStderrBytes - b.buf.Len()
++	if remaining > 0 {
++		if len(p) > remaining {
++			p = p[:remaining]
++		}
++		_, _ = b.buf.Write(p)
++	}
++	return n, nil
++}
++
++func (b *sidecarStderrBuffer) String() string { return b.buf.String() }
++
+@@ -131,0 +155,2 @@
++	stderr := &sidecarStderrBuffer{}
++	cmd.Stderr = stderr
+@@ -141,0 +167 @@
++	stderrDone := make(chan struct{})
+@@ -143 +168,0 @@
+-		defer proc.Wait()
+@@ -150,0 +176,2 @@
++		_ = proc.Wait()
++		close(stderrDone)
+@@ -158,0 +186,4 @@
++			<-stderrDone
++			if detail := strings.TrimSpace(stderr.String()); detail != "" {
++				return nil, fmt.Errorf("browser engine exited before opening its IPC socket: %s", detail)
++			}
+
+diff --git a/internal/browser/sidecar_startup_unix_test.go b/internal/browser/sidecar_startup_unix_test.go
+--- a/internal/browser/sidecar_startup_unix_test.go
++++ b/internal/browser/sidecar_startup_unix_test.go
+@@ -0,0 +1,34 @@
++//go:build darwin || linux
++
++package browser
++
++import (
++	"context"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestSpawnSidecarIncludesStderrWhenStartupFails(t *testing.T) {
++	shell, err := exec.LookPath("sh")
++	if err != nil {
++		t.Fatal(err)
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
++	defer cancel()
++
++	_, err = SpawnAndAttachSidecarWithArgs(
++		ctx,
++		shell,
++		[]string{"-c", "printf '%s\\n' 'simulated CEF startup failure' >&2; exit 1", "browser-engine"},
++		nil,
++		filepath.Join(t.TempDir(), "engine.sock"),
++		t.TempDir(),
++		SidecarCallbacks{},
++	)
++	if err == nil || !strings.Contains(err.Error(), "simulated CEF startup failure") {
++		t.Fatalf("startup error = %v, want captured stderr", err)
++	}
++}

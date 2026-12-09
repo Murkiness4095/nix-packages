@@ -1,0 +1,15 @@
+--- a/sidecar/browser-engine/internal/cef/handlers.go
++++ b/sidecar/browser-engine/internal/cef/handlers.go
+@@ -405,6 +405,12 @@
+ 					"disable-metrics-reporting",
+ 					"process-per-site",
+ 				}
++				// CEF's Linux zygote fails to boot from this Go host, which aborts
++				// the GPU process. The engine is already unsandboxed, so launch
++				// child processes directly instead.
++				if runtime.GOOS == "linux" {
++					flags = append(flags, "no-zygote")
++				}
+ 				if runtime.GOOS == "darwin" {
+ 					flags = append(flags, "use-mock-keychain")
+ 				}

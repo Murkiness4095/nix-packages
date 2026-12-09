@@ -23,10 +23,10 @@ let
     hash = "sha256-P0xRwDedUUCrWuCHBGz/ybgKQCPafHUXG/9CJY2XMCw=";
   };
 
-  # MyGo loads its Linux backend with purego instead of cgo. This is the
-  # complete set of dlopen targets used by Kephal's MyGo version, including
-  # the GTK rendering data dependencies and both tray implementations.
-  runtimeLibraries = with pkgs; [
+  # MyGo and the CEF browser sidecar load native libraries through purego.
+  # Keep both runtime sets in the wrapper path; buildInputs alone does not
+  # make them discoverable by dlopen on NixOS.
+  mygoRuntimeLibraries = with pkgs; [
     gtk4
     gdk-pixbuf
     at-spi2-core
@@ -49,6 +49,45 @@ let
     libglvnd
     libpulseaudio
     alsa-lib
+  ];
+  # Direct shared-object dependencies of the downloaded Spotify CEF 158 runtime.
+  cefRuntimeLibraries = with pkgs; [
+    cups
+    dbus
+    expat
+    libXcomposite
+    libXdamage
+    libXext
+    libXfixes
+    libXrandr
+    libgbm
+    libxkbcommon
+    nspr
+    nss
+    libxcb
+    stdenv.cc.cc.lib
+    udev
+  ];
+  runtimeLibraries = lib.optionals isLinux (mygoRuntimeLibraries ++ cefRuntimeLibraries);
+  # CEF dependencies added beyond the MyGo library set, checked below.
+  cefAdditionalRuntimeLibraryFiles = [
+    "libnspr4.so"
+    "libnss3.so"
+    "libnssutil3.so"
+    "libsmime3.so"
+    "libdbus-1.so.3"
+    "libcups.so.2"
+    "libXcomposite.so.1"
+    "libXdamage.so.1"
+    "libXext.so.6"
+    "libXfixes.so.3"
+    "libXrandr.so.2"
+    "libgbm.so.1"
+    "libexpat.so.1"
+    "libxkbcommon.so.0"
+    "libxcb.so.1"
+    "libudev.so.1"
+    "libgcc_s.so.1"
   ];
   runtimeTools = with pkgs; [
     bash
@@ -74,7 +113,11 @@ let
     subPackages = [ "cmd/kephal" ];
     # Upstream never creates a StatusNotifierItem, so panels such as
     # Noctalia cannot show an entry for a running Kephal window.
-    patches = [ ./tray.patch ];
+    patches = [
+      ./tray.patch
+      ./browser-diagnostics.patch
+      ./cef-no-zygote.patch
+    ];
     env.CGO_ENABLED = 0;
     doCheck = false;
 
@@ -94,7 +137,7 @@ let
     '';
 
     nativeBuildInputs = [ pkgs.makeWrapper ] ++ lib.optional isLinux pkgs.wrapGAppsHook3;
-    buildInputs = lib.optionals isLinux runtimeLibraries;
+    buildInputs = runtimeLibraries;
     dontWrapGApps = true;
 
     postInstall = lib.optionalString isLinux ''
@@ -151,6 +194,22 @@ lib.optionalAttrs
         export XDG_DATA_HOME="$HOME/.local/share"
         export XDG_CACHE_HOME="$HOME/.cache"
         mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+
+        runtimeLibraryPath="${lib.makeLibraryPath runtimeLibraries}"
+        IFS=: read -r -a runtimeLibraryDirs <<< "$runtimeLibraryPath"
+        for library in ${lib.escapeShellArgs cefAdditionalRuntimeLibraryFiles}; do
+          found=0
+          for libraryDir in "''${runtimeLibraryDirs[@]}"; do
+            if [ -e "$libraryDir/$library" ]; then
+              found=1
+              break
+            fi
+          done
+          if [ "$found" -ne 1 ]; then
+            printf 'missing CEF runtime dependency in Kephal library path: %s\n' "$library" >&2
+            exit 1
+          fi
+        done
 
         test -x ${lib.getExe kephal}
         test -x ${kephal}/libexec/kephal
