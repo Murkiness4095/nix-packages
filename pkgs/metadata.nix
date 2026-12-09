@@ -115,6 +115,22 @@
     linuxDesktop = "net.librewolf.LibreWolf";
   };
 
+  meatshell = {
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+    updates = {
+      github = "yituorou/meatshell";
+      assets = {
+        x86_64-linux = "meatshell-v{version}-linux-x86_64.tar.gz";
+        aarch64-linux = "meatshell-v{version}-linux-aarch64.tar.gz";
+      };
+    };
+    checkLauncher = true;
+    linuxDesktop = "meatshell";
+  };
+
   omp-gui = {
     platforms = [
       "x86_64-linux"
