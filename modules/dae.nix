@@ -398,13 +398,12 @@ in
       ];
 
       serviceConfig = {
-        ExecStartPre =
-          apiWriter
-          ++ [
-            ""
-            "${daeBin} validate -c ${entryPath}"
-          ]
-          ++ lib.optional cfg.disableTxChecksumIpGeneric TxChecksumIpGenericWorkaround;
+        ExecStartPre = [
+          ""
+        ]
+        ++ apiWriter
+        ++ [ "${daeBin} validate -c ${entryPath}" ]
+        ++ lib.optional cfg.disableTxChecksumIpGeneric TxChecksumIpGenericWorkaround;
         ExecStart = [
           ""
           "${daeBin} run --disable-timestamp -c ${entryPath}"
