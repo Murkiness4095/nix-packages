@@ -107,7 +107,7 @@ let
     pname = "kephal-zui-backend";
     inherit version src;
     modRoot = "backend";
-    vendorHash = "sha256-8+XP7plA2086utX8/bFosYAk7qpjahlcxA8Zrtr71fU=";
+    vendorHash = "sha256-75ieKH+kbQJhCTRqDFqZkYwFMp7RikRyr/P3AgZ/mfA=";
     subPackages = [ "cmd/kephal" ];
     # CEF's Linux zygote fails to boot from the Go host, and the engine is
     # already unsandboxed. Keep the stable package's tested workaround.

@@ -108,7 +108,7 @@ let
   kephal = pkgs.buildGoModule {
     pname = "kephal";
     inherit version src;
-    vendorHash = "sha256-gKZmlvFF4CfqYF5ffX7Xrob8vrmX8eqYKQXqIP+S0m0=";
+    vendorHash = "sha256-mgmQPGaWlt2O6KNZVofJMNirb3Za3LCMvzXx0aq76wg=";
 
     subPackages = [ "cmd/kephal" ];
     # Upstream never creates a StatusNotifierItem, so panels such as
