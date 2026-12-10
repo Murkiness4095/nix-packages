@@ -36,6 +36,7 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 ```
 
 - 不支持的平台不导出占位包。平台表只写一份，同时用于条件、`meta.platforms` 和 `pkgs/metadata.nix`。
+- 平台适配优先级为 `x86_64-linux`、`aarch64-linux`、`aarch64-darwin`：新增或扩展包时按此顺序尽量覆盖，上游不支持的平台不声明。
 - Linux 专用软件（如 `dae`、`honk-core`、`doona-web`）不得导出到 `aarch64-darwin`；只有确实支持 macOS 的包才列入 darwin。
 - 默认使用传入的 `pkgs`。只有确实需要不同包集配置时才 `import inputs.nixpkgs`，并在导入处注释说明原因（如 unfree 或 broken 依赖）。
 - 常量放在顶层 `let` 中。`default.nix` 只做入口和装配；需要被 `callPackage`、被其他包复用或单独构建测试时拆出 `package.nix`（参考 `flclash`）；同一包的多产物用 `<用途>.nix`（参考 `droidloom/gapps.nix`）。
