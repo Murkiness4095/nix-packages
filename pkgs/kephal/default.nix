@@ -130,10 +130,16 @@ let
       chmod -R u+w _vendor/mygo
       printf '\nreplace github.com/egoist/mygo => ./_vendor/mygo\n' >> go.mod
 
-      # The CUA driver installer hardcodes /bin/bash, which does not exist
-      # on NixOS. Resolve bash from the wrapped PATH instead.
+      # The CUA driver installer fetches a script that execs /bin/bash itself,
+      # which does not exist on NixOS. Fetch it through bash and rewrite that
+      # interpreter before running it.
       substituteInPlace internal/cua/installer.go \
-        --replace-fail '/bin/bash' 'bash'
+        --replace-fail \
+          'shCmd := fmt.Sprintf("curl -fsSL %s | /bin/bash", cuaUnixInstallURL)' \
+          'shCmd := fmt.Sprintf(`script=$(curl -fsSL %s); script="''${script//\/bin\/bash/bash}"; bash -c "$script"`, cuaUnixInstallURL)' \
+        --replace-fail \
+          'exec.CommandContext(ctx, "/bin/bash", "-c", shCmd)' \
+          'exec.CommandContext(ctx, "bash", "-c", shCmd)'
     '';
 
     nativeBuildInputs = [ pkgs.makeWrapper ] ++ lib.optional isLinux pkgs.wrapGAppsHook3;
