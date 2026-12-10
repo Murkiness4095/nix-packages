@@ -76,6 +76,7 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 ## 自动更新
 
 - 通用二进制更新器拒绝降级，并比较已公布的 SHA-256。同一版本重传资产也会进入候选构建。DengShell 以发布 tag 和 DEB 的 SHA-256 检测更新。
+- 新增包默认必须接入自动更新：普通 GitHub Release 在 `updates` 填仓库和资产名模板，特殊流程填 `"custom"` 并在 `.github/scripts/update-packages.py` 实现更新器。只有用户明确要求不自动更新时才允许 `updates = null`，且必须在 `pkgs/<name>/.no-autoupdate` 写明理由；`package_catalog.py` 会拒绝缺少该标记的 `null`。`kephal` 与 `kephal-zui` 是本地不稳定构建，属于现有例外。
 - 每个包的 `pkgs/metadata.nix` 条目登记支持平台、更新方式和可选安装验收。普通 GitHub Release 填仓库和资产名模板，特殊包使用 `"updates": "custom"` 并实现更新器，明确跳过的包填写 `"updates": null`。CI 会检查漏配和平台不一致。常规更新每天北京时间 04:23 检查，`nixpkgs` 只在周五检查。手动触发可用 `skip_nixpkgs` 跳过它，或用 `packages` 指定包名 JSON 数组。
 - 先并行探测上游元数据，不下载构建资产；没变化的目标不进入更新矩阵。等待资产、待更新、探测失败和无变化的结果会写入运行摘要。探测失败的目标由更新任务再检查；`nixpkgs` 按原计划在更新阶段检查锁文件。
 - 只读作业在同一个基准提交上准备补丁。发布作业逐包把补丁应用到最新的 `main`，冲突交给下一轮重新准备。从应用后的提交创建或刷新 `updates/<package>` 候选，复用开放 PR，且仅快进发布 CI 验证过的提交。PR 的 `package-update/candidate-build` 链接构建日志；整轮若推进了 `main`，最多再启动一次公共构建。

@@ -32,6 +32,11 @@ def load_packages():
                 raise ValueError(f"{name}: GitHub updates require a repository and asset names")
         elif rule not in ("custom", None):
             raise ValueError(f"{name}: use a GitHub rule, custom updater, or null to opt out")
+        if rule is None and not Path("pkgs", name, ".no-autoupdate").exists():
+            raise ValueError(
+                f"{name}: automatic updates are the default; "
+                f"add pkgs/{name}/.no-autoupdate only when explicitly requested"
+            )
     return packages
 
 
