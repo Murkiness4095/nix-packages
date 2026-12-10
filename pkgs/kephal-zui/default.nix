@@ -15,6 +15,7 @@ let
     "aarch64-darwin"
   ];
   isLinux = pkgs.stdenv.hostPlatform.isLinux;
+  isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
   src = pkgs.fetchFromGitHub {
     owner = "Viking602";
@@ -224,6 +225,10 @@ let
       mkdir -p "$ZIG_GLOBAL_CACHE_DIR/p"
       cp ${zuiSrc} "$ZIG_GLOBAL_CACHE_DIR/p/${zuiCacheName}"
       export ZUI_VULKAN_INCLUDE="${pkgs.vulkan-headers}/include"
+      ${lib.optionalString isDarwin ''
+        export SDKROOT="${pkgs.apple-sdk.sdkroot}"
+        export NIX_CFLAGS_COMPILE+=" -iframework $SDKROOT/System/Library/Frameworks"
+      ''}
       (
         cd gui
         zig build gui -Doptimize=ReleaseSafe \
