@@ -138,38 +138,6 @@
     linuxDesktop = "meatshell";
   };
 
-  omp-gui = {
-    platforms = [
-      "x86_64-linux"
-      "aarch64-darwin"
-    ];
-    updates = {
-      github = "nornzach/oh-my-pi-gui";
-      assets = {
-        appimage = "omp-{version}.AppImage";
-        dmg = "omp-{version}-arm64.dmg";
-      };
-    };
-    checkLauncher = true;
-    linuxDesktop = "omp-gui";
-  };
-
-  omp-studio = {
-    platforms = [
-      "x86_64-linux"
-      "aarch64-darwin"
-    ];
-    updates = {
-      github = "the-snowpear/omp-studio";
-      assets = {
-        appimage = "OMP-Studio-{version}-linux-x64.AppImage";
-        dmg = "OMP-Studio-{version}-macos-arm64.dmg";
-      };
-    };
-    checkLauncher = true;
-    linuxDesktop = "omp-studio";
-  };
-
   onekey-wallet = {
     platforms = [
       "x86_64-linux"

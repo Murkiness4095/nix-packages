@@ -197,7 +197,7 @@ jobs:
               fi
             fi
             case "$package:$SYSTEM" in
-              hyprism:aarch64-darwin|omp-studio:aarch64-darwin)
+              hyprism:aarch64-darwin)
                 if ! validate_macos_bundle "$package" "$(head -n 1 "$RUNNER_TEMP/package-outputs")"; then
                   printf '| %s | %s | Bundle check failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
                   failed=1
