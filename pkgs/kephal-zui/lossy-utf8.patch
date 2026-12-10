@@ -1,0 +1,253 @@
+--- a/gui/src/ui/text.zig
++++ b/gui/src/ui/text.zig
+@@ -18,6 +18,33 @@
+     tnum: bool = false,
+     liga: bool = true,
+ };
++
++/// Non-UTF-8 bytes reach shaping from file contents, file names, terminal
++/// output and clipboard data. Replace each invalid byte with '?' while
++/// preserving the byte length, so caller-visible offsets stay valid.
++fn sanitizeUtf8InPlace(bytes: []u8) void {
++    var i: usize = 0;
++    while (i < bytes.len) {
++        const len = std.unicode.utf8ByteSequenceLength(bytes[i]) catch {
++            bytes[i] = '?';
++            i += 1;
++            continue;
++        };
++        if (i + len > bytes.len or !std.unicode.utf8ValidateSlice(bytes[i..][0..len])) {
++            bytes[i] = '?';
++            i += 1;
++            continue;
++        }
++        i += len;
++    }
++}
++
++fn sanitizedUtf8(a: A, bytes: []const u8) !?[]u8 {
++    if (std.unicode.utf8ValidateSlice(bytes)) return null;
++    const copy = try a.dupe(u8, bytes);
++    sanitizeUtf8InPlace(copy);
++    return copy;
++}
+ const Key = struct { face: u16, glyph: u32, quarter: u16, synth: bool, oblique: bool };
+ const Coverage = struct { base: u16, cp: u21, weight: FontWeight, italic: bool, mono: bool };
+ pub const Glyph = struct { face_idx: u16, glyph_id: u32, rect: [4]u32, bearing: [2]f32, advance: f32, scale: f32, is_color: bool };
+@@ -263,14 +290,20 @@
+         return e.shapeSingleLine(bytes, spec);
+     }
+     pub fn shapeSingleLine(e: *Engine, bytes: []const u8, spec: FontSpec) !ShapedLine {
+-        return e.shaped(bytes, &.{.{ .end = bytes.len, .spec = spec }}, null);
++        const copy = try sanitizedUtf8(e.a, bytes);
++        defer if (copy) |owned| e.a.free(owned);
++        const text = copy orelse bytes;
++        return e.shaped(text, &.{.{ .end = text.len, .spec = spec }}, null);
+     }
+     /// Adjacent identical spans share a run. Bidi ordering covers the whole line.
+     pub fn shapeInline(e: *Engine, spans: []const InlineSpan) !ShapedLine {
+         if (spans.len == 0) return e.shapeSingleLine("", .{});
+         if (spans.len == 1) {
+             const span = spans[0];
+-            return e.shaped(span.text, &.{.{ .end = span.text.len, .spec = span.spec, .color = span.color }}, null);
++            const copy = try sanitizedUtf8(e.a, span.text);
++            defer if (copy) |owned| e.a.free(owned);
++            const text = copy orelse span.text;
++            return e.shaped(text, &.{.{ .end = text.len, .spec = span.spec, .color = span.color }}, null);
+         }
+         e.inline_bytes.clearRetainingCapacity();
+         e.inline_styles.clearRetainingCapacity();
+@@ -280,6 +313,7 @@
+             try e.inline_styles.append(e.a, .{ .end = e.inline_bytes.items.len, .spec = span.spec, .color = span.color });
+         }
+         if (e.inline_styles.items.len == 0) return e.shapeSingleLine("", spans[0].spec);
++        sanitizeUtf8InPlace(e.inline_bytes.items);
+         return e.shaped(e.inline_bytes.items, e.inline_styles.items, null);
+     }
+     fn shaped(e: *Engine, bytes: []const u8, styles: []const Style, levels: ?[]const u8) !ShapedLine {
+@@ -451,22 +485,25 @@
+         }
+     }
+     pub fn layoutLines(e: *Engine, a: A, bytes: []const u8, spec: FontSpec, max_width: f32, wrap: Wrap, ellipsis: bool) !Layout {
++        const copy = try sanitizedUtf8(a, bytes);
++        defer if (copy) |owned| a.free(owned);
++        const text = copy orelse bytes;
+         var out = Layout{ .a = a, .metrics = .{ .ascent = 0, .descent = 0 }, .line_height = 0 };
+         errdefer out.deinit();
+         const limit = if (max_width > 0) max_width else std.math.inf(f32);
+         var start: usize = 0;
+-        var iter = (try std.unicode.Utf8View.init(bytes)).iterator();
++        var iter = (try std.unicode.Utf8View.init(text)).iterator();
+         while (true) {
+-            var end = bytes.len;
++            var end = text.len;
+             var next: ?usize = null;
+             while (iter.nextCodepointSlice()) |part| {
+                 if (!hardBreak(scalar(part))) continue;
+                 end = iter.i - part.len;
+-                if (part[0] == '\r' and iter.i < bytes.len and bytes[iter.i] == '\n') iter.i += 1;
++                if (part[0] == '\r' and iter.i < text.len and text[iter.i] == '\n') iter.i += 1;
+                 next = iter.i;
+                 break;
+             }
+-            var para = try e.shapeSingleLine(bytes[start..end], spec);
++            var para = try e.shapeSingleLine(text[start..end], spec);
+             defer para.deinit();
+             const stops = para.data.stops.items;
+             var first: usize = 0;
+@@ -509,12 +546,15 @@
+         return out;
+     }
+     pub fn measure(e: *Engine, bytes: []const u8, spec: FontSpec, max_width: f32) !Metrics {
+-        var it = (try std.unicode.Utf8View.init(bytes)).iterator();
++        const copy = try sanitizedUtf8(e.a, bytes);
++        defer if (copy) |owned| e.a.free(owned);
++        const text = copy orelse bytes;
++        var it = (try std.unicode.Utf8View.init(text)).iterator();
+         const multiline = while (it.nextCodepoint()) |cp| {
+             if (hardBreak(cp)) break true;
+         } else false;
+         if (!multiline) {
+-            var line = try e.shapeSingleLine(bytes, spec);
++            var line = try e.shapeSingleLine(text, spec);
+             defer line.deinit();
+             if (max_width <= 0 or line.width <= max_width) return .{
+                 .width = line.width,
+@@ -524,7 +564,7 @@
+                 .line_count = 1,
+             };
+         }
+-        var l = try e.layoutLines(e.a, bytes, spec, max_width, .word, false);
++        var l = try e.layoutLines(e.a, text, spec, max_width, .word, false);
+         defer l.deinit();
+         return l.metrics;
+     }
+@@ -606,7 +646,10 @@
+     }
+ }
+ fn scalar(s: []const u8) u21 {
+-    return std.unicode.utf8Decode(s[0 .. std.unicode.utf8ByteSequenceLength(s[0]) catch unreachable]) catch unreachable;
++    if (s.len == 0) return 0xfffd;
++    const len = std.unicode.utf8ByteSequenceLength(s[0]) catch return 0xfffd;
++    if (len > s.len) return 0xfffd;
++    return std.unicode.utf8Decode(s[0..len]) catch 0xfffd;
+ }
+ fn hardBreak(cp: u21) bool {
+     return switch (cp) {
+--- a/gui/src/views/workbench/inline_flow.zig
++++ b/gui/src/views/workbench/inline_flow.zig
+@@ -324,6 +324,7 @@
+     }
+ 
+     pub fn layout(flow: *Flow, omit_terminal_line: bool) !void {
++        sanitizeUtf8InPlace(flow.bytes.items);
+         const buf = flow.bytes.items;
+         var logical = flow.runs.items;
+         flow.runs = .empty;
+@@ -412,8 +413,7 @@
+ }
+ 
+ fn whitespaceAt(buf: []const u8, at: usize) bool {
+-    const len = std.unicode.utf8ByteSequenceLength(buf[at]) catch unreachable;
+-    return unicode.isWhitespace(std.unicode.utf8Decode(buf[at..][0..len]) catch unreachable);
++    return unicode.isWhitespace(scalarAt(buf, at));
+ }
+ 
+ fn whitespaceBefore(buf: []const u8, end: usize) bool {
+@@ -423,9 +423,32 @@
+ }
+ 
+ fn gluedToPrevious(bytes: []const u8) bool {
+-    const len = std.unicode.utf8ByteSequenceLength(bytes[0]) catch unreachable;
+-    return switch (std.unicode.utf8Decode(bytes[0..len]) catch unreachable) {
++    return switch (scalarAt(bytes, 0)) {
+         '，', '。', '：', '；', '！', '？', '）', '》', '】', '、', '」', '』', '〉', '〕', '］', '｝', '．' => true,
+         else => false,
+     };
+ }
++
++fn scalarAt(bytes: []const u8, at: usize) u21 {
++    if (at >= bytes.len) return 0xfffd;
++    const len = std.unicode.utf8ByteSequenceLength(bytes[at]) catch return 0xfffd;
++    if (at + len > bytes.len) return 0xfffd;
++    return std.unicode.utf8Decode(bytes[at..][0..len]) catch 0xfffd;
++}
++
++fn sanitizeUtf8InPlace(bytes: []u8) void {
++    var i: usize = 0;
++    while (i < bytes.len) {
++        const len = std.unicode.utf8ByteSequenceLength(bytes[i]) catch {
++            bytes[i] = '?';
++            i += 1;
++            continue;
++        };
++        if (i + len > bytes.len or !std.unicode.utf8ValidateSlice(bytes[i..][0..len])) {
++            bytes[i] = '?';
++            i += 1;
++            continue;
++        }
++        i += len;
++    }
++}
+--- a/gui/src/core/editor_core.zig
++++ b/gui/src/core/editor_core.zig
+@@ -750,7 +750,9 @@
+     const base = paragraphStart(bytes, at);
+     const end = if (std.mem.findScalar(u8, bytes[at..], '\n')) |lf| at + lf else bytes.len;
+     const line = bytes[base..end];
+-    var words = unicode.wordBounds(line) catch unreachable;
++    // Invalid UTF-8 can only arrive from external text; keep caret movement
++    // safe by treating the byte at the caret as a one-byte word.
++    var words = unicode.wordBounds(line) catch return .{ .start = at, .end = @min(at + 1, bytes.len) };
+     var clusters = trustedGraphemes(line, 0);
+     var start = base;
+     while (words.next()) |_| {
+--- a/gui/src/main.zig
++++ b/gui/src/main.zig
+@@ -64,16 +64,26 @@
+     fn run(h: *Host) !void {
+         const d = h.desktop.?;
+         var tick = true;
++        var frame_errors: usize = 0;
+         while (!d.quit) {
+             h.window.pump();
+             if (d.quit) break;
+             if (h.window.takeTimerFired()) d.c.requestFrame();
+             // A system settings broadcast wakes the native message pump even when idle.
+             if (!tick) d.refreshSystemAppearance();
+-            if (d.awakened or d.store.refresh_snapshot) try d.drain();
++            if (d.awakened or d.store.refresh_snapshot) d.drain() catch |err| d.notice(@errorName(err));
+             const size = h.window.size();
+             const visible = size.w > 0 and size.h > 0 and !h.window.isMinimized();
+-            if (visible and (d.c.requested or (tick and d.frameRequested()))) _ = try h.frame();
++            if (visible and (d.c.requested or (tick and d.frameRequested()))) {
++                if (h.frame()) |_| {
++                    frame_errors = 0;
++                } else |err| {
++                    frame_errors += 1;
++                    if (frame_errors == 1) d.notice(@errorName(err));
++                    // A persistent render error must not spin or take the window down.
++                    if (frame_errors >= 3) d.c.requested = false;
++                }
++            }
+             if (d.quit) break;
+             if (visible and d.c.requested) continue;
+             tick = h.window.waitRate(visible and d.frameRequested(), if (d.wave != null) 60 else 0);
+@@ -93,7 +103,7 @@
+                 if (q.next_ticket == next_ticket) return error.SettingsSaveIncomplete;
+             }
+         }
+-        try d.flush();
++        d.flush() catch |err| std.debug.print("kephal: could not save preferences: {s}\n", .{@errorName(err)});
+     }
+     fn measure(h: *Host, label: []const u8, must_hit: bool) !void {
+         const mode = try h.frame();
+@@ -192,7 +202,7 @@
+     host.desktop = &d;
+     defer host.desktop = null;
+     if (opts.smoke) return host.smoke();
+-    _ = try host.frame();
++    _ = host.frame() catch |err| d.notice(@errorName(err));
+     if (!opts.offline) try d.connect();
+     try host.run();
+ }

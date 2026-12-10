@@ -142,6 +142,7 @@ let
       zig
     ];
     buildInputs = guiBuildInputs;
+    patches = [ ./lossy-utf8.patch ];
 
     zigBuildFlags = [
       "-Dfreetype-prefix=${lib.getDev pkgs.freetype}"
