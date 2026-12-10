@@ -126,6 +126,120 @@ class UpdateTests(unittest.TestCase):
                     update(path, original)
             self.assertEqual(path.read_text(), original)
 
+    def test_prerelease_versions_order_before_final(self):
+        key = updater["prerelease_key"]
+        self.assertLess(key("0.1.0-alpha.34"), key("0.1.0-beta.1"))
+        self.assertLess(key("0.1.0-beta.1"), key("0.1.0-rc.8"))
+        self.assertLess(key("0.1.0-rc.8"), key("0.1.0"))
+        self.assertLess(key("0.1.0"), key("0.2.0"))
+        self.assertLess(key("0.0.1.beta.84"), key("0.1.0-beta.7"))
+
+    def test_dimcode_tracks_prereleases_and_ignores_downgrades(self):
+        update = updater["update_dimcode"]
+        version = "0.2.0-alpha.1"
+        release = {
+            "tag_name": f"v{version}",
+            "assets": [
+                {"name": f"dimcode-linux-x64-{version}.tar.gz", "digest": "sha256:" + "11" * 32},
+                {"name": f"dimcode-linux-arm64-{version}.tar.gz", "digest": "sha256:" + "22" * 32},
+                {"name": f"dimcode-darwin-arm64-{version}.tar.gz", "digest": "sha256:" + "33" * 32},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            update.__globals__, newest_release=lambda *args: release
+        ):
+            path = Path(directory) / "sources.json"
+            path.write_text(json.dumps({"version": version, "hashes": {"x86_64-linux": "old"}}))
+            with self.assertRaises(updater["UpdateAvailable"]):
+                update(path, probe=True)
+            self.assertEqual(json.loads(path.read_text())["hashes"], {"x86_64-linux": "old"})
+            update(path)
+            data = json.loads(path.read_text())
+            self.assertEqual(data["version"], version)
+            self.assertNotEqual(data["hashes"]["x86_64-linux"], "old")
+            path.write_text(json.dumps({"version": "0.2.0-alpha.2", "hashes": data["hashes"]}))
+            update(path)
+            self.assertEqual(json.loads(path.read_text())["version"], "0.2.0-alpha.2")
+
+    def test_helium_requires_matching_linux_and_macos_releases(self):
+        update = updater["update_helium"]
+        version = "0.24.0"
+        linux = {
+            "tag_name": version,
+            "assets": [
+                {"name": f"helium-{version}-x86_64_linux.tar.xz", "digest": "sha256:" + "11" * 32},
+                {"name": f"helium-{version}-arm64_linux.tar.xz", "digest": "sha256:" + "22" * 32},
+            ],
+        }
+        macos = {
+            "tag_name": version,
+            "assets": [
+                {"name": f"helium_{version}_arm64-macos.dmg", "digest": "sha256:" + "33" * 32}
+            ],
+        }
+        releases = {"imputnet/helium-linux": linux, "imputnet/helium-macos": macos}
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            update.__globals__, newest_release=lambda repo, *args: releases[repo]
+        ):
+            path = Path(directory) / "sources.json"
+            path.write_text(json.dumps({"version": "0.23.1.1", "hashes": {}}))
+            update(path)
+            self.assertEqual(json.loads(path.read_text())["version"], version)
+            macos["tag_name"] = "0.23.9"
+            path.write_text(json.dumps({"version": version, "hashes": {}}))
+            with self.assertRaises(updater["UpdateDeferred"]):
+                update(path, probe=True)
+
+    def test_doona_restores_original_on_failure(self):
+        update = updater["doona"]
+        original = (Path("pkgs/doona-web") / "package.nix").read_text()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            update.__globals__,
+            newest_release=lambda *args: {"tag_name": "v99.0.0"},
+            prefetched=lambda *args, **kwargs: {"hash": "sha256-src"},
+            fake_hash_build=lambda attr: "sha256-pnpm",
+        ):
+            path = Path(directory) / "package.nix"
+            path.write_text(original)
+            update(path, original)
+            text = path.read_text()
+            self.assertIn('version = "99.0.0"', text)
+            self.assertIn('hash = "sha256-src"', text)
+            self.assertIn('hash = "sha256-pnpm"', text)
+            path.write_text(original)
+            with patch.dict(
+                update.__globals__,
+                fake_hash_build=lambda attr: (_ for _ in ()).throw(RuntimeError("failed")),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "failed"):
+                    update(path, original)
+            self.assertEqual(path.read_text(), original)
+
+    def test_honk_refreshes_both_cargo_hashes(self):
+        update = updater["honk"]
+        original = (Path("pkgs/honk-core") / "package.nix").read_text()
+        attrs = []
+
+        def build(attr):
+            attrs.append(attr)
+            return f"sha256-{len(attrs)}"
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            update.__globals__,
+            newest_release=lambda *args: {"tag_name": "v99.0.0"},
+            prefetched=lambda *args, **kwargs: {"hash": "sha256-src"},
+            fake_hash_build=build,
+        ):
+            path = Path(directory) / "package.nix"
+            path.write_text(original)
+            update(path, original)
+            self.assertEqual(attrs, [".#honk-core.honk-ebpf.cargoDeps", ".#honk-core.cargoDeps"])
+            text = path.read_text()
+            self.assertIn('version = "99.0.0"', text)
+            self.assertIn('hash = "sha256-src"', text)
+            self.assertIn('hash = "sha256-1"', text)
+            self.assertIn('cargoHash = "sha256-2"', text)
+
 
 if __name__ == "__main__":
     unittest.main()

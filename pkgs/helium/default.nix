@@ -7,17 +7,31 @@
 let
   pname = "helium";
   sources = builtins.fromJSON (builtins.readFile ./sources.json);
-  source = sources.${system} or null;
+  archives = {
+    x86_64-linux = {
+      repo = "helium-linux";
+      asset = "helium-${sources.version}-x86_64_linux.tar.xz";
+    };
+    aarch64-linux = {
+      repo = "helium-linux";
+      asset = "helium-${sources.version}-arm64_linux.tar.xz";
+    };
+    aarch64-darwin = {
+      repo = "helium-macos";
+      asset = "helium_${sources.version}_arm64-macos.dmg";
+    };
+  };
+  source = archives.${system} or null;
   isLinux = pkgs.stdenv.hostPlatform.isLinux;
   src = pkgs.fetchurl {
-    url = "https://github.com/imputnet/${source.repo}/releases/download/${source.version}/${source.asset}";
-    hash = source.hash;
+    url = "https://github.com/imputnet/${source.repo}/releases/download/${sources.version}/${source.asset}";
+    hash = sources.hashes.${system};
   };
   meta = {
     description = "Privacy-focused web browser built on ungoogled-chromium";
     homepage = "https://helium.computer/";
     license = lib.licenses.gpl3Only;
-    platforms = builtins.attrNames sources;
+    platforms = builtins.attrNames archives;
     mainProgram = pname;
     sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
   };
@@ -30,7 +44,7 @@ let
           src
           meta
           ;
-        version = source.version;
+        version = sources.version;
 
         nativeBuildInputs = [
           pkgs.autoPatchelfHook
@@ -109,7 +123,7 @@ let
         doInstallCheck = true;
         installCheckPhase = ''
           runHook preInstallCheck
-          "$out/bin/helium" --version | grep -F "${source.version}"
+          "$out/bin/helium" --version | grep -F "${sources.version}"
           grep -q "Exec=$out/bin/helium" "$out/share/applications/helium.desktop"
           test -s "$out/share/icons/hicolor/256x256/apps/helium.png"
           runHook postInstallCheck
@@ -122,7 +136,7 @@ let
           src
           meta
           ;
-        version = source.version;
+        version = sources.version;
 
         nativeBuildInputs = [
           pkgs.undmg

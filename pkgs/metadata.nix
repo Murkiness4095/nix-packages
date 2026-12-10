@@ -49,7 +49,7 @@
       "aarch64-linux"
       "aarch64-darwin"
     ];
-    updates = null;
+    updates = "custom";
     checkLauncher = true;
   };
 
@@ -58,7 +58,7 @@
       "x86_64-linux"
       "aarch64-linux"
     ];
-    updates = null;
+    updates = "custom";
     mainProgram = false;
   };
 
@@ -85,7 +85,7 @@
       "aarch64-linux"
       "aarch64-darwin"
     ];
-    updates = null;
+    updates = "custom";
     checkLauncher = true;
     linuxDesktop = "helium";
   };
@@ -95,7 +95,7 @@
       "x86_64-linux"
       "aarch64-linux"
     ];
-    updates = null;
+    updates = "custom";
   };
 
   hyprism = {

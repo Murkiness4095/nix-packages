@@ -247,6 +247,27 @@ def release_version(release):
     return tag[1:]
 
 
+def prerelease_key(version):
+    match = re.match(r"(\d+)\.(\d+)\.(\d+)(?:[.-]([A-Za-z]+)[.-]?(\d+)?)?", version)
+    if not match:
+        raise ValueError(f"Unexpected version: {version}")
+    major, minor, patch, label, number = match.groups()
+    rank = {"alpha": 0, "beta": 1, "rc": 2, None: 3}.get(label.lower() if label else None, 2)
+    return (int(major), int(minor), int(patch), rank, int(number or 0))
+
+
+def newest_release(repo, pattern, key):
+    releases = github(f"{repo}/releases?per_page=50")
+    candidates = [
+        release
+        for release in releases
+        if not release["draft"] and re.fullmatch(pattern, release["tag_name"])
+    ]
+    if not candidates:
+        raise ValueError(f"No matching release for {repo}")
+    return max(candidates, key=lambda release: key(release["tag_name"]))
+
+
 def denial(text, probe=False):
     repo = "denialwm/denial"
     # Upstream marks its numbered releases as prereleases.
@@ -419,6 +440,125 @@ def flclash(path, text, probe=False):
     path.with_name("git-hashes.json").write_text(hashes_json)
 
 
+def update_dimcode(path, probe=False):
+    repo = "arcships/dim"
+    release = newest_release(
+        repo, r"v\d+\.\d+\.\d+(?:-[A-Za-z]+\.\d+)?", lambda tag: prerelease_key(tag[1:])
+    )
+    version = release["tag_name"][1:]
+    assets = {asset["name"]: asset for asset in release["assets"]}
+    names = {
+        "x86_64-linux": f"dimcode-linux-x64-{version}.tar.gz",
+        "aarch64-linux": f"dimcode-linux-arm64-{version}.tar.gz",
+        "aarch64-darwin": f"dimcode-darwin-arm64-{version}.tar.gz",
+    }
+    current = json.loads(path.read_text())
+    if prerelease_key(version) < prerelease_key(current["version"]):
+        return
+    missing = sorted(set(names.values()) - assets.keys())
+    if missing:
+        wait_for_assets(probe, f"Waiting for {version} assets: {', '.join(missing)}")
+        return
+    hashes = {key: digest(assets, name) for key, name in names.items()}
+    if version == current["version"] and hashes == current["hashes"]:
+        return
+    require_update(probe)
+    path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
+
+
+def update_helium(path, probe=False):
+    def number_key(tag):
+        return tuple(int(part) for part in tag.split("."))
+
+    repos = ("imputnet/helium-linux", "imputnet/helium-macos")
+    releases = [newest_release(repo, r"\d+(?:\.\d+)+", number_key) for repo in repos]
+    versions = {release["tag_name"] for release in releases}
+    if len(versions) != 1:
+        wait_for_assets(probe, f"Waiting for Helium releases to match: {', '.join(sorted(versions))}")
+        return
+    version = versions.pop()
+    assets = {}
+    for release in releases:
+        assets.update({asset["name"]: asset for asset in release["assets"]})
+    names = {
+        "x86_64-linux": f"helium-{version}-x86_64_linux.tar.xz",
+        "aarch64-linux": f"helium-{version}-arm64_linux.tar.xz",
+        "aarch64-darwin": f"helium_{version}_arm64-macos.dmg",
+    }
+    current = json.loads(path.read_text())
+    if number_key(version) < number_key(current["version"]):
+        return
+    missing = sorted(set(names.values()) - assets.keys())
+    if missing:
+        wait_for_assets(probe, f"Waiting for {version} assets: {', '.join(missing)}")
+        return
+    hashes = {key: digest(assets, name) for key, name in names.items()}
+    if version == current["version"] and hashes == current["hashes"]:
+        return
+    require_update(probe)
+    path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
+
+
+def doona(path, text, probe=False):
+    repo = "Zakkaus/doona"
+    release = newest_release(
+        repo, r"v\d+\.\d+\.\d+(?:-[A-Za-z]+\.\d+)?", lambda tag: prerelease_key(tag[1:])
+    )
+    version = release["tag_name"][1:]
+    if prerelease_key(version) <= prerelease_key(read_field(text, "version")):
+        return
+    require_update(probe)
+    original = text
+    text = field(text, "version", version)
+    text = replace(
+        text,
+        r'(src = fetchFromGitHub \{[\s\S]*?hash = ")[^"]+(")',
+        prefetched(f"https://github.com/{repo}/archive/v{version}.tar.gz", unpack=True)["hash"],
+    )
+    fake = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    pnpm_pattern = r'(pnpmDeps = fetchPnpmDeps \{[\s\S]*?hash = ")[^"]+(")'
+    text = replace(text, pnpm_pattern, fake)
+    try:
+        path.write_text(text)
+        text = replace(text, pnpm_pattern, fake_hash_build(".#doona-web.pnpmDeps"))
+        path.write_text(text)
+    except BaseException:
+        path.write_text(original)
+        raise
+
+
+def honk(path, text, probe=False):
+    repo = "daeuniverse/honk"
+    release = newest_release(
+        repo, r"v\d+\.\d+\.\d+(?:[.-][A-Za-z]+[.-]\d+)?", lambda tag: prerelease_key(tag[1:])
+    )
+    version = release["tag_name"][1:]
+    if prerelease_key(version) <= prerelease_key(read_field(text, "version")):
+        return
+    require_update(probe)
+    original = text
+    text = field(text, "version", version)
+    text = replace(
+        text,
+        r'(src = fetchFromGitHub \{[\s\S]*?hash = ")[^"]+(")',
+        prefetched(f"https://github.com/{repo}/archive/v{version}.tar.gz", unpack=True)["hash"],
+    )
+    fake = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    ebpf_pattern = r'(cargoDeps = rustPlatform\.fetchCargoVendor \{[\s\S]*?hash = ")[^"]+(")'
+    cargo_pattern = r'(\n  cargoHash = ")[^"]+(")'
+    text = replace(text, ebpf_pattern, fake)
+    text = replace(text, cargo_pattern, fake)
+    try:
+        path.write_text(text)
+        text = replace(text, ebpf_pattern, fake_hash_build(".#honk-core.honk-ebpf.cargoDeps"))
+        path.write_text(text)
+        text = replace(text, cargo_pattern, fake_hash_build(".#honk-core.cargoDeps"))
+        path.write_text(text)
+    except BaseException:
+        path.write_text(original)
+        raise
+
+
 PACKAGE_SOURCE_UPDATES = {"denial": denial, "droidloom": droidloom, "dingtalk-unwrapped": dingtalk}
 
 
@@ -429,7 +569,15 @@ def targets():
         if entry["updates"] is not None and not Path("pkgs", name, ".no-autoupdate").exists()
     ]
     configured = BINARY_RELEASES.keys() | PACKAGE_SOURCE_UPDATES.keys() | {
-        "dengshell", "flclash", "librewolf", "onekey-wallet", "steam-aarch64",
+        "dengshell",
+        "dimcode",
+        "doona-web",
+        "flclash",
+        "helium",
+        "honk-core",
+        "librewolf",
+        "onekey-wallet",
+        "steam-aarch64",
     }
     if missing := sorted(name for name in pkgs if name not in configured):
         raise ValueError(f"Missing updater or .no-autoupdate: {', '.join(missing)}")
@@ -456,6 +604,10 @@ def main(package, probe=False):
             subprocess.run(["nix", "flake", "update", "nixpkgs"], check=True)
     elif package == "dengshell":
         update_dengshell(Path("pkgs/dengshell/sources.json"), probe)
+    elif package == "dimcode":
+        update_dimcode(Path("pkgs/dimcode/sources.json"), probe)
+    elif package == "helium":
+        update_helium(Path("pkgs/helium/sources.json"), probe)
     elif package == "librewolf":
         update_librewolf(Path("pkgs/librewolf/sources.json"), probe)
     elif package in BINARY_RELEASES:
@@ -465,6 +617,14 @@ def main(package, probe=False):
         if package == "flclash":
             path = pkg_dir / "package.nix"
             flclash(path, path.read_text(), probe)
+            return
+        if package == "doona-web":
+            path = pkg_dir / "package.nix"
+            doona(path, path.read_text(), probe)
+            return
+        if package == "honk-core":
+            path = pkg_dir / "package.nix"
+            honk(path, path.read_text(), probe)
             return
         path = pkg_dir / "default.nix"
         text = path.read_text()
