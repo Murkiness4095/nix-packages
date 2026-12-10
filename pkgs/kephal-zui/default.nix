@@ -228,6 +228,8 @@ let
       ${lib.optionalString isDarwin ''
         export SDKROOT="${pkgs.apple-sdk.sdkroot}"
         export NIX_CFLAGS_COMPILE+=" -iframework $SDKROOT/System/Library/Frameworks"
+        export NIX_CFLAGS_COMPILE+=" -isystem $SDKROOT/usr/include"
+        export NIX_LDFLAGS+=" -L$SDKROOT/usr/lib"
       ''}
       (
         cd gui
