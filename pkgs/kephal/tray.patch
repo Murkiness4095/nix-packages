@@ -1,14 +1,33 @@
+diff --git a/internal/ui/ui.go b/internal/ui/ui.go
+index 0071905..aa3ec7e 100644
 --- a/internal/ui/ui.go
 +++ b/internal/ui/ui.go
-@@ -341,6 +341,7 @@
- 	client                       ipc.Client
- 	ensure                       func(context.Context) error
+@@ -360,6 +360,7 @@ type desktop struct {
+ 	daemonRestartRequests        chan app.PrepareRestartParams
+ 	daemonRestarting             *ui.Signal[bool]
  	win                          *mygo.Window
 +	tray                         *mygo.Tray
  	postOverride                 func(func()) // test hook for s.post without a live OS window
  	target                       atomic.Value
  	changes                      chan struct{}
-@@ -785,6 +786,48 @@
+@@ -375,6 +376,7 @@ type desktop struct {
+ 	reconnectedUntil             time.Time
+ 	shuttingDown                 bool
+ 	closing                      atomic.Bool
++	quitting                     atomic.Bool
+ 	scrollingUntilNano           atomic.Int64
+ 	windowStateInit              bool
+ 	initialViewApplied           bool
+@@ -763,6 +765,8 @@ func Run(client ipc.Client, ensure func(context.Context) error, restart func(con
+ 	mygo.App.SetLanguages("en", "zh-Hans")
+ 	mygo.App.OnNotificationClick(s.handleDesktopNotificationClick)
+ 	mygo.App.OnQuit(shutdownAll)
++	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { s.quitting.Store(true) })
++	mygo.App.OnQuitCanceled(func() { s.quitting.Store(false) })
+ 	mygo.App.WhenReady(func() {
+ 		mygo.App.SetLocale(s.prefs.Language)
+ 		initDark := s.prefs.Appearance == "dark"
+@@ -808,6 +812,64 @@ func Run(client ipc.Client, ensure func(context.Context) error, restart func(con
  				_ = s.win.SetIcon(pngBytes)
  			}
  		}
@@ -28,6 +47,7 @@
 +					s.win.Restore()
 +					s.win.Show()
 +					s.win.Focus()
++					s.onWindowFocused()
 +					platform.BringWindowToFront(s.win.NativeHandle())
 +				})
 +			}
@@ -51,6 +71,21 @@
 +						mygo.Separator(),
 +						{Label: quitLabel, Click: func(*mygo.MenuItem, *mygo.Window) { quit() }},
 +					}),
++				})
++			}
++			if s.tray != nil {
++				s.win.OnClose(func(e *mygo.CloseEvent) {
++					if s.closing.Load() || s.quitting.Load() {
++						return
++					}
++					e.PreventDefault()
++					s.windowStateInit = true
++					s.windowHidden = true
++					s.windowFocused = false
++					rx := s.rxInit()
++					rx.windowHidden.Set(true)
++					rx.windowFocused.Set(false)
++					s.win.Hide()
 +				})
 +			}
 +		}
