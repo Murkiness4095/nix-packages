@@ -1,0 +1,309 @@
+diff --git a/gui/src/app/mod.zig b/gui/src/app/mod.zig
+index 63ce072..4b53f18 100644
+--- a/gui/src/app/mod.zig
++++ b/gui/src/app/mod.zig
+@@ -5,6 +5,7 @@ pub const protocol = @import("protocol.zig");
+ pub const prefs = @import("prefs.zig");
+ pub const i18n = @import("i18n.zig");
+ pub const store = @import("store.zig");
++pub const tray = @import("tray.zig");
+ pub const Client = ipc_client.Client;
+ pub const AsyncWorker = ipc_client.AsyncWorker;
+ pub const AppStore = store.AppStore;
+diff --git a/gui/src/app/tray.zig b/gui/src/app/tray.zig
+new file mode 100644
+index 0000000..1125654
+--- /dev/null
++++ b/gui/src/app/tray.zig
+@@ -0,0 +1,95 @@
++//! Owns the optional StatusNotifier tray helper process.
++//!
++//! The helper is a small GTK/AppIndicator program. Keeping it in its own
++//! process means GTK never runs a main loop next to the Vulkan desktop, and a
++//! tray crash cannot take the GUI with it. The two processes speak one-byte
++//! commands over stdin/stdout: `s` (show), `q` (quit) out of the helper, and
++//! `x` (exit) into it.
++const std = @import("std");
++
++pub const Wake = struct {
++    ctx: *anyopaque,
++    call: *const fn (*anyopaque) void,
++};
++
++pub const Tray = struct {
++    active: bool = false,
++    child: std.process.Child = undefined,
++    reader: std.Thread = undefined,
++    wake: Wake = undefined,
++    show_requested: std.atomic.Value(bool) = .init(false),
++    quit_requested: std.atomic.Value(bool) = .init(false),
++    gone: std.atomic.Value(bool) = .init(false),
++
++    pub fn start(self: *Tray, io: std.Io, helper: []const u8, wake: Wake) !void {
++        if (self.active) return;
++        self.wake = wake;
++        self.child = try std.process.spawn(io, .{
++            .argv = &.{helper},
++            .stdin = .pipe,
++            .stdout = .pipe,
++            .stderr = .ignore,
++        });
++        self.active = true;
++        self.reader = std.Thread.spawn(.{}, readLoop, .{self}) catch |err| {
++            self.child.kill(io);
++            self.active = false;
++            return err;
++        };
++    }
++
++    pub fn deinit(self: *Tray, io: std.Io) void {
++        if (!self.active) return;
++        self.active = false;
++        if (self.child.stdin) |*stdin| {
++            var buf: [8]u8 = undefined;
++            var writer = stdin.writer(io, &buf);
++            writer.interface.writeAll("x") catch {};
++            writer.interface.flush() catch {};
++            stdin.close(io);
++            self.child.stdin = null;
++        }
++        // The helper leaves on `x`; kill covers a wedged GTK process so the
++        // reader below always reaches EOF.
++        self.child.kill(io);
++        self.reader.join();
++    }
++
++    /// True while the icon exists and could bring the window back.
++    pub fn available(self: *const Tray) bool {
++        return self.active and !self.gone.load(.acquire);
++    }
++
++    pub fn takeShow(self: *Tray) bool {
++        return self.show_requested.swap(false, .acquire);
++    }
++
++    pub fn takeQuit(self: *Tray) bool {
++        return self.quit_requested.swap(false, .acquire);
++    }
++
++    fn notify(self: *Tray) void {
++        self.wake.call(self.wake.ctx);
++    }
++
++    fn readLoop(self: *Tray) void {
++        var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
++        defer threaded.deinit();
++        const io = threaded.io();
++        if (self.child.stdout) |*stdout| {
++            var rbuf: [256]u8 = undefined;
++            var reader = stdout.reader(io, &rbuf);
++            while (true) {
++                const byte = reader.interface.takeByte() catch break;
++                switch (byte) {
++                    's' => self.show_requested.store(true, .release),
++                    'q' => self.quit_requested.store(true, .release),
++                    else => {},
++                }
++                self.notify();
++            }
++        }
++        self.gone.store(true, .release);
++        self.notify();
++    }
++};
+diff --git a/gui/src/desktop/desktop.zig b/gui/src/desktop/desktop.zig
+index 7722496..a190a94 100644
+--- a/gui/src/desktop/desktop.zig
++++ b/gui/src/desktop/desktop.zig
+@@ -762,6 +762,10 @@ pub const Desktop = struct {
+         d.c.requestFrame();
+         try data.loadTab(d, tab);
+     }
++    /// Tray quit: stop the daemon like the settings action, then leave.
++    pub fn quitFromTray(d: *Desktop) void {
++        actions.settingsAction(d, .shutdown_daemon_and_quit) catch |err| d.notice(@errorName(err));
++    }
+     pub fn switchMode(d: *Desktop, mode: wb.StudioMode) !void {
+         if (mode == .models) return d.settingsTab(.model_providers);
+         d.work.mode = mode;
+diff --git a/gui/src/main.zig b/gui/src/main.zig
+index 0925564..09375c3 100644
+--- a/gui/src/main.zig
++++ b/gui/src/main.zig
+@@ -27,6 +27,7 @@ const Opts = struct {
+ const Host = struct {
+     window: Window = undefined,
+     desktop: ?*root.Desktop = null,
++    tray: app.tray.Tray = .{},
+     input_serial: u64 = 0,
+     frame_start: i64 = 0,
+     sample_seconds: u32 = 1,
+@@ -79,6 +80,10 @@ const Host = struct {
+         };
+         if (d.c.serial != before_serial) d.c.requested = false;
+     }
++    fn trayWake(ptr: *anyopaque) void {
++        const host: *Host = @ptrCast(@alignCast(ptr));
++        host.window.postWake();
++    }
+     fn event(ptr: *anyopaque, ev: kit.platform.Event) void {
+         const host: *Host = @ptrCast(@alignCast(ptr));
+         const d = host.desktop orelse return;
+@@ -94,8 +99,37 @@ const Host = struct {
+             host.bounds_dirty = false;
+             d.changed();
+         }
++        if (comptime builtin.os.tag == .linux) {
++            if (ev == .close_requested and host.tray.available()) {
++                host.window.hide();
++                return;
++            }
++        }
+         if (ev == .resize or ev == .dpi_change) host.needs_unfocused_paint = true;
+         d.event(ev) catch |err| d.notice(@errorName(err));
++        if (comptime builtin.os.tag == .linux) {
++            if (ev == .wake) {
++                const show = host.tray.takeShow();
++                const quit = host.tray.takeQuit();
++                if (show) {
++                    const presented = host.window.show();
++                    // Unmapping left no valid surface; the scene hash is
++                    // unchanged, so force a whole present to attach a buffer
++                    // and map the toplevel again.
++                    if (presented) {
++                        if (d.c.renderer) |r| r.present_whole = true;
++                        host.needs_unfocused_paint = true;
++                        d.c.requestFrame();
++                    }
++                }
++                if (host.window.takeRemapPresent()) {
++                    if (d.c.renderer) |r| r.present_whole = true;
++                    host.needs_unfocused_paint = true;
++                    d.c.requestFrame();
++                }
++                if (quit) d.quitFromTray();
++            }
++        }
+         if (ev == .resize or ev == .dpi_change) host.paintLiveResize();
+     }
+     fn frame(h: *Host) !kit.scene.Mode {
+@@ -628,6 +662,12 @@ pub fn main(init: std.process.Init) !void {
+         host.wake_ready.store(true, .release);
+     }
+     profMark(host.window.frequency, "Desktop.connect+drain");
++    if (comptime builtin.os.tag == .linux) {
++        if (init.environ_map.get("KEPHAL_ZUI_TRAY_HELPER")) |helper| {
++            host.tray.start(init.io, helper, .{ .ctx = &host, .call = Host.trayWake }) catch {};
++        }
++    }
++    defer host.tray.deinit(init.io);
+     try host.run();
+ }
+ test "desktop flags validate missing paths and support offline mode" {
+diff --git a/gui/src/platform/linux.zig b/gui/src/platform/linux.zig
+index e6e7e15..61e7df2 100644
+--- a/gui/src/platform/linux.zig
++++ b/gui/src/platform/linux.zig
+@@ -1078,6 +1078,10 @@ pub const Window = struct {
+     maximized: bool = false,
+     fullscreen: bool = false,
+     minimized: bool = false,
++    hidden: bool = false,
++    remap_pending: bool = false,
++    remap_ready: bool = false,
++    remap_present: bool = false,
+     has_focus: bool = false,
+ 
+     context: *anyopaque = undefined,
+@@ -1378,6 +1382,46 @@ pub const Window = struct {
+         }
+     }
+ 
++    /// Unmap the toplevel without destroying it: the compositor keeps the
++    /// xdg_toplevel, and the next presented buffer maps it again.
++    pub fn hide(self: *Window) void {
++        if (self.hidden) return;
++        self.hidden = true;
++        self.remap_pending = true;
++        self.remap_ready = false;
++        if (self.wl) |api| {
++            if (self.wl_surface) |surf| {
++                var attach = [_]WlArgument{ .{ .o = null }, .{ .i = 0 }, .{ .i = 0 } };
++                api.marshal(surf, 1, &attach); // wl_surface.attach(null)
++                api.marshal(surf, 6, null); // wl_surface.commit
++                if (self.display) |d| _ = api.display_flush(d);
++            }
++        }
++    }
++
++    /// Remap after hide. The next frame attaches a buffer.
++    pub fn show(self: *Window) bool {
++        if (!self.hidden) return false;
++        self.hidden = false;
++        if (self.remap_ready) return true;
++        // Unmapping reset xdg_surface to its initial state. Commit without a
++        // buffer so the compositor sends the configure we must ack before
++        // attaching again.
++        if (self.wl) |api| {
++            if (self.wl_surface) |surf| {
++                api.marshal(surf, 6, null); // wl_surface.commit
++                if (self.display) |d| _ = api.display_flush(d);
++            }
++        }
++        return false;
++    }
++
++    pub fn takeRemapPresent(self: *Window) bool {
++        const present = self.remap_present;
++        self.remap_present = false;
++        return present;
++    }
++
+     pub fn bringToFront(_: *Window) void {}
+ 
+     pub fn titlebarInsets(_: *const Window) ui.TitlebarInsets {
+@@ -1389,10 +1433,10 @@ pub const Window = struct {
+     }
+ 
+     pub fn needsInitialPresent(self: *const Window) bool {
+-        return self.configured and !self.minimized and !self.seen_surface_enter;
++        return self.configured and !self.minimized and !self.hidden and !self.seen_surface_enter;
+     }
+     pub fn drawable(self: *const Window) bool {
+-        return self.mapped and !self.minimized;
++        return self.mapped and !self.minimized and !self.hidden;
+     }
+ 
+     pub fn focused(self: *const Window) bool {
+@@ -1805,7 +1849,7 @@ pub const Window = struct {
+             hz = @max(hz, output.hz);
+             scale = @max(scale, output.scale);
+         }
+-        self.mapped = self.configured and hz != 0;
++        self.mapped = self.configured and (hz != 0 or self.remap_pending);
+         if (hz == 0 and self.outputs.items.len != 0) {
+             hz = self.outputs.items[0].hz;
+             scale = self.outputs.items[0].scale;
+@@ -1820,6 +1864,8 @@ pub const Window = struct {
+         const output = self.outputFor(proxy) orelse return;
+         output.entered = true;
+         self.seen_surface_enter = true;
++        self.remap_pending = false;
++        self.remap_ready = false;
+         self.updateOutputs();
+     }
+     fn onSurfaceLeave(data: ?*anyopaque, _: *WlProxy, proxy: *WlProxy) callconv(.c) void {
+@@ -1915,6 +1961,13 @@ pub const Window = struct {
+         self.height = next_h;
+         self.configured = true;
+         self.updateOutputs();
++        if (self.remap_pending) {
++            self.remap_ready = true;
++            if (!self.hidden) {
++                self.remap_present = true;
++                self.send(.wake);
++            }
++        }
+ 
+         var geom = [_]WlArgument{
+             .{ .i = 0 },

@@ -214,7 +214,10 @@ let
   gui = pkgs.stdenv.mkDerivation {
     pname = "kephal-gui";
     inherit version src;
-    patches = [ ./lossy-utf8.patch ];
+    patches = [
+      ./lossy-utf8.patch
+      ./tray.patch
+    ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = guiBuildInputs;
@@ -258,6 +261,46 @@ let
     };
   };
 
+  # GTK owns the StatusNotifier icon and menu in a child process, so the
+  # Vulkan GUI never links GTK. The GUI drives it over stdin/stdout.
+  trayHelper = lib.optionalAttrs isLinux (
+    pkgs.stdenv.mkDerivation {
+      pname = "kephal-zui-tray";
+      inherit version;
+
+      dontUnpack = true;
+      nativeBuildInputs = [
+        pkgs.pkg-config
+        pkgs.wrapGAppsHook3
+        pkgs.autoPatchelfHook
+      ];
+      buildInputs = [
+        pkgs.gtk3
+        pkgs.libayatana-appindicator
+      ];
+
+      buildPhase = ''
+        runHook preBuild
+        $CC -O2 -Wall -Wextra -o kephal-zui-tray ${./tray.c} \
+          $(pkg-config --cflags --libs gtk+-3.0 ayatana-appindicator3-0.1)
+        runHook postBuild
+      '';
+      installPhase = ''
+        runHook preInstall
+        install -Dm755 kephal-zui-tray "$out/bin/kephal-zui-tray"
+        runHook postInstall
+      '';
+
+      meta = {
+        description = "StatusNotifier tray helper for the Kephal ZUI desktop";
+        homepage = "https://github.com/Viking602/Kephal";
+        license = lib.licenses.mit;
+        mainProgram = "kephal-zui-tray";
+        platforms = lib.platforms.linux;
+      };
+    }
+  );
+
   # CEF is a large external runtime. Reuse an existing 158 runtime when the
   # user has one (Kephal's normal installation keeps it under ~/.kephal), and
   # let CEF_PATH override the discovery.
@@ -299,6 +342,7 @@ let
 
       makeWrapper "$out/bin/kephal-gui" "$out/bin/kephal-zui" \
         --prefix PATH : ${lib.makeBinPath runtimeTools} \
+        ${lib.optionalString isLinux "--set KEPHAL_ZUI_TRAY_HELPER ${trayHelper}/bin/kephal-zui-tray"} \
         ${lib.optionalString isLinux "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}"} \
         --run '${cefDiscovery}'
 
@@ -313,7 +357,8 @@ let
     passthru = {
       inherit daemon gui browserEngine;
       runtimeLibraries = runtimeLibraries;
-    };
+    }
+    // lib.optionalAttrs isLinux { inherit trayHelper; };
 
     meta = {
       description = "Experimental ZUI and Vulkan desktop for the Kephal multi-agent workbench";
