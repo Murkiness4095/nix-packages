@@ -12,6 +12,7 @@
   droidloom = ./droidloom.nix;
   flclash = ./flclash.nix;
   honk-core = ./honk-core.nix;
+  sing-box-app = ./sing-box-app.nix;
   steam-aarch64 = {
     imports = [
       (inputs.steam-aarch64-source + "/module.nix")

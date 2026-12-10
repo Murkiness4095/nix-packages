@@ -99,6 +99,19 @@ let
         && lib.hasInfix "native_api" generated
         && lib.hasInfix "ui:" generated;
     };
+    sing-box-app = {
+      system = "x86_64-linux";
+      option = [
+        "programs"
+        "sing-box-app"
+      ];
+      extraCheck =
+        config: _:
+        builtins.elem "multi-user.target" config.systemd.services.sing-box-daemon.wantedBy
+        && builtins.any (
+          package: package.outPath == config.programs.sing-box-app.package.outPath
+        ) config.systemd.packages;
+    };
     steam-aarch64 = {
       system = "aarch64-linux";
       option = [
