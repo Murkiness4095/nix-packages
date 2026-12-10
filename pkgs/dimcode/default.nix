@@ -10,32 +10,38 @@
 let
   sources = builtins.fromJSON (builtins.readFile ./sources.json);
   inherit (sources) version;
-  platforms = [ "x86_64-linux" ];
-  src = pkgs.fetchurl {
-    url = "https://github.com/arcships/dim/releases/download/v${sources.version}/dimcode-linux-x64-${sources.version}.tar.gz";
-    hash = sources.hashes.x86_64-linux;
+  archives = {
+    x86_64-linux = "dimcode-linux-x64";
+    aarch64-linux = "dimcode-linux-arm64";
+    aarch64-darwin = "dimcode-darwin-arm64";
   };
+  platforms = builtins.attrNames archives;
 in
 lib.optionalAttrs (builtins.elem system platforms) {
   packages.dimcode = pkgs.stdenv.mkDerivation {
     pname = "dimcode";
-    inherit version src;
+    inherit version;
 
-    nativeBuildInputs = [ pkgs.autoPatchelfHook ];
-    buildInputs = [ pkgs.stdenv.cc.cc.lib ];
+    src = pkgs.fetchurl {
+      url = "https://github.com/arcships/dim/releases/download/v${version}/${archives.${system}}-${version}.tar.gz";
+      hash = sources.hashes.${system};
+    };
 
-    sourceRoot = "dimcode-linux-x64";
+    nativeBuildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.autoPatchelfHook ];
+    buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.stdenv.cc.cc.lib ];
+
+    sourceRoot = archives.${system};
 
     installPhase = ''
       runHook preInstall
 
-      mkdir -p $out/bin $out/plugins
+      mkdir -p $out/bin $out/plugins $out/share/licenses/dimcode
       cp -r bin/. $out/bin/
       cp -r plugins/. $out/plugins/
       cp default-plugins.json $out/
 
-      install -Dm644 LICENSE $out/share/licenses/dimcode/LICENSE
-      install -Dm644 NOTICE $out/share/licenses/dimcode/NOTICE
+      install -m644 LICENSE $out/share/licenses/dimcode/LICENSE
+      install -m644 NOTICE $out/share/licenses/dimcode/NOTICE
       cp -r licenses/. $out/share/licenses/dimcode/
 
       runHook postInstall
