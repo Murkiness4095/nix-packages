@@ -214,6 +214,7 @@ let
   gui = pkgs.stdenv.mkDerivation {
     pname = "kephal-gui";
     inherit version src;
+    patches = [ ./lossy-utf8.patch ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = guiBuildInputs;
