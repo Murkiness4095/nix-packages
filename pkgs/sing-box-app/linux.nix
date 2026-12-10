@@ -53,25 +53,41 @@ buildNpmPackage (finalAttrs: {
   };
 
   postPatch = ''
-    rmdir dashboard
-    ln -s ${dashboard} dashboard
+      rmdir dashboard
+      ln -s ${dashboard} dashboard
 
-    substituteInPlace build/sing-box-daemon.service \
-      --replace-fail /opt/sing-box $out/opt/sing-box-app
+      substituteInPlace build/sing-box-daemon.service \
+        --replace-fail /opt/sing-box $out/opt/sing-box-app
 
-    substituteInPlace scripts/generate.ts \
-      --replace-fail \
-        'const bufExecutable = ' \
-        'const bufExecutable = "${lib.getExe buf}";'
+      substituteInPlace scripts/generate.ts \
+        --replace-fail \
+          'const bufExecutable = ' \
+          'const bufExecutable = "${lib.getExe buf}";'
 
-    substituteInPlace scripts/sing-box.ts \
-      --replace-fail \
-        'findBoxDirectory(): string {' \
-        'findBoxDirectory(): string { return "${sing-box.src}";'
+      substituteInPlace scripts/sing-box.ts \
+        --replace-fail \
+          'findBoxDirectory(): string {' \
+          'findBoxDirectory(): string { return "${sing-box.src}";'
 
-    # https://github.com/electron/electron/issues/31121
-    substituteInPlace src/main/{repair,resources,trayMenu}.ts \
-      --replace-fail process.resourcesPath "\"$out/opt/sing-box-app/resources\""
+      # https://github.com/electron/electron/issues/31121
+      substituteInPlace src/main/{repair,resources,trayMenu}.ts \
+        --replace-fail process.resourcesPath "\"$out/opt/sing-box-app/resources\""
+
+      # `nix run` cannot install a system service. Let the wrapper point the
+      # client at a per-user daemon instead, and let the service probe report it
+      # as running rather than "not installed".
+      substituteInPlace src/main/daemon.ts \
+        --replace-fail \
+          'const socketPath = developmentSwitchValue("daemon-socket") || defaultSocketPath;' \
+          'const socketPath = process.env.SING_BOX_DAEMON_SOCKET || developmentSwitchValue("daemon-socket") || defaultSocketPath;'
+
+      substituteInPlace src/main/repair.ts \
+        --replace-fail \
+          'export async function probeService(): Promise<ServiceProbeResult> {' \
+          'export async function probeService(): Promise<ServiceProbeResult> {
+    if (process.platform === "linux" && process.env.SING_BOX_APP_USER_DAEMON === "1") {
+      return "running";
+    }'
   '';
 
   npmDeps = null;
@@ -145,7 +161,27 @@ buildNpmPackage (finalAttrs: {
     makeWrapper ${lib.getExe electron} $out/bin/sing-box-app \
       --inherit-argv0 \
       --set-default ELECTRON_FORCE_IS_PACKAGED 1 \
-      --add-flag $out/opt/sing-box-app/resources/app.asar
+      --add-flag $out/opt/sing-box-app/resources/app.asar \
+      --run '
+        if [ ! -S /run/sing-box.socket ] && [ -z "''${SING_BOX_DAEMON_SOCKET:-}" ]; then
+          runtime_dir="''${XDG_RUNTIME_DIR:-/tmp}/sing-box-app"
+          state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/sing-box-daemon"
+          mkdir -p "$runtime_dir" "$state_dir"
+          chmod 700 "$runtime_dir" "$state_dir"
+          export SING_BOX_DAEMON_SOCKET="$runtime_dir/sing-box.socket"
+          if [ ! -S "$SING_BOX_DAEMON_SOCKET" ]; then
+            ${placeholder "out"}/opt/sing-box-app/resources/daemon/sing-box-daemon run \
+              --socket "$SING_BOX_DAEMON_SOCKET" --working-directory "$state_dir" &
+            for _ in $(seq 1 50); do
+              [ -S "$SING_BOX_DAEMON_SOCKET" ] && break
+              sleep 0.1
+            done
+          fi
+          if [ -S "$SING_BOX_DAEMON_SOCKET" ]; then
+            export SING_BOX_APP_USER_DAEMON=1
+          fi
+        fi
+      '
 
     for i in 512x512 1024x1024; do
       install -Dm644 resources/icons/$i.png $out/share/icons/hicolor/$i/sing-box.png
