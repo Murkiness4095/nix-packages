@@ -7,48 +7,76 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-09";
-  rev = "2002d81909f3c5f8e188541a5472f25160ebbec1";
-  platforms = [ "x86_64-linux" ];
+  version = "0-unstable-2026-12-10";
+  rev = "89613c6d3b989f01f744548d42295f8788ef5d15";
+  platforms = [
+    "x86_64-linux"
+    "aarch64-linux"
+    "aarch64-darwin"
+  ];
   isLinux = pkgs.stdenv.hostPlatform.isLinux;
 
   src = pkgs.fetchFromGitHub {
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-kkpR5cbdEG0G5Vko59kPUkKAOzSIhVm+kdAewWKXlaE=";
+    hash = "sha256-whJxhyNwrxo6YKlRN7Eu8ePar5ZlbK5jyzzaRKeDIEw=";
   };
 
-  # feat/zui-gui pins this release in gui/build.zig.zon. Zig's package manager
-  # reads the archive from its global cache, so Nix provides it without network.
+  # gui/build.zig.zon pins this release. Zig's package manager reads the
+  # archive from its global cache, so Nix provides it without network access.
   zuiSrc = pkgs.fetchurl {
     url = "https://github.com/bintis/zui/releases/download/v0.1.2/zui-0.1.2.tar.gz";
     hash = "sha256-FbU71BueriMC8pHZHjN4ggMaVQBl/0N7hMRnPVIyFyc=";
   };
   zuiCacheName = "zui-0.1.2-lz4cWg_xBgDAeL_AJpaTCToS5zYT9FDR2eWo7lykMZAq.tar.gz";
 
-  guiBuildInputs = with pkgs; [
-    fontconfig
-    freetype
-    harfbuzz
-    libX11
-    libxkbcommon
-    vulkan-loader
-    wayland
+  # Keep Zig's caches inside the build directory: $HOME is not writable in the
+  # Nix sandbox.
+  zigCache = ''
+    export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-global-cache"
+    export ZIG_LOCAL_CACHE_DIR="$TMPDIR/zig-local-cache"
+    mkdir -p "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
+  '';
+
+  guiBuildInputs =
+    with pkgs;
+    [
+      freetype
+      harfbuzz
+    ]
+    ++ lib.optionals isLinux [
+      fontconfig
+      libX11
+      libxkbcommon
+      vulkan-loader
+      wayland
+    ];
+
+  guiNativeBuildInputs = with pkgs; [
+    pkg-config
+    vulkan-headers
+    wayland-protocols
+    zig
   ];
 
-  # The ZUI GUI loads graphics and windowing libraries dynamically.
-  guiRuntimeLibraries = with pkgs; [
-    fontconfig
-    freetype
-    harfbuzz
-    libX11
-    libxkbcommon
-    vulkan-loader
-    wayland
-  ];
+  guiSearchPrefixes =
+    with pkgs;
+    [
+      freetype
+      harfbuzz
+    ]
+    ++ lib.optionals isLinux [
+      libX11
+      libxkbcommon
+      vulkan-loader
+      wayland
+    ];
+  guiSearchFlags = lib.concatMapStringsSep " " (pkg: "--search-prefix ${pkg}") guiSearchPrefixes;
 
-  # Direct shared-object dependencies of the Spotify CEF 158 runtime.
+  # Direct shared-object dependencies of the CEF 158 runtime. The runtime is
+  # supplied at run time (CEF_PATH or Kephal's browser-engine cache), so its
+  # libraries must be on the wrapper's search path.
   cefRuntimeLibraries = with pkgs; [
     cups
     dbus
@@ -65,6 +93,19 @@ let
     stdenv.cc.cc.lib
     udev
   ];
+  guiRuntimeLibraries =
+    with pkgs;
+    [
+      freetype
+      harfbuzz
+    ]
+    ++ lib.optionals isLinux [
+      fontconfig
+      libX11
+      libxkbcommon
+      vulkan-loader
+      wayland
+    ];
   runtimeLibraries = lib.optionals isLinux (guiRuntimeLibraries ++ cefRuntimeLibraries);
 
   cefAdditionalRuntimeLibraryFiles = [
@@ -103,23 +144,28 @@ let
     startupWMClass = "kephal";
   };
 
-  backend = pkgs.buildGoModule {
-    pname = "kephal-zui-backend";
+  daemon = pkgs.stdenv.mkDerivation {
+    pname = "kephal-zui-daemon";
     inherit version src;
-    modRoot = "backend";
-    vendorHash = "sha256-75ieKH+kbQJhCTRqDFqZkYwFMp7RikRyr/P3AgZ/mfA=";
-    subPackages = [ "cmd/kephal" ];
-    # CEF's Linux zygote fails to boot from the Go host, and the engine is
-    # already unsandboxed. Keep the stable package's tested workaround.
-    patches = [ ../kephal/cef-no-zygote.patch ];
-    env.CGO_ENABLED = 0;
-    env.GOWORK = "off";
-    doCheck = false;
+    patches = [ ./zig-0.17-linux.patch ];
 
-    postPatch = ''
-      # The CUA installer hardcodes /bin/bash, which does not exist on NixOS.
-      substituteInPlace backend/internal/cua/installer.go \
-        --replace-fail '/bin/bash' 'bash'
+    nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
+    buildInputs = [ pkgs.curl ];
+
+    dontConfigure = true;
+    buildPhase = ''
+      runHook preBuild
+      ${zigCache}
+      (
+        cd daemon
+        zig build -Doptimize=ReleaseFast --search-prefix ${pkgs.curl}
+      )
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 daemon/zig-out/bin/kephal "$out/bin/kephal"
+      runHook postInstall
     '';
 
     meta = {
@@ -131,34 +177,69 @@ let
     };
   };
 
+  browserEngine = pkgs.stdenv.mkDerivation {
+    pname = "kephal-zui-browser-engine";
+    inherit version src;
+
+    nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
+
+    dontConfigure = true;
+    buildPhase = ''
+      runHook preBuild
+      ${zigCache}
+      (
+        cd browser-engine
+        zig build -Doptimize=ReleaseFast
+      )
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 browser-engine/zig-out/bin/kephal-browser-engine \
+        "$out/bin/kephal-browser-engine"
+      install -Dm755 browser-engine/zig-out/bin/kephal-browser-engine-helper \
+        "$out/bin/kephal-browser-engine-helper"
+      runHook postInstall
+    '';
+
+    meta = {
+      description = "Pure-Zig CEF 158 browser engine sidecar for Kephal";
+      homepage = "https://github.com/Viking602/Kephal";
+      license = lib.licenses.mit;
+      platforms = platforms;
+    };
+  };
+
   gui = pkgs.stdenv.mkDerivation {
     pname = "kephal-gui";
     inherit version src;
 
-    nativeBuildInputs = with pkgs; [
-      pkg-config
-      vulkan-headers
-      wayland-protocols
-      zig
-    ];
+    nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = guiBuildInputs;
-    patches = [ ./lossy-utf8.patch ];
 
-    zigBuildFlags = [
-      "-Dfreetype-prefix=${lib.getDev pkgs.freetype}"
-      "-Dharfbuzz-prefix=${lib.getDev pkgs.harfbuzz}"
-    ];
-
-    preBuild = ''
+    dontConfigure = true;
+    buildPhase = ''
+      runHook preBuild
+      ${zigCache}
       mkdir -p "$ZIG_GLOBAL_CACHE_DIR/p"
       cp ${zuiSrc} "$ZIG_GLOBAL_CACHE_DIR/p/${zuiCacheName}"
       export ZUI_VULKAN_INCLUDE="${pkgs.vulkan-headers}/include"
-      cd gui
+      (
+        cd gui
+        zig build gui -Doptimize=ReleaseSafe \
+          -Dfreetype-prefix=${lib.getDev pkgs.freetype} \
+          -Dharfbuzz-prefix=${lib.getDev pkgs.harfbuzz} \
+          ${guiSearchFlags}
+      )
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 gui/zig-out/bin/kephal-gui "$out/bin/kephal-gui"
+      runHook postInstall
     '';
 
     enableParallelBuilding = true;
-    # The upstream suite includes live GPU, display and Go-daemon tests.
-    doCheck = false;
 
     meta = {
       description = "Pure-Zig Vulkan GUI for Kephal";
@@ -168,6 +249,23 @@ let
       platforms = platforms;
     };
   };
+
+  # CEF is a large external runtime. Reuse an existing 158 runtime when the
+  # user has one (Kephal's normal installation keeps it under ~/.kephal), and
+  # let CEF_PATH override the discovery.
+  cefDiscovery = lib.optionalString isLinux ''
+    if [ -z "''${CEF_PATH:-}" ]; then
+      cef_dir=""
+      for candidate in "$HOME"/.kephal/browser-engine/*/"Kephal Browser Engine" "$HOME"/.cache/kephal/cef/*/*; do
+        if [ -f "$candidate/libcef.so" ]; then
+          cef_dir="$candidate"
+        fi
+      done
+      if [ -n "$cef_dir" ]; then
+        export CEF_PATH="$cef_dir"
+      fi
+    fi
+  '';
 
   kephal-zui = pkgs.stdenv.mkDerivation {
     pname = "kephal-zui";
@@ -180,16 +278,21 @@ let
     installPhase = ''
       runHook preInstall
 
-      mkdir -p "$out/bin" "$out/libexec" \
+      mkdir -p "$out/bin/Kephal Browser Engine" \
         "$out/share/applications" \
         "$out/share/icons/hicolor/scalable/apps"
 
-      ln -s ${backend}/bin/kephal "$out/libexec/kephal"
+      install -Dm755 ${daemon}/bin/kephal "$out/bin/kephal"
+      install -Dm755 ${gui}/bin/kephal-gui "$out/bin/kephal-gui"
+      install -Dm755 ${browserEngine}/bin/kephal-browser-engine \
+        "$out/bin/Kephal Browser Engine/kephal-browser-engine"
+      install -Dm755 ${browserEngine}/bin/kephal-browser-engine-helper \
+        "$out/bin/Kephal Browser Engine/kephal-browser-engine-helper"
 
-      makeWrapper ${gui}/bin/kephal-gui "$out/bin/kephal-zui" \
-        --add-flags "--daemon-exe $out/libexec/kephal" \
+      makeWrapper "$out/bin/kephal-gui" "$out/bin/kephal-zui" \
         --prefix PATH : ${lib.makeBinPath runtimeTools} \
-        --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}
+        ${lib.optionalString isLinux "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}"} \
+        --run '${cefDiscovery}'
 
       install -Dm644 ${src}/assets/brand/mark-color-ondark.svg \
         "$out/share/icons/hicolor/scalable/apps/kephal-zui.svg"
@@ -200,7 +303,7 @@ let
     '';
 
     passthru = {
-      inherit backend gui;
+      inherit daemon gui browserEngine;
       runtimeLibraries = runtimeLibraries;
     };
 
@@ -241,21 +344,22 @@ lib.optionalAttrs (builtins.elem system platforms) {
         fi
       done
 
-      test -x ${gui}/bin/kephal-gui
-      test -x ${backend}/bin/kephal
       test -x ${kephal-zui}/bin/kephal-zui
-      test -x ${kephal-zui}/libexec/kephal
+      test -x ${kephal-zui}/bin/kephal
+      test -x ${kephal-zui}/bin/kephal-gui
+      test -x "${kephal-zui}/bin/Kephal Browser Engine/kephal-browser-engine"
+      test -x "${kephal-zui}/bin/Kephal Browser Engine/kephal-browser-engine-helper"
       test -s ${kephal-zui}/share/applications/kephal-zui.desktop
       test -s ${kephal-zui}/share/icons/hicolor/scalable/apps/kephal-zui.svg
       grep -qx 'Exec=kephal-zui %U' ${kephal-zui}/share/applications/kephal-zui.desktop
       grep -qx 'Icon=kephal-zui' ${kephal-zui}/share/applications/kephal-zui.desktop
       grep -qx 'StartupWMClass=kephal' ${kephal-zui}/share/applications/kephal-zui.desktop
 
-      output=$(${kephal-zui}/libexec/kephal --help 2>&1)
-      case "$output" in
-        *"Usage of gui:"*) ;;
+      version=$(${kephal-zui}/bin/kephal --version)
+      case "$version" in
+        "kephal 0.2.0-zig"*) ;;
         *)
-          printf 'unexpected Kephal ZUI daemon --help output:\n%s\n' "$output" >&2
+          printf 'unexpected Kephal ZUI daemon version output:\n%s\n' "$version" >&2
           exit 1
           ;;
       esac

@@ -1,0 +1,73 @@
+diff --git a/daemon/build.zig b/daemon/build.zig
+index da3a2d8..0effa16 100644
+--- a/daemon/build.zig
++++ b/daemon/build.zig
+@@ -32,7 +32,7 @@ pub fn build(b: *std.Build) void {
+         for ([_][]const u8{ "advapi32", "ws2_32", "winhttp", "shell32", "ole32" }) |lib| {
+             daemon_mod.linkSystemLibrary(lib, .{});
+         }
+-    } else if (os_tag == .macos) {
++    } else if (os_tag != .windows) {
+         daemon_mod.linkSystemLibrary("curl", .{});
+     }
+ 
+diff --git a/daemon/src/pty/location.zig b/daemon/src/pty/location.zig
+index cc7022c..f9b649b 100644
+--- a/daemon/src/pty/location.zig
++++ b/daemon/src/pty/location.zig
+@@ -1103,8 +1103,10 @@ fn queryProcessCwd(pid: i32, out_buf: []u8) []const u8 {
+         return out_buf[0..n];
+     } else if (builtin.os.tag == .linux) {
+         var path_z: [64]u8 = undefined;
+-        const p = std.fmt.bufPrintZ(&path_z, "/proc/{d}/cwd", .{pid}) catch return "";
+-        const n = std.c.readlink(p.ptr, out_buf.ptr, out_buf.len);
++        const p = std.fmt.bufPrint(&path_z, "/proc/{d}/cwd", .{pid}) catch return "";
++        if (p.len == path_z.len) return "";
++        path_z[p.len] = 0;
++        const n = std.c.readlink(path_z[0..p.len :0].ptr, out_buf.ptr, out_buf.len);
+         return if (n > 0) out_buf[0..@intCast(n)] else "";
+     }
+     return "";
+@@ -1143,8 +1145,10 @@ fn queryProcessCommandLine(pid: i32, out_buf: []u8) []const u8 {
+         return out_buf[0..out_len];
+     } else if (builtin.os.tag == .linux) {
+         var path_z: [64]u8 = undefined;
+-        const p = std.fmt.bufPrintZ(&path_z, "/proc/{d}/cmdline", .{pid}) catch return "";
+-        const fd = std.c.open(p.ptr, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
++        const p = std.fmt.bufPrint(&path_z, "/proc/{d}/cmdline", .{pid}) catch return "";
++        if (p.len == path_z.len) return "";
++        path_z[p.len] = 0;
++        const fd = std.c.open(path_z[0..p.len :0].ptr, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
+         if (fd < 0) return "";
+         defer _ = std.c.close(fd);
+         const n = std.c.read(fd, out_buf.ptr, out_buf.len);
+diff --git a/shared/src/transport_unix.zig b/shared/src/transport_unix.zig
+index e32710c..88d8d39 100644
+--- a/shared/src/transport_unix.zig
++++ b/shared/src/transport_unix.zig
+@@ -92,11 +92,20 @@ pub const Listener = struct {
+ 
+         // Create private 0700 socket parent directory if needed.
+         _ = std.c.mkdir(dir_z.ptr, 0o700);
+-        // Verify ownership and 0700 permissions via fstatat(SYMLINK_NOFOLLOW).
+-        var st: std.c.Stat = undefined;
+-        if (std.c.fstatat(std.c.AT.FDCWD, dir_z.ptr, &st, std.c.AT.SYMLINK_NOFOLLOW) != 0) return error.SocketDirUnavailable;
+-        if ((st.mode & std.c.S.IFMT) != std.c.S.IFDIR or (st.mode & 0o777) != 0o700 or st.uid != uid) {
+-            return error.InsecureSocketDir;
++        // Verify ownership and 0700 permissions without following symlinks.
++        // std.c.fstatat is unavailable on Linux in Zig 0.17, so Linux uses statx.
++        if (builtin.os.tag == .linux) {
++            var st: std.os.linux.Statx = undefined;
++            if (std.os.linux.statx(std.c.AT.FDCWD, dir_z.ptr, std.c.AT.SYMLINK_NOFOLLOW, .{ .TYPE = true, .MODE = true, .UID = true }, &st) != 0) return error.SocketDirUnavailable;
++            if ((st.mode & std.os.linux.S.IFMT) != std.os.linux.S.IFDIR or (st.mode & 0o777) != 0o700 or st.uid != uid) {
++                return error.InsecureSocketDir;
++            }
++        } else {
++            var st: std.c.Stat = undefined;
++            if (std.c.fstatat(std.c.AT.FDCWD, dir_z.ptr, &st, std.c.AT.SYMLINK_NOFOLLOW) != 0) return error.SocketDirUnavailable;
++            if ((st.mode & std.c.S.IFMT) != std.c.S.IFDIR or (st.mode & 0o777) != 0o700 or st.uid != uid) {
++                return error.InsecureSocketDir;
++            }
+         }
+ 
+         const sock_path = try socketPath(a, uid, data_dir);
