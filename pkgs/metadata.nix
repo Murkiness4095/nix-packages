@@ -43,6 +43,12 @@
     checkLauncher = true;
   };
 
+  dimcode = {
+    platforms = [ "x86_64-linux" ];
+    updates = null;
+    checkLauncher = true;
+  };
+
   doona-web = {
     platforms = [
       "x86_64-linux"
