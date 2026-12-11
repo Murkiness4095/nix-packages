@@ -214,6 +214,72 @@ def update_librewolf(path, probe=False):
     path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
 
 
+def libreoffice_version_key(version):
+    return tuple(int(part) for part in version.split("."))
+
+
+def update_libreoffice(path, probe=False):
+    index = run(
+        "curl",
+        "-fsSL",
+        "--retry",
+        "2",
+        "--retry-all-errors",
+        "--max-time",
+        "30",
+        "https://download.documentfoundation.org/libreoffice/stable/",
+    )
+    versions = {
+        match[1]
+        for line in index.splitlines()
+        if (match := re.search(r'href="(\d+\.\d+\.\d+)/"', line))
+    }
+    if not versions:
+        raise ValueError("No LibreOffice stable release found")
+    version = max(versions, key=libreoffice_version_key)
+    if release_on_hold("libreoffice", version, probe=probe):
+        return
+    current = json.loads(path.read_text())
+    if libreoffice_version_key(version) < libreoffice_version_key(current["version"]):
+        return
+    base = "https://download.documentfoundation.org/libreoffice/stable"
+    artifacts = {
+        "x86_64-linux": ("x86_64", f"LibreOffice_{version}_Linux_x86-64_deb.tar.gz"),
+        "aarch64-linux": ("aarch64", f"LibreOffice_{version}_Linux_aarch64_deb.tar.gz"),
+    }
+    missing = []
+    for system, (arch, name) in artifacts.items():
+        try:
+            listing = run(
+                "curl", "-fsSL", "--retry", "2", "--retry-all-errors", "--max-time", "30",
+                f"{base}/{version}/deb/{arch}/",
+            )
+        except subprocess.CalledProcessError:
+            listing = ""
+        if name not in listing:
+            missing.append(system)
+    if missing:
+        wait_for_assets(probe, f"Waiting for {version} assets: {', '.join(missing)}")
+        return
+    if version == current["version"] and probe:
+        return
+    if version != current["version"]:
+        require_update(probe)
+    hashes = {}
+    for system, (arch, name) in artifacts.items():
+        published = run(
+            "curl", "-fsSL", "--retry", "2", "--retry-all-errors", "--max-time", "30",
+            f"{base}/{version}/deb/{arch}/{name}.sha256",
+        )
+        match = re.fullmatch(r"([0-9a-f]{64})\s+\*?(.+)", published.strip())
+        if not match or match[2] != name:
+            raise ValueError(f"Unexpected SHA-256 for {name}: {published!r}")
+        hashes[system] = "sha256-" + base64.b64encode(bytes.fromhex(match[1])).decode()
+    if version == current["version"] and hashes == current["hashes"]:
+        return
+    path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
+
+
 def update_dengshell(path, probe=False):
     release = latest("BitsFlowCloud/DengShell")
     tag = release["tag_name"]
@@ -576,6 +642,7 @@ def targets():
         "helium",
         "honk-core",
         "librewolf",
+        "libreoffice",
         "onekey-wallet",
         "steam-aarch64",
     }
@@ -610,6 +677,8 @@ def main(package, probe=False):
         update_helium(Path("pkgs/helium/sources.json"), probe)
     elif package == "librewolf":
         update_librewolf(Path("pkgs/librewolf/sources.json"), probe)
+    elif package == "libreoffice":
+        update_libreoffice(Path("pkgs/libreoffice/sources.json"), probe)
     elif package in BINARY_RELEASES:
         update_binary(package, Path("pkgs") / package / "sources.json", probe)
     else:

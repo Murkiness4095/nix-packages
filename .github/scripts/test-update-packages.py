@@ -48,6 +48,66 @@ class UpdateTests(unittest.TestCase):
             update(path)
             self.assertEqual(json.loads(path.read_text())["version"], "162.0-1")
 
+    def test_libreoffice_tracks_stable_index_and_platform_hashes(self):
+        update = updater["update_libreoffice"]
+        index = "\n".join(
+            f'<a href="{version}/">{version}/</a>'
+            for version in ("25.8.7", "26.8.3", "26.2.7")
+        )
+        arch = {"x86_64-linux": "x86_64", "aarch64-linux": "aarch64"}
+        names = {
+            "x86_64-linux": "LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz",
+            "aarch64-linux": "LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz",
+        }
+        hex_hashes = {system: f"{index:02x}" * 32 for index, system in enumerate(names, 1)}
+        hashes = {
+            system: "sha256-" + base64.b64encode(bytes.fromhex(value)).decode()
+            for system, value in hex_hashes.items()
+        }
+
+        def fake_run(*args):
+            url = args[-1]
+            if url.endswith("/stable/"):
+                return index
+            for system, name in names.items():
+                if url.endswith(f"/{name}.sha256"):
+                    return f"{hex_hashes[system]}  {name}"
+                if url.endswith(f"/deb/{arch[system]}/"):
+                    return name
+            raise AssertionError(url)
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(update.__globals__, run=fake_run):
+            path = Path(directory) / "sources.json"
+            old = {"version": "26.8.2", "hashes": dict.fromkeys(hashes, "sha256-old")}
+            path.write_text(json.dumps(old))
+            with self.assertRaises(updater["UpdateAvailable"]):
+                update(path, probe=True)
+            self.assertEqual(json.loads(path.read_text()), old)
+            update(path)
+            self.assertEqual(
+                json.loads(path.read_text()),
+                {"version": "26.8.3", "hashes": hashes},
+            )
+
+    def test_libreoffice_waits_for_both_platform_assets(self):
+        update = updater["update_libreoffice"]
+        index = '<a href="26.8.3/">26.8.3/</a>'
+
+        def fake_run(*args):
+            url = args[-1]
+            if url.endswith("/stable/"):
+                return index
+            if "aarch64" in url:
+                return "<html>nothing published yet</html>"
+            return "LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz"
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(update.__globals__, run=fake_run):
+            path = Path(directory) / "sources.json"
+            path.write_text(json.dumps({"version": "26.8.2", "hashes": {}}))
+            with self.assertRaisesRegex(updater["UpdateDeferred"], "aarch64-linux"):
+                update(path, probe=True)
+            self.assertEqual(json.loads(path.read_text())["version"], "26.8.2")
+
 
     def test_binary_update_ignores_downgrades_and_detects_reuploads(self):
         update = updater["update_binary"]

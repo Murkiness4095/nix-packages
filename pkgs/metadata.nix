@@ -136,6 +136,16 @@
     linuxDesktop = "kephal-zui";
   };
 
+  libreoffice = {
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+    updates = "custom";
+    checkLauncher = true;
+    linuxDesktop = "libreoffice-startcenter";
+  };
+
   librewolf = {
     platforms = [
       "x86_64-linux"

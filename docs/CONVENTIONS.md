@@ -92,6 +92,7 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 | HyPrism | AppImage | — | DMG |
 | OMP Studio | AppImage | 上游仅提供远程运行环境 | DMG |
 | Brave Origin | DEB | DEB | DMG |
+| LibreOffice | DEB | DEB | — |
 | LibreWolf | AppImage | AppImage | DMG |
 | Meatshell | tar.gz | tar.gz | — |
 | Shotori | tar.gz | tar.gz | — |
