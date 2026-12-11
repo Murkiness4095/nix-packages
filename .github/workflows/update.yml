@@ -40,6 +40,7 @@ jobs:
         with:
           ref: ${{ steps.tip.outputs.sha }}
           persist-credentials: false
+      - uses: cachix/install-nix-action@v31
       - id: probe
         env:
           GH_TOKEN: ${{ github.token }}
