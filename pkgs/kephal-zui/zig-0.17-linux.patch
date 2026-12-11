@@ -1,73 +1,51 @@
-diff --git a/daemon/build.zig b/daemon/build.zig
-index da3a2d8..0effa16 100644
---- a/daemon/build.zig
-+++ b/daemon/build.zig
-@@ -32,7 +32,7 @@ pub fn build(b: *std.Build) void {
-         for ([_][]const u8{ "advapi32", "ws2_32", "winhttp", "shell32", "ole32" }) |lib| {
-             daemon_mod.linkSystemLibrary(lib, .{});
-         }
--    } else if (os_tag == .macos) {
-+    } else if (os_tag != .windows) {
-         daemon_mod.linkSystemLibrary("curl", .{});
-     }
+diff --git a/daemon/src/providers/providers.zig b/daemon/src/providers/providers.zig
+index 3431b4b..88a1b86 100644
+--- a/daemon/src/providers/providers.zig
++++ b/daemon/src/providers/providers.zig
+@@ -4,6 +4,7 @@
+ //! and Provider Quotas sync.
+ //! Replaces ~7,800 LOC of Go with ~100% feature parity and externalized static data!
+ const std = @import("std");
++const builtin = @import("builtin");
+ const assets = @import("assets");
+ const shared = @import("shared");
+ const http = @import("../net/http.zig");
+@@ -630,7 +631,9 @@ pub fn fetchProviderQuotasJsonAlloc(a: Allocator, data_dir: []const u8, settings
+     const mp_v = root_obj.get("model_providers") orelse return a.dupe(u8, "{\"providers\":{},\"updated_at\":0}");
+     if (mp_v != .array or mp_v.array.items.len == 0) return a.dupe(u8, "{\"providers\":{},\"updated_at\":0}");
  
-diff --git a/daemon/src/pty/location.zig b/daemon/src/pty/location.zig
-index cc7022c..f9b649b 100644
---- a/daemon/src/pty/location.zig
-+++ b/daemon/src/pty/location.zig
-@@ -1103,8 +1103,10 @@ fn queryProcessCwd(pid: i32, out_buf: []u8) []const u8 {
-         return out_buf[0..n];
-     } else if (builtin.os.tag == .linux) {
-         var path_z: [64]u8 = undefined;
--        const p = std.fmt.bufPrintZ(&path_z, "/proc/{d}/cwd", .{pid}) catch return "";
--        const n = std.c.readlink(p.ptr, out_buf.ptr, out_buf.len);
-+        const p = std.fmt.bufPrint(&path_z, "/proc/{d}/cwd", .{pid}) catch return "";
-+        if (p.len == path_z.len) return "";
-+        path_z[p.len] = 0;
-+        const n = std.c.readlink(path_z[0..p.len :0].ptr, out_buf.ptr, out_buf.len);
-         return if (n > 0) out_buf[0..@intCast(n)] else "";
-     }
-     return "";
-@@ -1143,8 +1145,10 @@ fn queryProcessCommandLine(pid: i32, out_buf: []u8) []const u8 {
-         return out_buf[0..out_len];
-     } else if (builtin.os.tag == .linux) {
-         var path_z: [64]u8 = undefined;
--        const p = std.fmt.bufPrintZ(&path_z, "/proc/{d}/cmdline", .{pid}) catch return "";
--        const fd = std.c.open(p.ptr, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
-+        const p = std.fmt.bufPrint(&path_z, "/proc/{d}/cmdline", .{pid}) catch return "";
-+        if (p.len == path_z.len) return "";
-+        path_z[p.len] = 0;
-+        const fd = std.c.open(path_z[0..p.len :0].ptr, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
-         if (fd < 0) return "";
-         defer _ = std.c.close(fd);
-         const n = std.c.read(fd, out_buf.ptr, out_buf.len);
-diff --git a/shared/src/transport_unix.zig b/shared/src/transport_unix.zig
-index e32710c..88d8d39 100644
---- a/shared/src/transport_unix.zig
-+++ b/shared/src/transport_unix.zig
-@@ -92,11 +92,20 @@ pub const Listener = struct {
+-    var env = (std.process.Environ{ .block = .global }).createMap(a) catch return a.dupe(u8, "{\"providers\":{},\"updated_at\":0}");
++    var env = (std.process.Environ{
++        .block = if (builtin.os.tag == .windows) .global else .{ .slice = std.mem.span(std.c.environ) },
++    }).createMap(a) catch return a.dupe(u8, "{\"providers\":{},\"updated_at\":0}");
+     defer env.deinit();
  
-         // Create private 0700 socket parent directory if needed.
-         _ = std.c.mkdir(dir_z.ptr, 0o700);
--        // Verify ownership and 0700 permissions via fstatat(SYMLINK_NOFOLLOW).
--        var st: std.c.Stat = undefined;
--        if (std.c.fstatat(std.c.AT.FDCWD, dir_z.ptr, &st, std.c.AT.SYMLINK_NOFOLLOW) != 0) return error.SocketDirUnavailable;
--        if ((st.mode & std.c.S.IFMT) != std.c.S.IFDIR or (st.mode & 0o777) != 0o700 or st.uid != uid) {
--            return error.InsecureSocketDir;
-+        // Verify ownership and 0700 permissions without following symlinks.
-+        // std.c.fstatat is unavailable on Linux in Zig 0.17, so Linux uses statx.
-+        if (builtin.os.tag == .linux) {
-+            var st: std.os.linux.Statx = undefined;
-+            if (std.os.linux.statx(std.c.AT.FDCWD, dir_z.ptr, std.c.AT.SYMLINK_NOFOLLOW, .{ .TYPE = true, .MODE = true, .UID = true }, &st) != 0) return error.SocketDirUnavailable;
-+            if ((st.mode & std.os.linux.S.IFMT) != std.os.linux.S.IFDIR or (st.mode & 0o777) != 0o700 or st.uid != uid) {
-+                return error.InsecureSocketDir;
-+            }
-+        } else {
-+            var st: std.c.Stat = undefined;
-+            if (std.c.fstatat(std.c.AT.FDCWD, dir_z.ptr, &st, std.c.AT.SYMLINK_NOFOLLOW) != 0) return error.SocketDirUnavailable;
-+            if ((st.mode & std.c.S.IFMT) != std.c.S.IFDIR or (st.mode & 0o777) != 0o700 or st.uid != uid) {
-+                return error.InsecureSocketDir;
-+            }
-         }
- 
-         const sock_path = try socketPath(a, uid, data_dir);
+     var rb: shared.json_raw.RawBuilder = .{};
+diff --git a/daemon/src/relay/relay.zig b/daemon/src/relay/relay.zig
+index 751801a..04117e7 100644
+--- a/daemon/src/relay/relay.zig
++++ b/daemon/src/relay/relay.zig
+@@ -598,7 +598,9 @@ pub fn buildDirectCredQrUriAlloc(a: Allocator, cred: PeerCredential) ![]u8 {
+ fn effectiveHostNameAlloc(a: Allocator, configured: []const u8) ![]u8 {
+     const trimmed = std.mem.trim(u8, configured, " \t\r\n");
+     if (trimmed.len > 0) return a.dupe(u8, trimmed);
+-    var env = (std.process.Environ{ .block = .global }).createMap(a) catch return a.dupe(u8, "Kephal Host");
++    var env = (std.process.Environ{
++        .block = if (builtin.os.tag == .windows) .global else .{ .slice = std.mem.span(std.c.environ) },
++    }).createMap(a) catch return a.dupe(u8, "Kephal Host");
+     defer env.deinit();
+     const raw = if (builtin.os.tag == .windows)
+         (env.get("COMPUTERNAME") orelse env.get("HOSTNAME"))
+diff --git a/daemon/src/runtime/thread_lock.zig b/daemon/src/runtime/thread_lock.zig
+index 786a6f4..f1aa8bf 100644
+--- a/daemon/src/runtime/thread_lock.zig
++++ b/daemon/src/runtime/thread_lock.zig
+@@ -173,7 +173,7 @@ pub const FileLock = struct {
+             } else |_| {}
+             return .{ .handle = h, .path = full_path };
+         } else {
+-            const cpath = try a.dupeZ(u8, full_path);
++            const cpath = try a.dupeSentinel(u8, full_path, 0);
+             defer a.free(cpath);
+             const flags: std.c.O = .{ .ACCMODE = .RDWR, .CREAT = true, .CLOEXEC = true };
+             const fd = std.c.open(cpath.ptr, flags, @as(std.c.mode_t, 0o600));

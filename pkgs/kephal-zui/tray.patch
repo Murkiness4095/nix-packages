@@ -112,10 +112,10 @@ index 0000000..1125654
 +    }
 +};
 diff --git a/gui/src/desktop/desktop.zig b/gui/src/desktop/desktop.zig
-index 7722496..a190a94 100644
+index 3ec6c75..705227a 100644
 --- a/gui/src/desktop/desktop.zig
 +++ b/gui/src/desktop/desktop.zig
-@@ -762,6 +762,10 @@ pub const Desktop = struct {
+@@ -808,6 +808,10 @@ pub const Desktop = struct {
          d.c.requestFrame();
          try data.loadTab(d, tab);
      }
@@ -127,7 +127,7 @@ index 7722496..a190a94 100644
          if (mode == .models) return d.settingsTab(.model_providers);
          d.work.mode = mode;
 diff --git a/gui/src/main.zig b/gui/src/main.zig
-index 0925564..09375c3 100644
+index 37fb4ab..0f8b8c5 100644
 --- a/gui/src/main.zig
 +++ b/gui/src/main.zig
 @@ -27,6 +27,7 @@ const Opts = struct {
@@ -187,7 +187,7 @@ index 0925564..09375c3 100644
          if (ev == .resize or ev == .dpi_change) host.paintLiveResize();
      }
      fn frame(h: *Host) !kit.scene.Mode {
-@@ -628,6 +662,12 @@ pub fn main(init: std.process.Init) !void {
+@@ -623,6 +657,12 @@ pub fn main(init: std.process.Init) !void {
          host.wake_ready.store(true, .release);
      }
      profMark(host.window.frequency, "Desktop.connect+drain");

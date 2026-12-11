@@ -7,8 +7,8 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-10";
-  rev = "89613c6d3b989f01f744548d42295f8788ef5d15";
+  version = "0-unstable-2026-12-11";
+  rev = "31ee13f6422857bd0e049bb38bc8d09b5f023301";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-whJxhyNwrxo6YKlRN7Eu8ePar5ZlbK5jyzzaRKeDIEw=";
+    hash = "sha256-h7CGU2pAaHorgNVijwrPSvOrqCJDansn18aDUKxHyoM=";
   };
 
   # gui/build.zig.zon pins this release. Zig's package manager reads the
