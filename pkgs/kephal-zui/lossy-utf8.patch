@@ -1,6 +1,23 @@
+diff --git a/gui/src/core/editor_core.zig b/gui/src/core/editor_core.zig
+index 9ea2706..d4a5f79 100644
+--- a/gui/src/core/editor_core.zig
++++ b/gui/src/core/editor_core.zig
+@@ -750,7 +750,9 @@ fn wordAt(bytes: []const u8, at: usize) Range {
+     const base = paragraphStart(bytes, at);
+     const end = if (std.mem.findScalar(u8, bytes[at..], '\n')) |lf| at + lf else bytes.len;
+     const line = bytes[base..end];
+-    var words = unicode.wordBounds(line) catch unreachable;
++    // Invalid UTF-8 can only arrive from external text; keep caret movement
++    // safe by treating the byte at the caret as a one-byte word.
++    var words = unicode.wordBounds(line) catch return .{ .start = at, .end = @min(at + 1, bytes.len) };
+     var clusters = trustedGraphemes(line, 0);
+     var start = base;
+     while (words.next()) |_| {
+diff --git a/gui/src/ui/text.zig b/gui/src/ui/text.zig
+index ea7748f..e827f50 100644
 --- a/gui/src/ui/text.zig
 +++ b/gui/src/ui/text.zig
-@@ -18,6 +18,33 @@
+@@ -18,6 +18,34 @@ pub const FontSpec = struct {
      tnum: bool = false,
      liga: bool = true,
  };
@@ -31,10 +48,11 @@
 +    sanitizeUtf8InPlace(copy);
 +    return copy;
 +}
++
  const Key = struct { face: u16, glyph: u32, quarter: u16, synth: bool, oblique: bool };
  const Coverage = struct { base: u16, cp: u21, weight: FontWeight, italic: bool, mono: bool };
  pub const Glyph = struct { face_idx: u16, glyph_id: u32, rect: [4]u32, bearing: [2]f32, advance: f32, scale: f32, is_color: bool };
-@@ -269,14 +296,20 @@
+@@ -271,14 +299,20 @@ pub const Engine = struct {
          return e.shapeSingleLine(bytes, spec);
      }
      pub fn shapeSingleLine(e: *Engine, bytes: []const u8, spec: FontSpec) !ShapedLine {
@@ -57,86 +75,11 @@
          }
          e.inline_bytes.clearRetainingCapacity();
          e.inline_styles.clearRetainingCapacity();
-@@ -286,6 +319,7 @@
-             try e.inline_styles.append(e.a, .{ .end = e.inline_bytes.items.len, .spec = span.spec, .color = span.color });
-         }
-         if (e.inline_styles.items.len == 0) return e.shapeSingleLine("", spans[0].spec);
-+        sanitizeUtf8InPlace(e.inline_bytes.items);
-         return e.shaped(e.inline_bytes.items, e.inline_styles.items, null);
-     }
-     fn shaped(e: *Engine, bytes: []const u8, styles: []const Style, levels: ?[]const u8) !ShapedLine {
-@@ -496,22 +530,25 @@
-     }
- 
-     fn wrapLines(e: *Engine, a: A, bytes: []const u8, spec: FontSpec, max_width: f32, wrap: Wrap, ellipsis: bool) !Layout {
-+        const copy = try sanitizedUtf8(a, bytes);
-+        defer if (copy) |owned| a.free(owned);
-+        const text = copy orelse bytes;
-         var out = Layout{ .a = a, .metrics = .{ .ascent = 0, .descent = 0 }, .line_height = 0 };
-         errdefer out.deinit();
-         const limit = if (max_width > 0) max_width else std.math.inf(f32);
-         var start: usize = 0;
--        var iter = (try std.unicode.Utf8View.init(bytes)).iterator();
-+        var iter = (try std.unicode.Utf8View.init(text)).iterator();
-         while (true) {
--            var end = bytes.len;
-+            var end = text.len;
-             var next: ?usize = null;
-             while (iter.nextCodepointSlice()) |part| {
-                 if (!hardBreak(scalar(part))) continue;
-                 end = iter.i - part.len;
--                if (part[0] == '\r' and iter.i < bytes.len and bytes[iter.i] == '\n') iter.i += 1;
-+                if (part[0] == '\r' and iter.i < text.len and text[iter.i] == '\n') iter.i += 1;
-                 next = iter.i;
-                 break;
-             }
--            var para = try e.shapeSingleLine(bytes[start..end], spec);
-+            var para = try e.shapeSingleLine(text[start..end], spec);
-             defer para.deinit();
-             const stops = para.data.stops.items;
-             var first: usize = 0;
-@@ -554,12 +591,15 @@
-         return out;
-     }
-     pub fn measure(e: *Engine, bytes: []const u8, spec: FontSpec, max_width: f32) !Metrics {
--        var it = (try std.unicode.Utf8View.init(bytes)).iterator();
-+        const copy = try sanitizedUtf8(e.a, bytes);
-+        defer if (copy) |owned| e.a.free(owned);
-+        const text = copy orelse bytes;
-+        var it = (try std.unicode.Utf8View.init(text)).iterator();
-         const multiline = while (it.nextCodepoint()) |cp| {
-             if (hardBreak(cp)) break true;
-         } else false;
-         if (!multiline) {
--            var line = try e.shapeSingleLine(bytes, spec);
-+            var line = try e.shapeSingleLine(text, spec);
-             defer line.deinit();
-             if (max_width <= 0 or line.width <= max_width) return .{
-                 .width = line.width,
-@@ -569,7 +609,7 @@
-                 .line_count = 1,
-             };
-         }
--        var l = try e.layoutLines(e.a, bytes, spec, max_width, .word, false);
-+        var l = try e.layoutLines(e.a, text, spec, max_width, .word, false);
-         defer l.deinit();
-         return l.metrics;
-     }
-@@ -651,7 +691,10 @@
-     }
- }
- fn scalar(s: []const u8) u21 {
--    return std.unicode.utf8Decode(s[0 .. std.unicode.utf8ByteSequenceLength(s[0]) catch unreachable]) catch unreachable;
-+    if (s.len == 0) return 0xfffd;
-+    const len = std.unicode.utf8ByteSequenceLength(s[0]) catch return 0xfffd;
-+    if (len > s.len) return 0xfffd;
-+    return std.unicode.utf8Decode(s[0..len]) catch 0xfffd;
- }
- fn hardBreak(cp: u21) bool {
-     return switch (cp) {
+diff --git a/gui/src/views/workbench/inline_flow.zig b/gui/src/views/workbench/inline_flow.zig
+index fadbf60..9674ef3 100644
 --- a/gui/src/views/workbench/inline_flow.zig
 +++ b/gui/src/views/workbench/inline_flow.zig
-@@ -357,6 +357,7 @@
+@@ -425,6 +425,7 @@ pub const Flow = struct {
      }
  
      pub fn layout(flow: *Flow, omit_terminal_line: bool) !void {
@@ -144,35 +87,14 @@
          const buf = flow.bytes.items;
          var logical = flow.runs.items;
          flow.runs = .empty;
-@@ -485,8 +486,7 @@
- }
- 
- fn whitespaceAt(buf: []const u8, at: usize) bool {
--    const len = std.unicode.utf8ByteSequenceLength(buf[at]) catch unreachable;
--    return unicode.isWhitespace(std.unicode.utf8Decode(buf[at..][0..len]) catch unreachable);
-+    return unicode.isWhitespace(scalarAt(buf, at));
- }
- 
- fn whitespaceBefore(buf: []const u8, end: usize) bool {
-@@ -496,9 +496,32 @@
- }
- 
- fn gluedToPrevious(bytes: []const u8) bool {
--    const len = std.unicode.utf8ByteSequenceLength(bytes[0]) catch unreachable;
--    return switch (std.unicode.utf8Decode(bytes[0..len]) catch unreachable) {
-+    return switch (scalarAt(bytes, 0)) {
-         '，', '。', '：', '；', '！', '？', '）', '》', '】', '、', '」', '』', '〉', '〕', '］', '｝', '．' => true,
+@@ -614,3 +615,23 @@ fn gluedToPrevious(bytes: []const u8) bool {
          else => false,
      };
  }
 +
-+fn scalarAt(bytes: []const u8, at: usize) u21 {
-+    if (at >= bytes.len) return 0xfffd;
-+    const len = std.unicode.utf8ByteSequenceLength(bytes[at]) catch return 0xfffd;
-+    if (at + len > bytes.len) return 0xfffd;
-+    return std.unicode.utf8Decode(bytes[at..][0..len]) catch 0xfffd;
-+}
-+
++/// Non-UTF-8 bytes reach shaping from file contents, file names, terminal
++/// output and clipboard data. Replace each invalid byte with '?' while
++/// preserving the byte length, so caller-visible offsets stay valid.
 +fn sanitizeUtf8InPlace(bytes: []u8) void {
 +    var i: usize = 0;
 +    while (i < bytes.len) {
@@ -189,54 +111,3 @@
 +        i += len;
 +    }
 +}
---- a/gui/src/core/editor_core.zig
-+++ b/gui/src/core/editor_core.zig
-@@ -750,7 +750,9 @@
-     const base = paragraphStart(bytes, at);
-     const end = if (std.mem.findScalar(u8, bytes[at..], '\n')) |lf| at + lf else bytes.len;
-     const line = bytes[base..end];
--    var words = unicode.wordBounds(line) catch unreachable;
-+    // Invalid UTF-8 can only arrive from external text; keep caret movement
-+    // safe by treating the byte at the caret as a one-byte word.
-+    var words = unicode.wordBounds(line) catch return .{ .start = at, .end = @min(at + 1, bytes.len) };
-     var clusters = trustedGraphemes(line, 0);
-     var start = base;
-     while (words.next()) |_| {
---- a/gui/src/main.zig
-+++ b/gui/src/main.zig
-@@ -238,8 +238,16 @@
-         var loop: Loop = .{};
-         // Present Frame 1 immediately on loop entry instead of waiting one refresh period.
-         var due = true;
-+        var dispatch_errors: usize = 0;
-         while (!d.quit) {
--            const hz = try h.dispatch(&loop, due);
-+            const hz = h.dispatch(&loop, due) catch |err| {
-+                dispatch_errors += 1;
-+                if (dispatch_errors == 1) d.notice(@errorName(err));
-+                // A persistent render error must not spin or take the window down.
-+                if (dispatch_errors >= 3) break;
-+                continue;
-+            };
-+            dispatch_errors = 0;
-             if (d.quit) break;
-             if (h.immediate_followup) {
-                 h.immediate_followup = false;
-@@ -267,7 +275,7 @@
-             h.bounds_dirty = false;
-             d.prefs_dirty = true;
-         }
--        try d.flush();
-+        d.flush() catch |err| std.debug.print("kephal: could not save preferences: {s}\n", .{@errorName(err)});
-         d.flushBootstrapCache();
-         if (d.config.persist) if (d.c.renderer) |r| r.savePipelineCache(std.heap.c_allocator, d.io, d.config.dir);
-         if (!h.smoke_mode and d.worker != null) d.shutdownDaemonIfIdle();
-@@ -623,7 +631,7 @@
-         host.wake_ready.store(true, .release);
-         // Drain any early RPC results that already completed during window.open + Renderer.open
-         // so Frame 1 renders live daemon state immediately.
--        try d.drain();
-+        d.drain() catch |err| d.notice(@errorName(err));
-     } else {
-         host.wake_ready.store(true, .release);
-     }

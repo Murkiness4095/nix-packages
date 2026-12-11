@@ -8,7 +8,7 @@
 }:
 let
   version = "0-unstable-2026-12-11";
-  rev = "31ee13f6422857bd0e049bb38bc8d09b5f023301";
+  rev = "445b2d3fa637a286f61d6c3c9ab53e01d6e082ae";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-h7CGU2pAaHorgNVijwrPSvOrqCJDansn18aDUKxHyoM=";
+    hash = "sha256-wVZR+VJjxBotykLkh6p8WG/8WpZeCOoR1YCS5hWIZGE=";
   };
 
   # gui/build.zig.zon pins this release. Zig's package manager reads the
@@ -148,7 +148,6 @@ let
   daemon = pkgs.stdenv.mkDerivation {
     pname = "kephal-zui-daemon";
     inherit version src;
-    patches = [ ./zig-0.17-linux.patch ];
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];

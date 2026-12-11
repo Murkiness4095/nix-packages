@@ -112,10 +112,10 @@ index 0000000..1125654
 +    }
 +};
 diff --git a/gui/src/desktop/desktop.zig b/gui/src/desktop/desktop.zig
-index 3ec6c75..705227a 100644
+index 84028f7..4fce2e0 100644
 --- a/gui/src/desktop/desktop.zig
 +++ b/gui/src/desktop/desktop.zig
-@@ -808,6 +808,10 @@ pub const Desktop = struct {
+@@ -829,6 +829,10 @@ pub const Desktop = struct {
          d.c.requestFrame();
          try data.loadTab(d, tab);
      }
@@ -127,10 +127,10 @@ index 3ec6c75..705227a 100644
          if (mode == .models) return d.settingsTab(.model_providers);
          d.work.mode = mode;
 diff --git a/gui/src/main.zig b/gui/src/main.zig
-index 37fb4ab..0f8b8c5 100644
+index 48119ff..62b2b95 100644
 --- a/gui/src/main.zig
 +++ b/gui/src/main.zig
-@@ -27,6 +27,7 @@ const Opts = struct {
+@@ -52,6 +52,7 @@ fn logGuiError(io: std.Io, dir: []const u8, where: []const u8, err: anyerror) vo
  const Host = struct {
      window: Window = undefined,
      desktop: ?*root.Desktop = null,
@@ -138,7 +138,7 @@ index 37fb4ab..0f8b8c5 100644
      input_serial: u64 = 0,
      frame_start: i64 = 0,
      sample_seconds: u32 = 1,
-@@ -79,6 +80,10 @@ const Host = struct {
+@@ -120,6 +121,10 @@ const Host = struct {
          };
          if (d.c.serial != before_serial) d.c.requested = false;
      }
@@ -149,7 +149,7 @@ index 37fb4ab..0f8b8c5 100644
      fn event(ptr: *anyopaque, ev: kit.platform.Event) void {
          const host: *Host = @ptrCast(@alignCast(ptr));
          const d = host.desktop orelse return;
-@@ -94,8 +99,37 @@ const Host = struct {
+@@ -135,11 +140,40 @@ const Host = struct {
              host.bounds_dirty = false;
              d.changed();
          }
@@ -160,7 +160,10 @@ index 37fb4ab..0f8b8c5 100644
 +            }
 +        }
          if (ev == .resize or ev == .dpi_change) host.needs_unfocused_paint = true;
-         d.event(ev) catch |err| d.notice(@errorName(err));
+         d.event(ev) catch |err| {
+             logGuiError(d.io, d.config.dir, "event", err);
+             d.notice(@errorName(err));
+         };
 +        if (comptime builtin.os.tag == .linux) {
 +            if (ev == .wake) {
 +                const show = host.tray.takeShow();
@@ -187,7 +190,7 @@ index 37fb4ab..0f8b8c5 100644
          if (ev == .resize or ev == .dpi_change) host.paintLiveResize();
      }
      fn frame(h: *Host) !kit.scene.Mode {
-@@ -623,6 +657,12 @@ pub fn main(init: std.process.Init) !void {
+@@ -742,6 +776,12 @@ pub fn main(init: std.process.Init) !void {
          host.wake_ready.store(true, .release);
      }
      profMark(host.window.frequency, "Desktop.connect+drain");
@@ -197,9 +200,9 @@ index 37fb4ab..0f8b8c5 100644
 +        }
 +    }
 +    defer host.tray.deinit(init.io);
-     try host.run();
- }
- test "desktop flags validate missing paths and support offline mode" {
+     host.run() catch |err| {
+         logGuiError(init.io, dir, "run", err);
+         return err;
 diff --git a/gui/src/platform/linux.zig b/gui/src/platform/linux.zig
 index e6e7e15..61e7df2 100644
 --- a/gui/src/platform/linux.zig
