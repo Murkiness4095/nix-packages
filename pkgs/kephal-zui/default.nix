@@ -132,6 +132,8 @@ let
   runtimeTools = with pkgs; [
     bash
     curl
+    glib
+    libnotify
     xdg-utils
   ];
 
@@ -215,6 +217,7 @@ let
     inherit version src;
     patches = [
       ./lossy-utf8.patch
+      ./notification-click.patch
       ./tray.patch
     ];
 

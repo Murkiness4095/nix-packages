@@ -1,0 +1,166 @@
+diff --git a/gui/src/platform/linux.zig b/gui/src/platform/linux.zig
+index 9932c66..d790560 100644
+--- a/gui/src/platform/linux.zig
++++ b/gui/src/platform/linux.zig
+@@ -137,13 +137,21 @@ var linux_notify_mu: LinuxSpinLock = .{};
+ var linux_notify_window: ?*Window = null;
+ var linux_notify_ctx: ?*anyopaque = null;
+ var linux_notify_outcome: ?ui.NotifyOutcomeFn = null;
++var linux_notify_click: ?ui.NotifyClickFn = null;
++var linux_notify_shutdown = false;
+ 
+-pub fn setNotificationHandlers(window: ?*Window, ctx: ?*anyopaque, on_outcome: ?ui.NotifyOutcomeFn, _: ?ui.NotifyClickFn) void {
++const max_notify_children = 64;
++var linux_notify_children: [max_notify_children]?std.process.Child.Id = @splat(null);
++
++pub fn setNotificationHandlers(window: ?*Window, ctx: ?*anyopaque, on_outcome: ?ui.NotifyOutcomeFn, on_click: ?ui.NotifyClickFn) void {
+     linux_notify_mu.lock();
+-    defer linux_notify_mu.unlock();
+     linux_notify_window = window;
+     linux_notify_ctx = ctx;
+     linux_notify_outcome = on_outcome;
++    linux_notify_click = on_click;
++    linux_notify_shutdown = window == null;
++    linux_notify_mu.unlock();
++    if (window == null) killNotifyChildren();
+ }
+ 
+ fn reportLinuxNotify(tag: u64, outcome: ui.NotifyOutcome) void {
+@@ -156,16 +164,104 @@ fn reportLinuxNotify(tag: u64, outcome: ui.NotifyOutcome) void {
+     if (wnd) |win| win.postWake();
+ }
+ 
++fn reportLinuxNotifyClick(id: []const u8) void {
++    linux_notify_mu.lock();
++    const cb = linux_notify_click;
++    const ctx = linux_notify_ctx;
++    const wnd = linux_notify_window;
++    linux_notify_mu.unlock();
++    if (cb) |f| f(ctx, id);
++    if (wnd) |win| win.postWake();
++}
++
++fn registerNotifyChild(id: std.process.Child.Id) void {
++    linux_notify_mu.lock();
++    defer linux_notify_mu.unlock();
++    for (&linux_notify_children) |*slot| {
++        if (slot.* == null) {
++            slot.* = id;
++            return;
++        }
++    }
++}
++
++fn unregisterNotifyChild(id: std.process.Child.Id) void {
++    linux_notify_mu.lock();
++    defer linux_notify_mu.unlock();
++    for (&linux_notify_children) |*slot| {
++        if (slot.* != null and slot.*.? == id) {
++            slot.* = null;
++            return;
++        }
++    }
++}
++
++fn killNotifyChildren() void {
++    linux_notify_mu.lock();
++    const children = linux_notify_children;
++    linux_notify_children = @splat(null);
++    linux_notify_mu.unlock();
++    for (children) |maybe| {
++        if (maybe) |id| _ = std.c.kill(id, std.c.SIG.TERM);
++    }
++}
++
++fn notifyShuttingDown() bool {
++    linux_notify_mu.lock();
++    defer linux_notify_mu.unlock();
++    return linux_notify_shutdown;
++}
++
+ const LinuxNotifyJob = struct {
++    id: []u8,
+     title: []u8,
+     body: []u8,
+     urgency: ui.NotifyUrgency,
+     tag: u64,
+ };
+ 
++fn runNotifySend(job: *LinuxNotifyJob, a: std.mem.Allocator) bool {
++    var threaded = std.Io.Threaded.init(a, .{});
++    defer threaded.deinit();
++    const io = threaded.io();
++    const urgency = if (job.urgency == .critical) "critical" else "normal";
++    var child = std.process.spawn(io, .{
++        .argv = &.{
++            "notify-send", "-a",           "Kephal", "-u",      urgency,  "-t", "0",
++            "-A",          "default=Open", "-w",     job.title, job.body,
++        },
++        .stdout = .pipe,
++        .stderr = .ignore,
++    }) catch return false;
++    const child_id = child.id;
++    if (child_id) |id| registerNotifyChild(id);
++    defer {
++        if (child_id) |id| unregisterNotifyChild(id);
++    }
++
++    var out: std.ArrayList(u8) = .empty;
++    defer out.deinit(a);
++    if (child.stdout) |*stdout| {
++        var read_buf: [1024]u8 = undefined;
++        var reader = stdout.reader(io, &read_buf);
++        while (true) {
++            var chunk: [1024]u8 = undefined;
++            const n = reader.interface.readSliceShort(&chunk) catch break;
++            if (n == 0) break;
++            out.appendSlice(a, chunk[0..n]) catch break;
++        }
++        stdout.close(io);
++        child.stdout = null;
++    }
++    _ = child.wait(io) catch {};
++    if (std.mem.indexOf(u8, out.items, "default") != null) reportLinuxNotifyClick(job.id);
++    return true;
++}
++
+ fn runLinuxNotify(job: *LinuxNotifyJob) void {
+     const a = std.heap.c_allocator;
+     defer {
++        a.free(job.id);
+         a.free(job.title);
+         a.free(job.body);
+         a.destroy(job);
+@@ -175,6 +271,11 @@ fn runLinuxNotify(job: *LinuxNotifyJob) void {
+         reportLinuxNotify(job.tag, .unavailable);
+         return;
+     }
++    if (runNotifySend(job, a)) {
++        reportLinuxNotify(job.tag, .ok);
++        return;
++    }
++    if (notifyShuttingDown()) return;
+     const hints = if (job.urgency == .critical) "{'urgency': <byte 2>}" else "{'urgency': <byte 1>}";
+     if (spawnAndCapture(a, &.{
+         "gdbus",                          "call",                          "--session",
+@@ -211,15 +312,18 @@ pub fn notifyAsync(_: std.mem.Allocator, spec: ui.NotifySpec, tag: u64) void {
+     else
+         a.dupe(u8, spec.body) catch null;
+     const title_owned = a.dupe(u8, title_src) catch null;
+-    if (title_owned == null or body_owned == null) {
++    const id_owned = a.dupe(u8, spec.id) catch null;
++    if (title_owned == null or body_owned == null or id_owned == null) {
+         if (title_owned) |t| a.free(t);
+         if (body_owned) |b| a.free(b);
++        if (id_owned) |id| a.free(id);
+         a.destroy(job);
+         reportLinuxNotify(tag, .unavailable);
+         return;
+     }
+-    job.* = .{ .title = title_owned.?, .body = body_owned.?, .urgency = spec.urgency, .tag = tag };
++    job.* = .{ .id = id_owned.?, .title = title_owned.?, .body = body_owned.?, .urgency = spec.urgency, .tag = tag };
+     const thread = std.Thread.spawn(.{}, runLinuxNotify, .{job}) catch {
++        a.free(job.id);
+         a.free(job.title);
+         a.free(job.body);
+         a.destroy(job);
