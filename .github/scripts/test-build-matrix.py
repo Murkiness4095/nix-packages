@@ -57,6 +57,12 @@ class BuildMatrixTests(unittest.TestCase):
             groups = {row["cache"]: row["packages"] for row in rows if row["system"] == system}
             self.assertEqual(groups, {"public": "flclash", "droidloom": "droidloom droidloom-gapps"})
 
+    def test_nixpak_has_an_isolated_cache_row(self):
+        rows = plan(self.exports, "dingtalk,flclash")["include"]
+        for system in ("x86_64-linux", "aarch64-linux"):
+            groups = {row["cache"]: row["packages"] for row in rows if row["system"] == system}
+            self.assertEqual(groups, {"public": "flclash", "nixpak": "dingtalk"})
+
 
     def test_desktop_smoke_check_requires_launcher_and_icon(self):
         script = Path(__file__).with_name("check-installed-package.py")

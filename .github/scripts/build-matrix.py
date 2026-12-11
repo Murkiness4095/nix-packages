@@ -28,6 +28,7 @@ PUBLIC_EXCLUSIONS = {name for name, data in PACKAGES.items() if not data.get("pu
 }
 
 DROIDLOOM_BUILDS = {"droidloom", *PACKAGES["droidloom"]["dataOutputs"]}
+NIXPAK_BUILDS = set(NIXPAK)
 RELATED_BUILDS = {
     name: {*data.get("relatedBuilds", []), *data.get("dataOutputs", [])}
     for name, data in PACKAGES.items()
@@ -71,7 +72,8 @@ def plan(exports, requested):
     rows = []
     for system, runner in RUNNERS.items():
         names = selected.intersection(exports[system])
-        for cache, group in (("public", names - DROIDLOOM_BUILDS),
+        for cache, group in (("public", names - DROIDLOOM_BUILDS - NIXPAK_BUILDS),
+                             ("nixpak", names & NIXPAK_BUILDS),
                              ("droidloom", names & DROIDLOOM_BUILDS)):
             if group:
                 rows.append(dict(system=system, runner=runner, packages=" ".join(sorted(group)), cache=cache))

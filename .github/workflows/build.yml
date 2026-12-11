@@ -77,6 +77,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     env:
+      CACHE: ${{ matrix.cache }}
       SYSTEM: ${{ matrix.system }}
       MAX_CACHE_OUTPUT_BYTES: 2147483648 # 2 GiB uncompressed NAR per build output
       PACKAGE_NAMES: ${{ matrix.packages }}
@@ -206,6 +207,9 @@ jobs:
                 ;;
             esac
             printf '| %s | %s | Passed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$CACHE" == nixpak ]]; then
+              continue
+            fi
             case "$package:$SYSTEM" in
               droidloom:*|droidloom-gapps:*)
                 mkdir -p "$RUNNER_TEMP/droidloom-roots"
@@ -233,7 +237,7 @@ jobs:
 
       - name: Publish successful builds to Cachix
         if: >-
-          ${{ matrix.cache != 'droidloom' && !cancelled() && (
+          ${{ matrix.cache == 'public' && !cancelled() && (
             (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
             (github.event_name == 'workflow_dispatch' &&
               github.actor == 'github-actions[bot]' && startsWith(github.ref, 'refs/heads/updates/'))
