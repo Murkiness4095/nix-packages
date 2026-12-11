@@ -15,23 +15,28 @@ let
     checks = accumulated.checks // (package.checks or { });
     lib = accumulated.lib // (package.lib or { });
   };
-  merged = lib.foldl' merge {
-    packages = { };
-    checks = { };
-    lib = { };
-  } (
-    lib.mapAttrsToList (
-      name: _:
-      builtins.addErrorContext "while evaluating package ${name}" (
-        pkgs.callPackage (./. + "/${name}") {
-          inherit inputs self system;
-        }
-      )
-    ) packageDirs
-  );
-  withMetadataPlatforms = name: package:
+  merged =
+    lib.foldl' merge
+      {
+        packages = { };
+        checks = { };
+        lib = { };
+      }
+      (
+        lib.mapAttrsToList (
+          name: _:
+          builtins.addErrorContext "while evaluating package ${name}" (
+            pkgs.callPackage (./. + "/${name}") {
+              inherit inputs self system;
+            }
+          )
+        ) packageDirs
+      );
+  withMetadataPlatforms =
+    name: package:
     if builtins.hasAttr name metadata then
-      package // {
+      package
+      // {
         meta = (package.meta or { }) // {
           platforms = metadata.${name}.platforms;
         };
