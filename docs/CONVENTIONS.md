@@ -43,6 +43,7 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 - 需要跨系统复用的函数放进返回值的 `lib`，需要附着在某个产物上的函数放进该 derivation 的 `passthru`（参考 `droidloom` 的 GApps 助手）。
 - 版本与哈希只保留一份：通用二进制发布放 `sources.json`；自定义更新器维护它负责的文件（多数是 `default.nix`，`flclash` 是 `package.nix`，`dengshell` 是 `sources.json`）；依赖锁定的哈希放对应数据文件（`git-hashes.json`、`missing-hashes.json`、`pubspec.lock.json`）。不要在多个文件重复同一版本或哈希。
 - 辅助文件与包同目录，使用描述性的 kebab-case 名称：`sources.json`、`*.patch`、`*.nix` 和更新器数据。上游补丁序列用 `0001-<description>.patch`，本地维护的补丁用短名（如 `tray.patch`）。
+- 跨包共享的构建辅助放 `pkgs/lib/`（如 `mk-binary-release.nix` 统一解析二进制发布平台、资产名与哈希）；仅单个包使用的辅助仍与包同目录。
 - 所有 Nix 文件保持 `nixfmt` 输出格式（RFC 166）；CI 会用 `nix fmt -- --fail-on-change` 检查。
 
 ## 包元数据

@@ -5,27 +5,30 @@
   ...
 }:
 let
-  pname = "miyu";
-  inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
-  artifacts = {
-    x86_64-linux = "miyu-agent-desktop-${version}-linux-x86_64.deb";
-    aarch64-linux = "miyu-agent-desktop-${version}-linux-aarch64.deb";
+  release = import ../lib/mk-binary-release.nix {
+    inherit lib pkgs system;
+    pname = "miyu";
+    sourcesFile = ./sources.json;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+    meta = {
+      description = "Agent harness with a web interface and a system tray";
+      homepage = "https://github.com/miyu-agent/miyu";
+      license = lib.licenses.agpl3Only;
+      mainProgram = "miyu";
+    };
   };
-  src = pkgs.fetchurl {
-    url = "https://github.com/miyu-agent/miyu/releases/download/v${version}/${artifacts.${system}}";
-    hash = hashes.${system};
-  };
-  meta = {
-    description = "Agent harness with a web interface and a system tray";
-    homepage = "https://github.com/miyu-agent/miyu";
-    license = lib.licenses.agpl3Only;
-    platforms = builtins.attrNames artifacts;
-    mainProgram = pname;
-    sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
-  };
+  inherit (release)
+    pname
+    version
+    src
+    meta
+    ;
 in
-lib.optionalAttrs (builtins.hasAttr system artifacts) {
-  packages.miyu = pkgs.stdenvNoCC.mkDerivation {
+lib.optionalAttrs release.enabled {
+  packages.${pname} = pkgs.stdenvNoCC.mkDerivation {
     inherit
       pname
       version

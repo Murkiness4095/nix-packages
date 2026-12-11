@@ -5,17 +5,31 @@
   ...
 }:
 let
-  pname = "meatshell";
-  inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
   homepage = "https://github.com/yituorou/meatshell";
-  artifacts = {
-    x86_64-linux = "${pname}-v${version}-linux-x86_64.tar.gz";
-    aarch64-linux = "${pname}-v${version}-linux-aarch64.tar.gz";
+  release = import ../lib/mk-binary-release.nix {
+    inherit lib pkgs system;
+    pname = "meatshell";
+    sourcesFile = ./sources.json;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+    meta = {
+      description = "Lightweight Rust + Slint SSH/SFTP client";
+      inherit homepage;
+      license = with lib.licenses; [
+        mit
+        asl20
+      ];
+      mainProgram = "meatshell";
+    };
   };
-  src = pkgs.fetchurl {
-    url = "${homepage}/releases/download/v${version}/${artifacts.${system}}";
-    hash = hashes.${system};
-  };
+  inherit (release)
+    pname
+    version
+    src
+    meta
+    ;
 
   pkg = pkgs.stdenv.mkDerivation {
     inherit pname version src;
@@ -64,19 +78,9 @@ let
       runHook postInstall
     '';
 
-    meta = {
-      description = "Lightweight Rust + Slint SSH/SFTP client";
-      inherit homepage;
-      license = with lib.licenses; [
-        mit
-        asl20
-      ];
-      mainProgram = pname;
-      platforms = builtins.attrNames artifacts;
-      sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
-    };
+    inherit meta;
   };
 in
-lib.optionalAttrs (builtins.hasAttr system artifacts) {
+lib.optionalAttrs release.enabled {
   packages.${pname} = pkg;
 }

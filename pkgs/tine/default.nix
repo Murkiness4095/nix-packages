@@ -5,29 +5,32 @@
   ...
 }:
 let
-  pname = "tine";
-  inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
   homepage = "https://tine.page";
-  artifacts = {
-    x86_64-linux = "Tine_${version}_amd64.AppImage";
-    aarch64-linux = "Tine_${version}_aarch64.AppImage";
-    aarch64-darwin = "Tine_${version}_universal.dmg";
+  release = import ../lib/mk-binary-release.nix {
+    inherit lib pkgs system;
+    pname = "tine";
+    sourcesFile = ./sources.json;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+      "aarch64-darwin"
+    ];
+    meta = {
+      description = "Fast, local-first Logseq-compatible outliner";
+      inherit homepage;
+      license = lib.licenses.agpl3Only;
+      mainProgram = "tine";
+    };
   };
-  src = pkgs.fetchurl {
-    url = "https://github.com/martinkoutecky/tine/releases/download/v${version}/${artifacts.${system}}";
-    hash = hashes.${system};
-  };
-  meta = {
-    description = "Fast, local-first Logseq-compatible outliner";
-    inherit homepage;
-    license = lib.licenses.agpl3Only;
-    platforms = builtins.attrNames artifacts;
-    mainProgram = pname;
-    sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
-  };
+  inherit (release)
+    pname
+    version
+    src
+    meta
+    ;
 in
-lib.optionalAttrs (builtins.hasAttr system artifacts) {
-  packages.tine =
+lib.optionalAttrs release.enabled {
+  packages.${pname} =
     if pkgs.stdenv.hostPlatform.isDarwin then
       pkgs.stdenv.mkDerivation {
         inherit

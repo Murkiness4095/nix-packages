@@ -5,22 +5,28 @@
   ...
 }:
 let
-  inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
-  pname = "hyprism";
-  sources = {
-    x86_64-linux = {
-      artifact = "Hyprism-linux-x64-${version}.AppImage";
-      hash = hashes.appimage;
+  release = import ../lib/mk-binary-release.nix {
+    inherit lib pkgs system;
+    pname = "hyprism";
+    sourcesFile = ./sources.json;
+    platforms = {
+      x86_64-linux = "appimage";
+      aarch64-darwin = "dmg";
     };
-    aarch64-darwin = {
-      artifact = "Hyprism-mac-arm64-${version}.dmg";
-      hash = hashes.dmg;
+    meta = with pkgs.lib; {
+      description = "A multiplatform Hytale launcher with mod manager";
+      homepage = "https://github.com/hyprismteam/HyPrism";
+      license = licenses.gpl3Only;
+      maintainers = [ ];
+      mainProgram = "hyprism";
     };
   };
-  src = pkgs.fetchurl {
-    url = "https://github.com/hyprismteam/HyPrism/releases/download/v${version}/${sources.${system}.artifact}";
-    inherit (sources.${system}) hash;
-  };
+  inherit (release)
+    pname
+    version
+    src
+    meta
+    ;
 
   appimageContents = pkgs.appimageTools.extract {
     inherit pname version src;
@@ -32,8 +38,8 @@ let
   zenity = pkgs.zenity;
   cacert = pkgs.cacert;
 in
-lib.optionalAttrs (builtins.hasAttr system sources) {
-  packages.hyprism = pkgs.stdenvNoCC.mkDerivation {
+lib.optionalAttrs release.enabled {
+  packages.${pname} = pkgs.stdenvNoCC.mkDerivation {
     inherit pname version;
 
     dontUnpack = true;
@@ -147,14 +153,6 @@ lib.optionalAttrs (builtins.hasAttr system sources) {
           runHook postInstallCheck
         '';
 
-    meta = with pkgs.lib; {
-      description = "A multiplatform Hytale launcher with mod manager";
-      homepage = "https://github.com/hyprismteam/HyPrism";
-      license = licenses.gpl3Only;
-      maintainers = [ ];
-      platforms = builtins.attrNames sources;
-      mainProgram = "hyprism";
-      sourceProvenance = with sourceTypes; [ binaryNativeCode ];
-    };
+    inherit meta;
   };
 }

@@ -5,17 +5,28 @@
   ...
 }:
 let
-  pname = "shotori";
-  inherit (builtins.fromJSON (builtins.readFile ./sources.json)) version hashes;
   homepage = "https://github.com/shotori-screenshot/shotori";
-  artifacts = {
-    x86_64-linux = "${pname}-v${version}-x86_64.tar.gz";
-    aarch64-linux = "${pname}-v${version}-aarch64.tar.gz";
+  release = import ../lib/mk-binary-release.nix {
+    inherit lib pkgs system;
+    pname = "shotori";
+    sourcesFile = ./sources.json;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+    meta = {
+      description = "Wayland-first screenshot tool with annotation, OCR, QR scanning and pinning";
+      inherit homepage;
+      license = lib.licenses.mit;
+      mainProgram = "shotori";
+    };
   };
-  src = pkgs.fetchurl {
-    url = "${homepage}/releases/download/v${version}/${artifacts.${system}}";
-    hash = hashes.${system};
-  };
+  inherit (release)
+    pname
+    version
+    src
+    meta
+    ;
 
   pkg = pkgs.stdenv.mkDerivation {
     inherit pname version src;
@@ -69,16 +80,9 @@ let
       runHook postInstallCheck
     '';
 
-    meta = {
-      description = "Wayland-first screenshot tool with annotation, OCR, QR scanning and pinning";
-      inherit homepage;
-      license = lib.licenses.mit;
-      mainProgram = pname;
-      platforms = builtins.attrNames artifacts;
-      sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
-    };
+    inherit meta;
   };
 in
-lib.optionalAttrs (builtins.hasAttr system artifacts) {
-  packages.${pname} = pkg;
+lib.optionalAttrs release.enabled {
+  packages.shotori = pkg;
 }
