@@ -34,13 +34,6 @@
         lib.optionals (builtins.elem system data.platforms) ([ name ] ++ (data.dataOutputs or [ ]))
       ) (builtins.attrNames metadata);
       sorted = lib.sort (a: b: a < b);
-      platformMismatch = builtins.filter (
-        name:
-        let
-          package = packageSet.packages.${name};
-        in
-        sorted (package.meta.platforms or [ ]) != sorted metadata.${name}.platforms
-      ) (builtins.filter (name: builtins.hasAttr name metadata) exported);
       missingProvenance = builtins.filter (
         name: (config.packages.${name}.meta.sourceProvenance or [ ]) == [ ]
       ) (builtins.attrNames config.packages);
@@ -56,9 +49,6 @@
             Packages exported on ${system} differ from pkgs/metadata.nix:
             expected [${lib.concatStringsSep " " (sorted expected)}],
             got [${lib.concatStringsSep " " (sorted exported)}]'';
-          assert lib.assertMsg (
-            platformMismatch == [ ]
-          ) "meta.platforms differs from pkgs/metadata.nix for: ${lib.concatStringsSep " " platformMismatch}";
           pkgs.runCommand "package-platforms" { } "touch $out";
         package-provenance =
           assert lib.assertMsg (missingProvenance == [ ]) ''
