@@ -23,7 +23,9 @@ List packages and NixOS modules with `nix flake show github:Murkiness4095/nix-pa
 Import modules from `inputs.nix-packages.nixosModules`.
 
 Module defaults point at this flake's packages through the overlay, so apply it
-in the same configuration (an explicit `package` option does not need it):
+in the same configuration (an explicit `package` option does not need it). The
+overlay re-exports the flake's own package set, so it matches the derivations
+published to the binary cache without rebuilding against your nixpkgs:
 
 ```nix
 {
@@ -56,7 +58,9 @@ nix.settings = {
 };
 ```
 
-Keep the package flake's pinned `nixpkgs` to match the derivations built by CI.
+The overlay and direct `packages.${system}` references use the flake's pinned
+`nixpkgs`, so they hit the binary cache. Packages passed through an explicit
+`package` option are rebuilt from your own nixpkgs.
 
 ## Updating and rolling back
 

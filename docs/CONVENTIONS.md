@@ -55,6 +55,8 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 
 `nix flake check` 中的 `package-platforms` 检查会拒绝以下漂移：目录与元数据条目不一致、某系统上的实际导出与 `platforms` 不一致、`meta.platforms` 与 `platforms` 不一致。`package-provenance` 检查要求每个导出包声明非空的 `meta.sourceProvenance`，Cachix 发布据此区分源码与纯二进制产物。CI 的 `build-matrix.py` 再用同一份元数据核对构建矩阵。
 
+`overlays.default` 直接转发 `self.packages.<system>`，不在消费者的 nixpkgs 上重新 `callPackage`：模块默认包因此与 CI 发布到 Cachix 的 derivation 一致。需要按自己的 nixpkgs 重建时，显式传入 `package`。
+
 ## 沙盒与 NixOS 模块
 
 - **NixPak**：从 `pkgs` 或已导出的裸包复用软件本体，不重复发布源或编译。可执行入口声明 `meta.mainProgram`；所有沙盒都应继承的策略见 [沙盒模块约定](nixpak-sandbox-policy.md)。

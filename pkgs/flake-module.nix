@@ -75,31 +75,11 @@
       system = "x86_64-linux";
     }).metadata;
 
-  flake.overlays.default =
-    final: _:
-    let
-      metadata = import ./metadata.nix;
-      packageExpression =
-        name:
-        final.callPackage (./. + "/${name}") {
-          inherit inputs self;
-          system = final.stdenv.hostPlatform.system;
-        };
-      packageFor =
-        name:
-        (packageExpression name).packages.${name}
-          or (throw "Package ${name} is not available on ${final.stdenv.hostPlatform.system}");
-      dataOutputFor = name: output: (packageExpression name).packages.${output};
-    in
-    lib.mapAttrs' (name: _: lib.nameValuePair name (packageFor name)) metadata
-    // lib.listToAttrs (
-      lib.concatMap (
-        name:
-        map (output: lib.nameValuePair output (dataOutputFor name output)) (
-          metadata.${name}.dataOutputs or [ ]
-        )
-      ) (builtins.attrNames metadata)
-    );
+  # Re-export the flake's own packages instead of rebuilding them against the
+  # consumer's nixpkgs. This keeps module defaults byte-identical to the
+  # derivations CI publishes to Cachix; an explicit `package` option can still
+  # override them with a local rebuild.
+  flake.overlays.default = _: prev: self.packages.${prev.stdenv.hostPlatform.system} or { };
 
   flake.lib =
     (import ./. {
