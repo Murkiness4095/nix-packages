@@ -1,0 +1,97 @@
+diff --git a/internal/platform/notify.go b/internal/platform/notify.go
+index 4e6e8d5..ecd4ff3 100644
+--- a/internal/platform/notify.go
++++ b/internal/platform/notify.go
+@@ -18,6 +18,12 @@ type NotifySpec struct {
+ 	Title   string
+ 	Body    string
+ 	Urgency string // "normal" | "critical"
++	// ID identifies the notification. OnClick receives it when the user
++	// activates the notification's default action.
++	ID string
++	// OnClick, when non-nil, is called from a background goroutine after the
++	// user activates the notification. It must be safe to call from any goroutine.
++	OnClick func(id string)
+ }
+ 
+ type notifyRunner func(ctx context.Context, argv []string, extraEnv []string) error
+diff --git a/internal/platform/notify_linux.go b/internal/platform/notify_linux.go
+index a29db46..5838eaa 100644
+--- a/internal/platform/notify_linux.go
++++ b/internal/platform/notify_linux.go
+@@ -6,6 +6,8 @@ import (
+ 	"context"
+ 	"errors"
+ 	"fmt"
++	"io"
++	"os/exec"
+ 	"strings"
+ )
+ 
+@@ -19,6 +21,11 @@ func sendPlatformNotification(ctx context.Context, spec NotifySpec) error {
+ 		urgencyByte = "2"
+ 		notifyUrgency = "critical"
+ 	}
++	if spec.OnClick != nil {
++		if err := sendActionNotification(spec, notifyUrgency); err == nil {
++			return nil
++		}
++	}
+ 	hints := fmt.Sprintf("{'urgency': <byte %s>}", urgencyByte)
+ 	gdbusArgv := []string{
+ 		"gdbus", "call", "--session",
+@@ -40,3 +47,39 @@ func sendPlatformNotification(ctx context.Context, spec NotifySpec) error {
+ 		}
+ 	}
+ }
++
++// sendActionNotification shows a notification whose default action is
++// reported back to spec.OnClick. notify-send keeps its D-Bus connection open
++// while --wait is active, so Noctalia can route the action back even after the
++// banner is gone. The wait runs in the background; this function returns once
++// the notification has been submitted.
++func sendActionNotification(spec NotifySpec, urgency string) error {
++	path, err := exec.LookPath("notify-send")
++	if err != nil {
++		return err
++	}
++	cmd := exec.Command(path,
++		"-a", spec.AppName,
++		"-u", urgency,
++		"-t", "0",
++		"-A", "default=Open",
++		"-w",
++		spec.Title, spec.Body,
++	)
++	Hide(cmd)
++	stdout, err := cmd.StdoutPipe()
++	if err != nil {
++		return err
++	}
++	if err := cmd.Start(); err != nil {
++		return err
++	}
++	go func() {
++		defer cmd.Wait()
++		out, _ := io.ReadAll(stdout)
++		if strings.Contains(string(out), "default") {
++			spec.OnClick(spec.ID)
++		}
++	}()
++	return nil
++}
+diff --git a/internal/ui/desktop_notifications.go b/internal/ui/desktop_notifications.go
+index cc2328b..6f8c971 100644
+--- a/internal/ui/desktop_notifications.go
++++ b/internal/ui/desktop_notifications.go
+@@ -716,6 +716,10 @@ func (s *desktop) deliverDesktopNotificationOS(n desktopNotification) {
+ 		Title:   n.Title,
+ 		Body:    body,
+ 		Urgency: n.Urgency,
++		ID:      n.ID,
++		OnClick: func(id string) {
++			s.handleDesktopNotificationClick(id)
++		},
+ 	})
+ 	s.postSafe(func() { s.handleDesktopNotifyDeliveryOutcome(n, err) })
+ }

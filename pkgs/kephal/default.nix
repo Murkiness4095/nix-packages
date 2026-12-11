@@ -92,6 +92,8 @@ let
   runtimeTools = with pkgs; [
     bash
     curl
+    glib
+    libnotify
     xdg-utils
   ];
 
@@ -117,6 +119,7 @@ let
       ./tray.patch
       ./browser-diagnostics.patch
       ./cef-no-zygote.patch
+      ./notification-click.patch
     ];
     env.CGO_ENABLED = 0;
     doCheck = false;
