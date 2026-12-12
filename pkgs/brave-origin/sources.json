@@ -1,8 +1,8 @@
 {
-  "version": "1.100.62",
+  "version": "1.101.63",
   "hashes": {
-    "amd64": "sha256-hs7qTvVEJ+PIVDyhsN/XWYdPAunZrzGL+sHabE8zMDs=",
-    "arm64": "sha256-bHelFzXF3qJ/4HKpI29BDp6h8Aw8y7KjuI8F2tbvY9Q=",
-    "dmg": "sha256-aaflQNnTo9cY2e4mf7Je94oF7TiBvcOqC+tS7e6M8pI="
+    "amd64": "sha256-xLr7QrwVnuSV4TQlmzKdY3wvvS5dLPWGG4YxfrX59kg=",
+    "arm64": "sha256-QXBRHjYRTdcAHW5CMj/B2QMwzmqiQ35uy4GMk+DjCYU=",
+    "dmg": "sha256-DkpGUODYvlvy2YIbwuMk4H2pRE7px0v8l5HxoLdCXpQ="
   }
 }
