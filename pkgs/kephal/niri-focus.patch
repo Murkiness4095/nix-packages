@@ -1,0 +1,62 @@
+diff --git a/internal/platform/instance_unix.go b/internal/platform/instance_unix.go
+index 1c69caf..a78056d 100644
+--- a/internal/platform/instance_unix.go
++++ b/internal/platform/instance_unix.go
+@@ -5,11 +5,15 @@ package platform
+ import (
+ 	"crypto/sha256"
+ 	"encoding/hex"
++	"encoding/json"
+ 	"errors"
+ 	"fmt"
+ 	"net"
+ 	"os"
++	"os/exec"
+ 	"path/filepath"
++	"runtime"
++	"strconv"
+ 	"time"
+ 
+ 	"golang.org/x/sys/unix"
+@@ -44,5 +48,39 @@ func IsLockHeldError(err error) bool {
+ 
+ func allowForegroundActivation(_ uint32) {}
+ 
+-// BringWindowToFront is handled by MyGo's Window.Restore/Show/Focus on Unix.
+-func BringWindowToFront(_ uintptr) {}
++// BringWindowToFront is handled by MyGo's Window.Restore/Show/Focus on Unix,
++// but Wayland compositors ignore those requests without an xdg-activation
++// token (a notification action provides none). Use niri's IPC when available.
++func BringWindowToFront(_ uintptr) {
++	if runtime.GOOS == "linux" {
++		focusWindowLinux()
++	}
++}
++
++func focusWindowLinux() {
++	if os.Getenv("NIRI_SOCKET") == "" {
++		return
++	}
++	niri, err := exec.LookPath("niri")
++	if err != nil {
++		return
++	}
++	out, err := exec.Command(niri, "msg", "--json", "windows").Output()
++	if err != nil {
++		return
++	}
++	var windows []struct {
++		ID  uint64 `json:"id"`
++		PID int    `json:"pid"`
++	}
++	if json.Unmarshal(out, &windows) != nil {
++		return
++	}
++	pid := os.Getpid()
++	for _, w := range windows {
++		if w.PID == pid {
++			_ = exec.Command(niri, "msg", "action", "focus-window", "--id", strconv.FormatUint(w.ID, 10)).Run()
++			return
++		}
++	}
++}

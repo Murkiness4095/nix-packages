@@ -120,6 +120,7 @@ let
       ./browser-diagnostics.patch
       ./cef-no-zygote.patch
       ./notification-click.patch
+      ./niri-focus.patch
     ];
     env.CGO_ENABLED = 0;
     doCheck = false;
