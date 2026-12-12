@@ -20,14 +20,14 @@
     "droidloom-source": {
       "flake": false,
       "locked": {
-        "lastModified": 1796399815,
-        "narHash": "sha256-wweJ+E6mxgQ40y1SrF6Xc1mkxka2uqo6e8TRC1iCOY4=",
+        "lastModified": 1796865081,
+        "narHash": "sha256-hXVIHoDFDGS2tFcg3JbWFpIDVN+Boc39x7whNkcEt78=",
         "type": "tarball",
-        "url": "https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-63.tar.gz"
+        "url": "https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-64.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-63.tar.gz"
+        "url": "https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-64.tar.gz"
       }
     },
     "flake-parts": {
