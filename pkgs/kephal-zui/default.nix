@@ -290,6 +290,8 @@ let
       installPhase = ''
         runHook preInstall
         install -Dm755 kephal-zui-tray "$out/bin/kephal-zui-tray"
+        install -Dm644 ${src}/assets/brand/mark-small-color-ondark.svg \
+          "$out/share/icons/hicolor/scalable/apps/kephal-zui.svg"
         runHook postInstall
       '';
 

@@ -12,6 +12,25 @@
 
 static AppIndicator *indicator;
 
+// The StatusNotifier host resolves IconName against its own icon theme, so a
+// package that is only reachable through `nix run` would show a generic
+// fallback. Point the host at the icons installed next to this helper.
+static void set_icon_theme_path(void) {
+    char exe[4096];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n <= 0) return;
+    exe[n] = '\0';
+    char *slash = strrchr(exe, '/');
+    if (!slash) return;
+    *slash = '\0';
+    slash = strrchr(exe, '/');
+    if (!slash) return;
+    *slash = '\0';
+    char theme[4096];
+    if (snprintf(theme, sizeof theme, "%s/share/icons", exe) >= (int)sizeof theme) return;
+    app_indicator_set_icon_theme_path(indicator, theme);
+}
+
 static const char *tr(const char *en, const char *zh) {
     const char *lang = getenv("LC_ALL");
     if (!lang || !*lang) lang = getenv("LC_MESSAGES");
@@ -66,6 +85,7 @@ int main(int argc, char **argv) {
     gtk_init(&argc, &argv);
 
     indicator = app_indicator_new("kephal-zui", "kephal-zui", APP_INDICATOR_CATEGORY_APPLICATION_STATUS);
+    set_icon_theme_path();
     app_indicator_set_status(indicator, APP_INDICATOR_STATUS_ACTIVE);
     app_indicator_set_title(indicator, "Kephal ZUI");
 
