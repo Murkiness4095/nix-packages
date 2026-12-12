@@ -56,7 +56,6 @@ let
     homepage = "https://www.dingtalk.com/download";
     license = lib.licenses.unfree;
     mainProgram = "dingtalk";
-    platforms = builtins.attrNames sources;
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
   };
 

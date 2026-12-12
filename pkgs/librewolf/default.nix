@@ -54,7 +54,6 @@ let
     description = "A custom version of Firefox, focused on privacy, security and freedom";
     homepage = "https://librewolf.net";
     license = lib.licenses.mpl20;
-    platforms = builtins.attrNames artifacts;
     mainProgram = pname;
     sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
   };

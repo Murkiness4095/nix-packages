@@ -35,7 +35,6 @@ in
     hash = sources.hashes.${platformKeys.${system}};
   };
   meta = meta // {
-    platforms = builtins.attrNames platformKeys;
     sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
   };
 }

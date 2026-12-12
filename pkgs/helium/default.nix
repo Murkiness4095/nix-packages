@@ -31,7 +31,6 @@ let
     description = "Privacy-focused web browser built on ungoogled-chromium";
     homepage = "https://helium.computer/";
     license = lib.licenses.gpl3Only;
-    platforms = builtins.attrNames archives;
     mainProgram = pname;
     sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
   };

@@ -226,9 +226,5 @@ rustPlatform.buildRustPackage (finalAttrs: {
     maintainers = [ ];
     mainProgram = "honk-core";
     sourceProvenance = with lib.sourceTypes; [ fromSource ];
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-    ];
   };
 })

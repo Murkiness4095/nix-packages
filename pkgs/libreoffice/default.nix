@@ -152,7 +152,6 @@ let
       homepage = "https://www.libreoffice.org";
       license = lib.licenses.mpl20;
       mainProgram = "libreoffice";
-      platforms = builtins.attrNames artifacts;
       sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
     };
   };

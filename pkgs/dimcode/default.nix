@@ -65,7 +65,6 @@ lib.optionalAttrs (builtins.elem system platforms) {
       homepage = "https://github.com/arcships/dim";
       license = lib.licenses.mit;
       mainProgram = "dimcode";
-      platforms = platforms;
       sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
     };
   };

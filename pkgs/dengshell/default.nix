@@ -110,7 +110,6 @@ let
       inherit homepage;
       license = lib.licenses.mit;
       mainProgram = "dengshell";
-      platforms = [ "x86_64-linux" ];
       sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
     };
   };

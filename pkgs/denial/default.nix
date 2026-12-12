@@ -192,7 +192,6 @@ lib.optionalAttrs (builtins.hasAttr system assets) (
           binaryNativeCode
         ];
         mainProgram = "denial-session";
-        platforms = builtins.attrNames assets;
         maintainers = [ ];
       };
     };

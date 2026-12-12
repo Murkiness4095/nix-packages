@@ -37,7 +37,9 @@ let
     if builtins.hasAttr name metadata then
       package
       // {
-        meta = (package.meta or { }) // {
+        # Some upstream builders (for example Flutter) inject their own
+        # meta.platforms. Drop it so metadata.nix stays the only source.
+        meta = builtins.removeAttrs (package.meta or { }) [ "platforms" ] // {
           platforms = metadata.${name}.platforms;
         };
       }

@@ -368,7 +368,6 @@ let
       license = lib.licenses.mit;
       mainProgram = "kephal-zui";
       sourceProvenance = with lib.sourceTypes; [ fromSource ];
-      platforms = platforms;
     };
   };
 in

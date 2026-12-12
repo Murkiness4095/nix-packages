@@ -272,7 +272,6 @@ in
           binaryNativeCode
         ];
         mainProgram = "droidloomctl";
-        platforms = builtins.attrNames assets;
         maintainers = [ ];
       };
     };
