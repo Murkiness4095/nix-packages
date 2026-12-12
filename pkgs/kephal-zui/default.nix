@@ -7,8 +7,8 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-11";
-  rev = "9e26132a26d17a1ec694b9479e0d1aa756a35711";
+  version = "0-unstable-2026-12-12";
+  rev = "7bb73b6a93dd26cddd33e9821aad8464f47de565";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-fpe1lwLht0vWGnJsIHsqzVwJuEOPYIEgWORSYpzgG3Y=";
+    hash = "sha256-mY5JVEFZZAIqynYxj+HV7jaAGIERNFtM7TqmTFJi+J4=";
   };
 
   # gui/build.zig.zon pins this release. Zig's package manager reads the
@@ -31,6 +31,44 @@ let
     hash = "sha256-FbU71BueriMC8pHZHjN4ggMaVQBl/0N7hMRnPVIyFyc=";
   };
   zuiCacheName = "zui-0.1.2-lz4cWg_xBgDAeL_AJpaTCToS5zYT9FDR2eWo7lykMZAq.tar.gz";
+
+  # gui/src/rich/terminal_vt.zig dlopens libghostty-vt. Upstream pins the build
+  # (scripts/ghostty-vt.pin) because the Zig ABI changes between Ghostty
+  # releases; nixpkgs' libghostty-vt 1.0.2 fails with IncompatibleAbi. Use the
+  # same release binaries upstream pins, for exactly the supported platforms.
+  ghosttyVt =
+    {
+      x86_64-linux = {
+        file = "libghostty-vt.so";
+        url = "https://github.com/egoist/mygo/releases/download/libghostty-vt-befcdfd2c3a1/libghostty-vt-linux-amd64.so";
+        hash = "sha256-nc2K8N5nd4pWH0NstnOp+xc4vo+gCEna1JYGuu0eV9c=";
+      };
+      aarch64-linux = {
+        file = "libghostty-vt.so";
+        url = "https://github.com/egoist/mygo/releases/download/libghostty-vt-befcdfd2c3a1/libghostty-vt-linux-arm64.so";
+        hash = "sha256-+xY/jxIyBpVnUfHE8DA7QImVE7fcFxqKuNhbp81UG8A=";
+      };
+      aarch64-darwin = {
+        file = "libghostty-vt.dylib";
+        url = "https://github.com/egoist/mygo/releases/download/libghostty-vt-befcdfd2c3a1/libghostty-vt-darwin-arm64.dylib";
+        hash = "sha256-bzhdMiH4x3a6QFMNubr4xxR4kHiXlZhJiW7rDdvxa0E=";
+      };
+    }
+    .${system} or (throw "kephal-zui: no pinned libghostty-vt for ${system}");
+
+  ghosttyVtLib = pkgs.stdenv.mkDerivation {
+    pname = "libghostty-vt";
+    inherit version;
+    dontUnpack = true;
+    dontStrip = true;
+    nativeBuildInputs = lib.optionals isLinux [ pkgs.autoPatchelfHook ];
+    buildInputs = lib.optionals isLinux [ pkgs.stdenv.cc.cc.lib ];
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 ${pkgs.fetchurl { inherit (ghosttyVt) url hash; }} "$out/lib/${ghosttyVt.file}"
+      runHook postInstall
+    '';
+  };
 
   # Keep Zig's caches inside the build directory: $HOME is not writable in the
   # Nix sandbox.
@@ -350,6 +388,7 @@ let
 
       makeWrapper "$out/bin/kephal-gui" "$out/bin/kephal-zui" \
         --prefix PATH : ${lib.makeBinPath runtimeTools} \
+        --set KEPHAL_GHOSTTY_VT_LIB ${ghosttyVtLib}/lib/${ghosttyVt.file} \
         ${lib.optionalString isLinux "--set KEPHAL_ZUI_TRAY_HELPER ${trayHelper}/bin/kephal-zui-tray"} \
         ${lib.optionalString isLinux "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}"} \
         --run '${cefDiscovery}'
@@ -373,7 +412,10 @@ let
       homepage = "https://github.com/Viking602/Kephal";
       license = lib.licenses.mit;
       mainProgram = "kephal-zui";
-      sourceProvenance = with lib.sourceTypes; [ fromSource ];
+      sourceProvenance = with lib.sourceTypes; [
+        fromSource
+        binaryNativeCode
+      ];
     };
   };
 in
