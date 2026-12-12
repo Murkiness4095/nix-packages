@@ -79,17 +79,6 @@
     updates = "custom";
   };
 
-  helium = {
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-      "aarch64-darwin"
-    ];
-    updates = "custom";
-    checkLauncher = true;
-    linuxDesktop = "helium";
-  };
-
   honk-core = {
     platforms = [
       "x86_64-linux"

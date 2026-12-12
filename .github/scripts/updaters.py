@@ -426,39 +426,6 @@ def update_dimcode(path, probe=False):
     path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
 
 
-def update_helium(path, probe=False):
-    def number_key(tag):
-        return tuple(int(part) for part in tag.split("."))
-
-    repos = ("imputnet/helium-linux", "imputnet/helium-macos")
-    releases = [newest_release(repo, r"\d+(?:\.\d+)+", number_key) for repo in repos]
-    versions = {release["tag_name"] for release in releases}
-    if len(versions) != 1:
-        wait_for_assets(probe, f"Waiting for Helium releases to match: {', '.join(sorted(versions))}")
-        return
-    version = versions.pop()
-    assets = {}
-    for release in releases:
-        assets.update({asset["name"]: asset for asset in release["assets"]})
-    names = {
-        "x86_64-linux": f"helium-{version}-x86_64_linux.tar.xz",
-        "aarch64-linux": f"helium-{version}-arm64_linux.tar.xz",
-        "aarch64-darwin": f"helium_{version}_arm64-macos.dmg",
-    }
-    current = json.loads(path.read_text())
-    if number_key(version) < number_key(current["version"]):
-        return
-    missing = sorted(set(names.values()) - assets.keys())
-    if missing:
-        wait_for_assets(probe, f"Waiting for {version} assets: {', '.join(missing)}")
-        return
-    hashes = {key: digest(assets, name) for key, name in names.items()}
-    if version == current["version"] and hashes == current["hashes"]:
-        return
-    require_update(probe)
-    path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
-
-
 def doona(path, text, probe=False):
     repo = "Zakkaus/doona"
     release = newest_release(

@@ -21,7 +21,6 @@ def targets():
         "dimcode",
         "doona-web",
         "flclash",
-        "helium",
         "honk-core",
         "librewolf",
         "libreoffice",
@@ -55,8 +54,6 @@ def main(package, probe=False):
         update_dengshell(Path("pkgs/dengshell/sources.json"), probe)
     elif package == "dimcode":
         update_dimcode(Path("pkgs/dimcode/sources.json"), probe)
-    elif package == "helium":
-        update_helium(Path("pkgs/helium/sources.json"), probe)
     elif package == "librewolf":
         update_librewolf(Path("pkgs/librewolf/sources.json"), probe)
     elif package == "libreoffice":

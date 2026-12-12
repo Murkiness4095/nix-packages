@@ -221,35 +221,6 @@ class UpdateTests(unittest.TestCase):
             update(path)
             self.assertEqual(json.loads(path.read_text())["version"], "0.2.0-alpha.2")
 
-    def test_helium_requires_matching_linux_and_macos_releases(self):
-        update = updater["update_helium"]
-        version = "0.24.0"
-        linux = {
-            "tag_name": version,
-            "assets": [
-                {"name": f"helium-{version}-x86_64_linux.tar.xz", "digest": "sha256:" + "11" * 32},
-                {"name": f"helium-{version}-arm64_linux.tar.xz", "digest": "sha256:" + "22" * 32},
-            ],
-        }
-        macos = {
-            "tag_name": version,
-            "assets": [
-                {"name": f"helium_{version}_arm64-macos.dmg", "digest": "sha256:" + "33" * 32}
-            ],
-        }
-        releases = {"imputnet/helium-linux": linux, "imputnet/helium-macos": macos}
-        with tempfile.TemporaryDirectory() as directory, patch.dict(
-            update.__globals__, newest_release=lambda repo, *args: releases[repo]
-        ):
-            path = Path(directory) / "sources.json"
-            path.write_text(json.dumps({"version": "0.23.1.1", "hashes": {}}))
-            update(path)
-            self.assertEqual(json.loads(path.read_text())["version"], version)
-            macos["tag_name"] = "0.23.9"
-            path.write_text(json.dumps({"version": version, "hashes": {}}))
-            with self.assertRaises(updater["UpdateDeferred"]):
-                update(path, probe=True)
-
     def test_doona_restores_original_on_failure(self):
         update = updater["doona"]
         original = (Path("pkgs/doona-web") / "package.nix").read_text()
