@@ -290,8 +290,12 @@ let
       installPhase = ''
         runHook preInstall
         install -Dm755 kephal-zui-tray "$out/bin/kephal-zui-tray"
-        install -Dm644 ${src}/assets/brand/mark-small-color-ondark.svg \
-          "$out/share/icons/hicolor/scalable/apps/kephal-zui.svg"
+        # The stable Kephal tray uses the same brand mark, so badge the ZUI
+        # icon with a "Z" to keep the two trays distinguishable in the panel.
+        mkdir -p "$out/share/icons/hicolor/scalable/apps"
+        sed 's|</svg>|<circle cx="84" cy="36" r="13" fill="#101418"/><path d="M79 30h10L79 42h10" fill="none" stroke="#7EE0D3" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>|' \
+          ${src}/assets/brand/mark-small-color-ondark.svg \
+          > "$out/share/icons/hicolor/scalable/apps/kephal-zui.svg"
         runHook postInstall
       '';
 
