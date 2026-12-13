@@ -13,70 +13,8 @@ index 9ea2706..d4a5f79 100644
      var clusters = trustedGraphemes(line, 0);
      var start = base;
      while (words.next()) |_| {
-diff --git a/gui/src/ui/text.zig b/gui/src/ui/text.zig
-index ea7748f..e827f50 100644
---- a/gui/src/ui/text.zig
-+++ b/gui/src/ui/text.zig
-@@ -18,6 +18,34 @@ pub const FontSpec = struct {
-     tnum: bool = false,
-     liga: bool = true,
- };
-+
-+/// Non-UTF-8 bytes reach shaping from file contents, file names, terminal
-+/// output and clipboard data. Replace each invalid byte with '?' while
-+/// preserving the byte length, so caller-visible offsets stay valid.
-+fn sanitizeUtf8InPlace(bytes: []u8) void {
-+    var i: usize = 0;
-+    while (i < bytes.len) {
-+        const len = std.unicode.utf8ByteSequenceLength(bytes[i]) catch {
-+            bytes[i] = '?';
-+            i += 1;
-+            continue;
-+        };
-+        if (i + len > bytes.len or !std.unicode.utf8ValidateSlice(bytes[i..][0..len])) {
-+            bytes[i] = '?';
-+            i += 1;
-+            continue;
-+        }
-+        i += len;
-+    }
-+}
-+
-+fn sanitizedUtf8(a: A, bytes: []const u8) !?[]u8 {
-+    if (std.unicode.utf8ValidateSlice(bytes)) return null;
-+    const copy = try a.dupe(u8, bytes);
-+    sanitizeUtf8InPlace(copy);
-+    return copy;
-+}
-+
- const Key = struct { face: u16, glyph: u32, quarter: u16, synth: bool, oblique: bool };
- const Coverage = struct { base: u16, cp: u21, weight: FontWeight, italic: bool, mono: bool };
- pub const Glyph = struct { face_idx: u16, glyph_id: u32, rect: [4]u32, bearing: [2]f32, advance: f32, scale: f32, is_color: bool };
-@@ -271,14 +299,20 @@ pub const Engine = struct {
-         return e.shapeSingleLine(bytes, spec);
-     }
-     pub fn shapeSingleLine(e: *Engine, bytes: []const u8, spec: FontSpec) !ShapedLine {
--        return e.shaped(bytes, &.{.{ .end = bytes.len, .spec = spec }}, null);
-+        const copy = try sanitizedUtf8(e.a, bytes);
-+        defer if (copy) |owned| e.a.free(owned);
-+        const text = copy orelse bytes;
-+        return e.shaped(text, &.{.{ .end = text.len, .spec = spec }}, null);
-     }
-     /// Adjacent identical spans share a run. Bidi ordering covers the whole line.
-     pub fn shapeInline(e: *Engine, spans: []const InlineSpan) !ShapedLine {
-         if (spans.len == 0) return e.shapeSingleLine("", .{});
-         if (spans.len == 1) {
-             const span = spans[0];
--            return e.shaped(span.text, &.{.{ .end = span.text.len, .spec = span.spec, .color = span.color }}, null);
-+            const copy = try sanitizedUtf8(e.a, span.text);
-+            defer if (copy) |owned| e.a.free(owned);
-+            const text = copy orelse span.text;
-+            return e.shaped(text, &.{.{ .end = text.len, .spec = span.spec, .color = span.color }}, null);
-         }
-         e.inline_bytes.clearRetainingCapacity();
-         e.inline_styles.clearRetainingCapacity();
 diff --git a/gui/src/views/workbench/inline_flow.zig b/gui/src/views/workbench/inline_flow.zig
-index fadbf60..9674ef3 100644
+index 4c32945..1ebfe86 100644
 --- a/gui/src/views/workbench/inline_flow.zig
 +++ b/gui/src/views/workbench/inline_flow.zig
 @@ -425,6 +425,7 @@ pub const Flow = struct {
@@ -87,7 +25,7 @@ index fadbf60..9674ef3 100644
          const buf = flow.bytes.items;
          var logical = flow.runs.items;
          flow.runs = .empty;
-@@ -614,3 +615,23 @@ fn gluedToPrevious(bytes: []const u8) bool {
+@@ -636,3 +637,23 @@ fn gluedToPrevious(bytes: []const u8) bool {
          else => false,
      };
  }
