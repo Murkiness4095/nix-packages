@@ -24,6 +24,29 @@ let
     hash = "sha256-DY5LbmL/w3bCRI4WXld96hpzGlWcUt8f3tOzskB4vwQ=";
   };
 
+  # Match the CEF 158 runtime bundled by upstream's Linux release package.
+  # The browser sidecar cannot start without libcef.so and its resource files.
+  cefRelease =
+    {
+      x86_64-linux = {
+        platform = "linux64";
+        hash = "sha256-wLrHLPC8FeSZQNXll2jGyD9aC4g+euAbAlvzu2lj2wc=";
+      };
+      aarch64-linux = {
+        platform = "linuxarm64";
+        hash = "sha256-5fgXik+lk1Wg+25zCebnAoNSrEZTzJ63iGqUeUHgQ8E=";
+      };
+    }
+    .${system} or null;
+  cefArchive =
+    if isLinux then
+      pkgs.fetchurl {
+        url = "https://cef-builds.spotifycdn.com/cef_binary_158.0.6%2Bg23f1736%2Bchromium-158.0.8127.89_${cefRelease.platform}_minimal.tar.bz2";
+        hash = cefRelease.hash;
+      }
+    else
+      null;
+
   # gui/build.zig.zon pins this release. Zig's package manager reads the
   # archive from its global cache, so Nix provides it without network access.
   zuiSrc = pkgs.fetchurl {
@@ -185,15 +208,46 @@ let
   # The GUI shells out for everything it cannot do in-process: clipboard
   # (wl-copy/wl-paste) and URL/path opening (xdg-open). wl-copy re-execs `cat`
   # to read its stdin, hence coreutils.
-  runtimeTools = with pkgs; [
-    bash
-    coreutils
-    curl
-    glib
-    libnotify
-    wl-clipboard
-    xdg-utils
-  ];
+  runtimeTools =
+    with pkgs;
+    [
+      bash
+      coreutils
+      curl
+      glib
+      libnotify
+      wl-clipboard
+      xdg-utils
+    ]
+    ++ lib.optionals isLinux [ pkgs.xclip ];
+
+  cefRuntime =
+    if isLinux then
+      pkgs.stdenv.mkDerivation {
+        pname = "kephal-zui-cef-runtime";
+        version = "158.0.6";
+        dontUnpack = true;
+
+        installPhase = ''
+          runHook preInstall
+          archiveRoot="$TMPDIR/cef-runtime"
+          mkdir -p "$archiveRoot" "$out"
+          tar -xjf ${cefArchive} -C "$archiveRoot" --strip-components=1
+          cp -a "$archiveRoot/Release/." "$out/"
+          cp -a "$archiveRoot/Resources/." "$out/"
+          for doc in CREDITS.html LICENSE.txt; do
+            if [ -f "$archiveRoot/$doc" ]; then
+              cp -f "$archiveRoot/$doc" "$out/$doc"
+            fi
+          done
+          find "$out" -maxdepth 1 \
+            \( -name '*.a' -o -name '*.lib' -o -name 'chrome-sandbox' \) \
+            -delete
+          runHook postInstall
+        '';
+      }
+    else
+      null;
 
   desktopItem = pkgs.makeDesktopItem {
     name = "kephal-zui";
@@ -376,23 +430,6 @@ let
     }
   );
 
-  # CEF is a large external runtime. Reuse an existing 158 runtime when the
-  # user has one (Kephal's normal installation keeps it under ~/.kephal), and
-  # let CEF_PATH override the discovery.
-  cefDiscovery = lib.optionalString isLinux ''
-    if [ -z "''${CEF_PATH:-}" ]; then
-      cef_dir=""
-      for candidate in "$HOME"/.kephal/browser-engine/*/"Kephal Browser Engine" "$HOME"/.cache/kephal/cef/*/*; do
-        if [ -f "$candidate/libcef.so" ]; then
-          cef_dir="$candidate"
-        fi
-      done
-      if [ -n "$cef_dir" ]; then
-        export CEF_PATH="$cef_dir"
-      fi
-    fi
-  '';
-
   kephal-zui = pkgs.stdenv.mkDerivation {
     pname = "kephal-zui";
     inherit version;
@@ -414,13 +451,16 @@ let
         "$out/bin/Kephal Browser Engine/kephal-browser-engine"
       install -Dm755 ${browserEngine}/bin/kephal-browser-engine-helper \
         "$out/bin/Kephal Browser Engine/kephal-browser-engine-helper"
+      ${lib.optionalString isLinux ''
+        cp -a ${cefRuntime}/. "$out/bin/Kephal Browser Engine/"
+      ''}
 
       makeWrapper "$out/bin/kephal-gui" "$out/bin/kephal-zui" \
         --prefix PATH : ${lib.makeBinPath runtimeTools} \
         --set KEPHAL_GHOSTTY_VT_LIB ${ghosttyVtLib}/lib/${ghosttyVt.file} \
         ${lib.optionalString isLinux "--set KEPHAL_ZUI_TRAY_HELPER ${trayHelper}/bin/kephal-zui-tray"} \
-        ${lib.optionalString isLinux "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}"} \
-        --run '${cefDiscovery}'
+        ${lib.optionalString isLinux ''--set-default CEF_PATH "$out/bin/Kephal Browser Engine"''} \
+        ${lib.optionalString isLinux "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}"}
 
       install -Dm644 ${src}/assets/brand/mark-color-ondark.svg \
         "$out/share/icons/hicolor/scalable/apps/kephal-zui.svg"
@@ -431,7 +471,12 @@ let
     '';
 
     passthru = {
-      inherit daemon gui browserEngine;
+      inherit
+        daemon
+        gui
+        browserEngine
+        cefRuntime
+        ;
       runtimeLibraries = runtimeLibraries;
     }
     // lib.optionalAttrs isLinux { inherit trayHelper; };
@@ -480,6 +525,9 @@ lib.optionalAttrs (builtins.elem system platforms) {
       test -x ${kephal-zui}/bin/kephal-gui
       test -x "${kephal-zui}/bin/Kephal Browser Engine/kephal-browser-engine"
       test -x "${kephal-zui}/bin/Kephal Browser Engine/kephal-browser-engine-helper"
+      test -s "${kephal-zui}/bin/Kephal Browser Engine/libcef.so"
+      test -s "${kephal-zui}/bin/Kephal Browser Engine/resources.pak"
+      test -d "${kephal-zui}/bin/Kephal Browser Engine/locales"
       test -s ${kephal-zui}/share/applications/kephal-zui.desktop
       test -s ${kephal-zui}/share/icons/hicolor/scalable/apps/kephal-zui.svg
       grep -qx 'Exec=kephal-zui %U' ${kephal-zui}/share/applications/kephal-zui.desktop
@@ -489,7 +537,7 @@ lib.optionalAttrs (builtins.elem system platforms) {
       # Clipboard helpers are exec'd by name, so they must be on the
       # wrapper's PATH.
       for helper in "${pkgs.wl-clipboard}/bin/wl-copy" "${pkgs.wl-clipboard}/bin/wl-paste" \
-        "${pkgs.coreutils}/bin/cat"; do
+        "${pkgs.coreutils}/bin/cat" "${pkgs.xclip}/bin/xclip"; do
         grep -q "$(dirname "$helper")" ${kephal-zui}/bin/kephal-zui
       done
 
