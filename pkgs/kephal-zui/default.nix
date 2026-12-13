@@ -113,13 +113,18 @@ let
     ];
   guiSearchFlags = lib.concatMapStringsSep " " (pkg: "--search-prefix ${pkg}") guiSearchPrefixes;
 
-  # Direct shared-object dependencies of the CEF 158 runtime. The runtime is
-  # supplied at run time (CEF_PATH or Kephal's browser-engine cache), so its
-  # libraries must be on the wrapper's search path.
+  # Direct and transitive shared-object dependencies of the CEF 158 runtime.
+  # The runtime is supplied at run time (CEF_PATH or Kephal's browser-engine
+  # cache) and loaded with dlopen, so autoPatchelfHook never sees it: every
+  # library libcef.so needs has to be on the wrapper's search path.
   cefRuntimeLibraries = with pkgs; [
+    alsa-lib
+    at-spi2-core
+    cairo
     cups
     dbus
     expat
+    glib
     libXcomposite
     libXdamage
     libXext
@@ -129,6 +134,7 @@ let
     libxcb
     nspr
     nss
+    pango
     stdenv.cc.cc.lib
     udev
   ];
@@ -165,6 +171,15 @@ let
     "libxcb.so.1"
     "libudev.so.1"
     "libgcc_s.so.1"
+    "libglib-2.0.so.0"
+    "libgobject-2.0.so.0"
+    "libgio-2.0.so.0"
+    "libatk-1.0.so.0"
+    "libatk-bridge-2.0.so.0"
+    "libatspi.so.0"
+    "libcairo.so.2"
+    "libpango-1.0.so.0"
+    "libasound.so.2"
   ];
 
   # The GUI shells out for everything it cannot do in-process: clipboard
