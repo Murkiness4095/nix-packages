@@ -211,6 +211,7 @@ let
     patches = [
       ./browser-engine-env.patch
       ./opencode-quota-endpoint.patch
+      ./codex-responses-route.patch
     ];
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
