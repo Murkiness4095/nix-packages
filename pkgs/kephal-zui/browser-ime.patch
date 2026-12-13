@@ -1,0 +1,17 @@
+diff --git a/gui/src/views/workspace/browser_view.zig b/gui/src/views/workspace/browser_view.zig
+index a9d1cee..258796e 100644
+--- a/gui/src/views/workspace/browser_view.zig
++++ b/gui/src/views/workspace/browser_view.zig
+@@ -1106,6 +1106,12 @@ fn drawPage(c: *C, r: Rect, s: *State, tab: Record, sink: Sink) !void {
+     defer c.layer.wheel = old;
+     const cursor: core.layout.CursorKind = if (std.mem.eql(u8, t.cursor, "pointer")) .pointer else if (std.mem.eql(u8, t.cursor, "text")) .text else .default;
+     try c.region(page_id, r, true, cursor);
++    // The page is a canvas, not a text field, but it still owns the keyboard:
++    // keep the IME enabled while it has focus so preedit/commit reach the engine.
++    if (c.layout.focused == page_id) {
++        const at: @TypeOf(c.pointer) = if (r.contains(c.pointer)) c.pointer else .{ .x = r.x, .y = r.y };
++        c.setImeCaret(page_id, c.pixels(.{ .x = at.x, .y = at.y, .w = 1, .h = 18 }), .{});
++    }
+     try c.box(r, 0, c.palette.canvas);
+     const entry = try s.cache(t.tab_id);
+     if (isNewTabUrl(t.url)) {

@@ -283,6 +283,7 @@ let
       ./notification-click.patch
       ./tray.patch
       ./notification-timeout.patch
+      ./browser-ime.patch
     ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
