@@ -1,0 +1,56 @@
+diff --git a/daemon/src/pty/pty.zig b/daemon/src/pty/pty.zig
+index 20ccaa2..0bb251a 100644
+--- a/daemon/src/pty/pty.zig
++++ b/daemon/src/pty/pty.zig
+@@ -911,7 +911,9 @@ fn searchWindowsPathAlloc(a: Allocator, exe_name: []const u8) ?[]u8 {
+ /// outside /bin and /usr/bin, so the fixed candidate paths alone miss them.
+ fn searchPathAlloc(a: Allocator, exe_name: []const u8) !?[]u8 {
+     if (is_windows) return searchWindowsPathAlloc(a, exe_name);
+-    const path_env = std.mem.span(std.c.getenv("PATH") orelse return null);
++    const path_z = try buildAugmentedPathZ(a) orelse return null;
++    defer a.free(path_z);
++    const path_env = std.mem.span(path_z);
+     var dirs: std.ArrayList([]const u8) = .empty;
+     defer dirs.deinit(a);
+     var it = std.mem.tokenizeScalar(u8, path_env, ':');
+@@ -976,14 +978,23 @@ fn buildAugmentedPathZ(a: Allocator) !?[:0]u8 {
+     defer out.deinit(a);
+     try out.appendSlice(a, existing);
+ 
+-    const extras_static = [_][]const u8{ "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin" };
++    const extras_static = [_][]const u8{
++        "/opt/homebrew/bin",
++        "/opt/homebrew/sbin",
++        "/usr/local/bin",
++        // Nix and Guix keep shells and terminal programs in profiles that a
++        // desktop session's PATH does not always include.
++        "/run/current-system/sw/bin",
++        "/nix/var/nix/profiles/default/bin",
++        "/run/current-system/profile/bin",
++    };
+     for (extras_static) |dir| {
+         if (std.mem.indexOf(u8, out.items, dir) == null) {
+             try out.append(a, ':');
+             try out.appendSlice(a, dir);
+         }
+     }
+-    const home_suffixes = [_][]const u8{ "/.local/bin", "/.cargo/bin", "/.bun/bin", "/.npm-global/bin" };
++    const home_suffixes = [_][]const u8{ "/.local/bin", "/.cargo/bin", "/.bun/bin", "/.npm-global/bin", "/.nix-profile/bin", "/.guix-profile/bin" };
+     for (home_suffixes) |suf| {
+         const full = try std.fmt.allocPrint(a, "{s}{s}", .{ home, suf });
+         defer a.free(full);
+@@ -992,6 +1003,14 @@ fn buildAugmentedPathZ(a: Allocator) !?[:0]u8 {
+             try out.appendSlice(a, full);
+         }
+     }
++    if (std.c.getenv("USER")) |user| {
++        const full = try std.fmt.allocPrint(a, "/etc/profiles/per-user/{s}/bin", .{std.mem.span(user)});
++        defer a.free(full);
++        if (std.mem.indexOf(u8, out.items, full) == null) {
++            try out.append(a, ':');
++            try out.appendSlice(a, full);
++        }
++    }
+     return try a.dupeSentinel(u8, out.items, 0);
+ }
+ 

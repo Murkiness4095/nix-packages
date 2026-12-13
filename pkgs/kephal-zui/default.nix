@@ -341,6 +341,7 @@ let
       ./tray.patch
       ./niri-focus.patch
       ./window-show.patch
+      ./shell-detect.patch
       ./notification-timeout.patch
       ./browser-ime.patch
       ./drop-manual-quota.patch
