@@ -1,0 +1,16 @@
+diff --git a/gui/src/platform/linux.zig b/gui/src/platform/linux.zig
+--- a/gui/src/platform/linux.zig
++++ b/gui/src/platform/linux.zig
+@@ -45,9 +45,10 @@
+ // Threaded.init defaults to an empty environment. Clipboard clients need
+-// the desktop socket and locale, but not credentials from the parent process.
++// the desktop socket, the locale and PATH (wl-copy re-execs `cat` to read its
++// stdin), but not credentials from the parent process.
+ fn clipboardEnvironment(a: std.mem.Allocator) !std.process.Environ.Map {
+     var env = std.process.Environ.Map.init(a);
+     errdefer env.deinit();
+-    for ([_][:0]const u8{ "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "LANG", "LC_CTYPE", "LC_ALL" }) |key| {
++    for ([_][:0]const u8{ "PATH", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "LANG", "LC_CTYPE", "LC_ALL" }) |key| {
+         if (std.c.getenv(key)) |value| try env.put(key, std.mem.span(value));
+     }
+     return env;

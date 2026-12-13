@@ -167,11 +167,16 @@ let
     "libgcc_s.so.1"
   ];
 
+  # The GUI shells out for everything it cannot do in-process: clipboard
+  # (wl-copy/wl-paste) and URL/path opening (xdg-open). wl-copy re-execs `cat`
+  # to read its stdin, hence coreutils.
   runtimeTools = with pkgs; [
     bash
+    coreutils
     curl
     glib
     libnotify
+    wl-clipboard
     xdg-utils
   ];
 
@@ -255,6 +260,7 @@ let
     pname = "kephal-gui";
     inherit version src;
     patches = [
+      ./clipboard-env.patch
       ./lossy-utf8.patch
       ./notification-click.patch
       ./tray.patch
@@ -457,6 +463,13 @@ lib.optionalAttrs (builtins.elem system platforms) {
       grep -qx 'Exec=kephal-zui %U' ${kephal-zui}/share/applications/kephal-zui.desktop
       grep -qx 'Icon=kephal-zui' ${kephal-zui}/share/applications/kephal-zui.desktop
       grep -qx 'StartupWMClass=kephal' ${kephal-zui}/share/applications/kephal-zui.desktop
+
+      # Clipboard helpers are exec'd by name, so they must be on the
+      # wrapper's PATH.
+      for helper in "${pkgs.wl-clipboard}/bin/wl-copy" "${pkgs.wl-clipboard}/bin/wl-paste" \
+        "${pkgs.coreutils}/bin/cat"; do
+        grep -q "$(dirname "$helper")" ${kephal-zui}/bin/kephal-zui
+      done
 
       version=$(${kephal-zui}/bin/kephal --version)
       case "$version" in
