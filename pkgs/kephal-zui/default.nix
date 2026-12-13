@@ -337,6 +337,7 @@ let
       ./lossy-utf8.patch
       ./notification-click.patch
       ./tray.patch
+      ./niri-focus.patch
       ./notification-timeout.patch
       ./browser-ime.patch
       ./drop-manual-quota.patch
