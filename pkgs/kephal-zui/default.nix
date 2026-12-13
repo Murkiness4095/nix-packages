@@ -208,7 +208,10 @@ let
   daemon = pkgs.stdenv.mkDerivation {
     pname = "kephal-zui-daemon";
     inherit version src;
-    patches = [ ./browser-engine-env.patch ];
+    patches = [
+      ./browser-engine-env.patch
+      ./opencode-quota-endpoint.patch
+    ];
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
