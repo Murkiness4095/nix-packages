@@ -340,6 +340,7 @@ let
       ./notification-click.patch
       ./tray.patch
       ./niri-focus.patch
+      ./window-show.patch
       ./notification-timeout.patch
       ./browser-ime.patch
       ./drop-manual-quota.patch
