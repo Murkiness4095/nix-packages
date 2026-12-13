@@ -260,7 +260,7 @@ let
     pname = "kephal-gui";
     inherit version src;
     patches = [
-      ./clipboard-env.patch
+      ./helper-env.patch
       ./lossy-utf8.patch
       ./notification-click.patch
       ./tray.patch
