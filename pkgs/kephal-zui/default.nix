@@ -216,10 +216,12 @@ let
       curl
       glib
       libnotify
-      wl-clipboard
       xdg-utils
     ]
-    ++ lib.optionals isLinux [ pkgs.xclip ];
+    ++ lib.optionals isLinux [
+      wl-clipboard
+      xclip
+    ];
 
   cefRuntime =
     if isLinux then
