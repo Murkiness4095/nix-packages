@@ -279,6 +279,7 @@ let
       ./lossy-utf8.patch
       ./notification-click.patch
       ./tray.patch
+      ./notification-timeout.patch
     ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
