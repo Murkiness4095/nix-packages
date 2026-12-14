@@ -266,6 +266,7 @@ let
     inherit version src;
     patches = [
       ./shell-detect.patch
+      ./terminal-hosts.patch
     ];
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];

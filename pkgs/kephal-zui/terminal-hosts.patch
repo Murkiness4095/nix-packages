@@ -1,0 +1,364 @@
+diff --git a/daemon/src/pty/pty.zig b/daemon/src/pty/pty.zig
+index ce57d42..faaeb6d 100644
+--- a/daemon/src/pty/pty.zig
++++ b/daemon/src/pty/pty.zig
+@@ -1531,6 +1531,81 @@ const win_shell_candidates = [_]ShellCandidate{
+ 
+ const platform_shell_candidates: []const ShellCandidate = if (is_windows) &win_shell_candidates else &unix_shell_candidates;
+ 
++const HostCandidate = struct {
++    id: []const u8,
++    name: []const u8,
++    name_zh: []const u8,
++    desc: []const u8,
++    desc_zh: []const u8,
++    exe: []const u8 = "",
++};
++
++const unix_host_candidates = [_]HostCandidate{
++    .{ .id = "ghostty", .name = "Ghostty", .name_zh = "Ghostty", .desc = "Launch managed sessions in Ghostty.", .desc_zh = "托管启动到 Ghostty 终端。", .exe = "ghostty" },
++    .{ .id = "wezterm", .name = "WezTerm", .name_zh = "WezTerm", .desc = "Launch managed sessions in WezTerm.", .desc_zh = "托管启动到 WezTerm 终端。", .exe = "wezterm" },
++    .{ .id = "kitty", .name = "Kitty", .name_zh = "Kitty", .desc = "Launch managed sessions in Kitty.", .desc_zh = "托管启动到 Kitty 终端。", .exe = "kitty" },
++    .{ .id = "alacritty", .name = "Alacritty", .name_zh = "Alacritty", .desc = "Launch managed sessions in Alacritty.", .desc_zh = "托管启动到 Alacritty 终端。", .exe = "alacritty" },
++};
++
++const win_host_candidates = [_]HostCandidate{
++    .{ .id = "wt", .name = "Windows Terminal", .name_zh = "Windows Terminal", .desc = "Launch managed sessions in Windows Terminal.", .desc_zh = "托管启动到 Windows Terminal。", .exe = "wt.exe" },
++    .{ .id = "wezterm", .name = "WezTerm", .name_zh = "WezTerm", .desc = "Launch managed sessions in WezTerm.", .desc_zh = "托管启动到 WezTerm 终端。", .exe = "wezterm.exe" },
++    .{ .id = "alacritty", .name = "Alacritty", .name_zh = "Alacritty", .desc = "Launch managed sessions in Alacritty.", .desc_zh = "托管启动到 Alacritty 终端。", .exe = "alacritty.exe" },
++};
++
++const platform_host_candidates: []const HostCandidate = if (is_windows) &win_host_candidates else &unix_host_candidates;
++
++fn hostDisplayLabel(host_id: []const u8) []const u8 {
++    if (host_id.len == 0 or std.ascii.eqlIgnoreCase(host_id, "builtin")) return "Built-in";
++    if (std.ascii.eqlIgnoreCase(host_id, "tern")) return "Tern";
++    if (std.ascii.eqlIgnoreCase(host_id, "custom")) return "Custom Terminal";
++    for (platform_host_candidates) |cand| if (std.ascii.eqlIgnoreCase(cand.id, host_id)) return cand.name;
++    return host_id;
++}
++
++/// Built-in and Tern tabs stay inside Kephal; everything else opens a window.
++fn isExternalHost(host_id: []const u8) bool {
++    return !(host_id.len == 0 or std.ascii.eqlIgnoreCase(host_id, "builtin") or std.ascii.eqlIgnoreCase(host_id, "tern"));
++}
++
++fn findHostPathAlloc(a: Allocator, host_id: []const u8, cfg: *const CliConfig) ![]u8 {
++    if (host_id.len == 0 or std.ascii.eqlIgnoreCase(host_id, "builtin")) return a.dupe(u8, "");
++    if (std.ascii.eqlIgnoreCase(host_id, "tern")) {
++        if (cfg.tern_path.len > 0) {
++            if (pathExists(cfg.tern_path)) return a.dupe(u8, cfg.tern_path);
++            if (try searchPathAlloc(a, cfg.tern_path)) |p| return p;
++        }
++        return (try searchPathAlloc(a, "tern")) orelse a.dupe(u8, "");
++    }
++    if (std.ascii.eqlIgnoreCase(host_id, "custom")) {
++        if (cfg.custom_host_path.len == 0) return a.dupe(u8, "");
++        if (pathExists(cfg.custom_host_path)) return a.dupe(u8, cfg.custom_host_path);
++        return (try searchPathAlloc(a, cfg.custom_host_path)) orelse a.dupe(u8, "");
++    }
++    for (platform_host_candidates) |cand| {
++        if (!std.ascii.eqlIgnoreCase(cand.id, host_id)) continue;
++        if (cand.exe.len == 0) return a.dupe(u8, "");
++        return (try searchPathAlloc(a, cand.exe)) orelse a.dupe(u8, "");
++    }
++    return a.dupe(u8, "");
++}
++
++fn appendOwnedArg(a: Allocator, list: *std.ArrayList([]const u8), s: []const u8) !void {
++    try list.append(a, try a.dupe(u8, s));
++}
++
++fn freeOwnedArgs(a: Allocator, list: *std.ArrayList([]const u8)) void {
++    for (list.items) |arg| a.free(arg);
++    list.deinit(a);
++}
++
++fn reapExternalChild(child: std.process.Child) void {
++    var c = child;
++    var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
++    defer threaded.deinit();
++    _ = c.wait(threaded.io()) catch {};
++}
++
+ fn findCandidatePathAlloc(a: Allocator, cand: ShellCandidate) ![]u8 {
+     if (cand.exe.len > 0) {
+         if (try searchPathAlloc(a, cand.exe)) |p| return p;
+@@ -1891,6 +1966,156 @@ pub const PtyManager = struct {
+         return self.spawnCliTabSized(project_id, cwd, agent_kind_in, initial_prompt, parent_id, 80, 24);
+     }
+ 
++    /// Opens the configured external terminal and records a metadata-only tab.
++    /// The terminal owns the process, so the tab has no PTY session.
++    fn spawnExternalCliTabLocked(
++        self: *PtyManager,
++        a: Allocator,
++        host_id: []const u8,
++        sh: ResolvedShell,
++        project_id: []const u8,
++        cwd: []const u8,
++        agent_kind: []const u8,
++        initial_prompt: []const u8,
++        parent_id: []const u8,
++        title: []const u8,
++    ) ![]u8 {
++        const cfg = try self.ensureConfigLocked();
++        const host_path = try findHostPathAlloc(a, host_id, cfg);
++        defer a.free(host_path);
++        if (host_path.len == 0) return error.TerminalHostNotFound;
++
++        const is_shell = agent_kind.len == 0 or std.ascii.eqlIgnoreCase(agent_kind, "shell");
++        var inner: std.ArrayList([]const u8) = .empty;
++        defer freeOwnedArgs(a, &inner);
++        try appendOwnedArg(a, &inner, sh.path);
++        if (is_shell) {
++            var it = std.mem.tokenizeAny(u8, sh.custom_args, " \t");
++            while (it.next()) |tok| try appendOwnedArg(a, &inner, tok);
++        } else {
++            try appendOwnedArg(a, &inner, "-lc");
++            const cmd_z = try buildAgentCommandZ(a, agent_kind, initial_prompt);
++            defer a.free(cmd_z);
++            try appendOwnedArg(a, &inner, cmd_z);
++        }
++
++        var prefix: std.ArrayList([]const u8) = .empty;
++        defer freeOwnedArgs(a, &prefix);
++        var append_inner = true;
++        try appendOwnedArg(a, &prefix, host_path);
++        if (std.ascii.eqlIgnoreCase(host_id, "wezterm")) {
++            try appendOwnedArg(a, &prefix, "start");
++            if (cwd.len > 0) {
++                try appendOwnedArg(a, &prefix, "--cwd");
++                try appendOwnedArg(a, &prefix, cwd);
++            }
++            try appendOwnedArg(a, &prefix, "--");
++        } else if (std.ascii.eqlIgnoreCase(host_id, "alacritty")) {
++            try appendOwnedArg(a, &prefix, "--title");
++            try appendOwnedArg(a, &prefix, title);
++            if (cwd.len > 0) {
++                try appendOwnedArg(a, &prefix, "--working-directory");
++                try appendOwnedArg(a, &prefix, cwd);
++            }
++            try appendOwnedArg(a, &prefix, "-e");
++        } else if (std.ascii.eqlIgnoreCase(host_id, "kitty")) {
++            try appendOwnedArg(a, &prefix, "--title");
++            try appendOwnedArg(a, &prefix, title);
++            if (cwd.len > 0) {
++                try appendOwnedArg(a, &prefix, "--directory");
++                try appendOwnedArg(a, &prefix, cwd);
++            }
++        } else if (std.ascii.eqlIgnoreCase(host_id, "ghostty")) {
++            if (cwd.len > 0) {
++                const wd = try std.fmt.allocPrint(a, "--working-directory={s}", .{cwd});
++                defer a.free(wd);
++                try appendOwnedArg(a, &prefix, wd);
++            }
++            try appendOwnedArg(a, &prefix, "-e");
++        } else if (std.ascii.eqlIgnoreCase(host_id, "wt")) {
++            for ([_][]const u8{ "-w", "0", "new-tab", "--title" }) |arg| try appendOwnedArg(a, &prefix, arg);
++            try appendOwnedArg(a, &prefix, title);
++            if (cwd.len > 0) {
++                try appendOwnedArg(a, &prefix, "-d");
++                try appendOwnedArg(a, &prefix, cwd);
++            }
++            try appendOwnedArg(a, &prefix, "--");
++        } else if (std.ascii.eqlIgnoreCase(host_id, "custom")) {
++            var joined: std.ArrayList(u8) = .empty;
++            defer joined.deinit(a);
++            for (inner.items, 0..) |arg, i| {
++                if (i > 0) try joined.append(a, ' ');
++                try joined.appendSlice(a, arg);
++            }
++            var has_cmd = false;
++            var it = std.mem.tokenizeAny(u8, cfg.custom_host_args, " \t");
++            while (it.next()) |tok| {
++                var cur = try a.dupe(u8, tok);
++                errdefer a.free(cur);
++                const reps = [_]struct { needle: []const u8, value: []const u8 }{
++                    .{ .needle = "{command}", .value = joined.items },
++                    .{ .needle = "{cwd}", .value = cwd },
++                    .{ .needle = "{shell}", .value = sh.path },
++                    .{ .needle = "{title}", .value = title },
++                };
++                for (reps) |rep| {
++                    if (std.mem.indexOf(u8, cur, rep.needle) == null) continue;
++                    if (std.mem.eql(u8, rep.needle, "{command}")) has_cmd = true;
++                    const next = try std.mem.replaceOwned(u8, a, cur, rep.needle, rep.value);
++                    a.free(cur);
++                    cur = next;
++                }
++                try prefix.append(a, cur);
++            }
++            append_inner = !has_cmd;
++        } else return error.TerminalHostNotFound;
++
++        const total = prefix.items.len + (if (append_inner) inner.items.len else 0);
++        const argv = try a.alloc([]const u8, total);
++        defer a.free(argv);
++        @memcpy(argv[0..prefix.items.len], prefix.items);
++        if (append_inner) @memcpy(argv[prefix.items.len..], inner.items);
++
++        var threaded = std.Io.Threaded.init(a, .{});
++        defer threaded.deinit();
++        const child = std.process.spawn(threaded.io(), .{
++            .argv = argv,
++            .cwd = if (cwd.len > 0) .{ .path = cwd } else .inherit,
++            .stdin = .ignore,
++            .stdout = .ignore,
++            .stderr = .ignore,
++        }) catch |err| return err;
++        const waiter = std.Thread.spawn(.{}, reapExternalChild, .{child}) catch return error.SpawnFailed;
++        waiter.detach();
++
++        const block_id = try std.fmt.allocPrint(a, "ext-{d}", .{self.next_block_seq});
++        self.next_block_seq += 1;
++        errdefer a.free(block_id);
++        const tab = try a.create(CliTab);
++        errdefer a.destroy(tab);
++        tab.* = .{
++            .block_id = block_id,
++            .parent_id = try a.dupe(u8, parent_id),
++            .project_id = try a.dupe(u8, project_id),
++            .agent_kind = try a.dupe(u8, agent_kind),
++            .title = try a.dupe(u8, title),
++            .host_kind = try a.dupe(u8, "external"),
++            .host_label = try a.dupe(u8, hostDisplayLabel(host_id)),
++            .shell_label = try a.dupe(u8, sh.label),
++            .shell_path = try a.dupe(u8, sh.path),
++            .cwd = try a.dupe(u8, cwd),
++            .initial_prompt = try a.dupe(u8, initial_prompt),
++            .focused = true,
++            .session = null,
++        };
++        for (self.cli_tabs.items) |other| other.focused = false;
++        try self.cli_tabs.append(a, tab);
++        const last_copy = try a.dupe(u8, block_id);
++        if (self.last_spawned_block_id.len > 0) a.free(self.last_spawned_block_id);
++        self.last_spawned_block_id = last_copy;
++        return try a.dupe(u8, block_id);
++    }
++
+     pub fn spawnCliTabSized(
+         self: *PtyManager,
+         project_id: []const u8,
+@@ -1909,12 +2134,15 @@ pub const PtyManager = struct {
+         const sh = try self.resolvedShellLocked(a);
+         defer sh.deinit(a);
+         const agent_kind = if (agent_kind_in.len > 0) agent_kind_in else "shell";
++        const title = defaultTitleForKind(agent_kind, sh.label);
++        const resolved_cwd = if (cwd.len > 0) cwd else homeDir();
++        const cfg = try self.ensureConfigLocked();
++        if (isExternalHost(cfg.host)) {
++            return self.spawnExternalCliTabLocked(a, cfg.host, sh, project_id, resolved_cwd, agent_kind, initial_prompt, parent_id, title);
++        }
+         const block_id = try std.fmt.allocPrint(a, "vpty-{d}", .{self.next_block_seq});
+         self.next_block_seq += 1;
+         errdefer a.free(block_id);
+-
+-        const title = defaultTitleForKind(agent_kind, sh.label);
+-        const resolved_cwd = if (cwd.len > 0) cwd else homeDir();
+         const sess = try PtySession.spawnEx(a, block_id, .{
+             .shell_path = sh.path,
+             .cwd = resolved_cwd,
+@@ -2016,6 +2244,8 @@ pub const PtyManager = struct {
+         defer self.mu.unlock(io);
+         for (self.cli_tabs.items) |tab| {
+             if (!std.mem.eql(u8, tab.block_id, block_id)) continue;
++            // The external terminal owns its process; nothing to reopen here.
++            if (std.mem.eql(u8, tab.host_kind, "external")) return false;
+             var init_cols = cols;
+             var init_rows = rows;
+             // tern.reopen stops all panes; the new start has one pane (docs/terminal-panes.md rule 10).
+@@ -2057,6 +2287,7 @@ pub const PtyManager = struct {
+         defer self.mu.unlock(io);
+         for (self.cli_tabs.items) |tab| {
+             if (!std.mem.eql(u8, tab.block_id, block_id)) continue;
++            if (std.mem.eql(u8, tab.host_kind, "external")) return false;
+             if (tab.session) |s| {
+                 if (cols > 0 and rows > 0) s.resize(cols, rows) catch {};
+                 return true;
+@@ -2343,8 +2574,57 @@ pub const PtyManager = struct {
+             try rb.fieldString(a, &hf, "name_zh", "内置终端");
+             try rb.fieldString(a, &hf, "desc", "GPU-accelerated tabs inside Kephal.");
+             try rb.fieldString(a, &hf, "desc_zh", "Kephal 内置 GPU 多标签终端，开箱即用。");
++            try rb.fieldString(a, &hf, "kind", "builtin");
+             try rb.fieldBool(a, &hf, "available", true);
+             try rb.endObject(a);
++
++            const tern_path = try findHostPathAlloc(a, "tern", cfg);
++            defer a.free(tern_path);
++            try rb.appendArrayRawItem(a, &af, "");
++            var tf = true;
++            try rb.beginObject(a);
++            try rb.fieldString(a, &tf, "id", "tern");
++            try rb.fieldString(a, &tf, "name", "Tern Daemon");
++            try rb.fieldString(a, &tf, "name_zh", "Tern 持久化终端");
++            try rb.fieldString(a, &tf, "desc", "Persistent background Tern session daemon.");
++            try rb.fieldString(a, &tf, "desc_zh", "托管到宿主机 Tern 持久化会话守护进程。");
++            try rb.fieldString(a, &tf, "kind", "tern");
++            try rb.fieldString(a, &tf, "path", tern_path);
++            try rb.fieldBool(a, &tf, "available", tern_path.len > 0);
++            try rb.endObject(a);
++
++            for (platform_host_candidates) |cand| {
++                const found_path = try findHostPathAlloc(a, cand.id, cfg);
++                defer a.free(found_path);
++                try rb.appendArrayRawItem(a, &af, "");
++                var xf = true;
++                try rb.beginObject(a);
++                try rb.fieldString(a, &xf, "id", cand.id);
++                try rb.fieldString(a, &xf, "name", cand.name);
++                try rb.fieldString(a, &xf, "name_zh", cand.name_zh);
++                try rb.fieldString(a, &xf, "desc", cand.desc);
++                try rb.fieldString(a, &xf, "desc_zh", cand.desc_zh);
++                try rb.fieldString(a, &xf, "kind", "external");
++                try rb.fieldString(a, &xf, "path", found_path);
++                try rb.fieldBool(a, &xf, "available", found_path.len > 0);
++                try rb.endObject(a);
++            }
++
++            const custom_path = try findHostPathAlloc(a, "custom", cfg);
++            defer a.free(custom_path);
++            const custom_avail = custom_path.len > 0 or std.ascii.eqlIgnoreCase(cfg.host, "custom");
++            try rb.appendArrayRawItem(a, &af, "");
++            var cf = true;
++            try rb.beginObject(a);
++            try rb.fieldString(a, &cf, "id", "custom");
++            try rb.fieldString(a, &cf, "name", "Custom terminal program");
++            try rb.fieldString(a, &cf, "name_zh", "自定义托管终端程序");
++            try rb.fieldString(a, &cf, "desc", "Specify any local terminal executable and launch arguments.");
++            try rb.fieldString(a, &cf, "desc_zh", "自定义任意本机终端可执行文件路径与启动参数。");
++            try rb.fieldString(a, &cf, "kind", "external");
++            try rb.fieldString(a, &cf, "path", custom_path);
++            try rb.fieldBool(a, &cf, "available", custom_avail);
++            try rb.endObject(a);
+         }
+         try rb.endArray(a);
+ 
+@@ -2393,11 +2673,12 @@ pub const PtyManager = struct {
+         }
+         try rb.endArray(a);
+ 
+-        try rb.fieldString(a, &f, "host_label", "Built-in");
++        const host_label = hostDisplayLabel(cfg.host);
++        try rb.fieldString(a, &f, "host_label", host_label);
+         try rb.fieldString(a, &f, "shell_label", sh.label);
+         try rb.fieldString(a, &f, "default_host", "builtin");
+         try rb.fieldString(a, &f, "default_shell", "auto");
+-        const preview = try std.fmt.allocPrint(a, "[Built-in] {s} ({s})", .{ sh.label, sh.path });
++        const preview = try std.fmt.allocPrint(a, "[{s}] {s} ({s})", .{ host_label, sh.label, sh.path });
+         defer a.free(preview);
+         try rb.fieldString(a, &f, "launch_preview", preview);
+ 
+@@ -2510,8 +2791,9 @@ pub const PtyManager = struct {
+         for (self.cli_tabs.items) |tab| {
+             try rb.appendArrayRawItem(a, &af, "");
+             var tf = true;
+-            const live = if (tab.session) |s| (!s.exited.load(.acquire) and !s.closed.load(.acquire)) else false;
+-            const exited = if (tab.session) |s| s.exited.load(.acquire) else true;
++            const external = std.mem.eql(u8, tab.host_kind, "external");
++            const live = if (external) true else if (tab.session) |s| (!s.exited.load(.acquire) and !s.closed.load(.acquire)) else false;
++            const exited = if (external) false else if (tab.session) |s| s.exited.load(.acquire) else true;
+             const meta: ?location.MetaSnapshot = if (tab.session) |s| s.probeAndSnapshotMetaAlloc(a, live) catch null else null;
+             defer if (meta) |m| m.deinit(a);
+             const live_title = if (meta) |m| (if (m.title.len > 0) m.title else tab.title) else tab.title;
