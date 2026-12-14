@@ -9,7 +9,7 @@ index 20ccaa2..0bb251a 100644
 -    const path_env = std.mem.span(std.c.getenv("PATH") orelse return null);
 +    const path_z = try buildAugmentedPathZ(a) orelse return null;
 +    defer a.free(path_z);
-+    const path_env = std.mem.span(path_z);
++    const path_env: []const u8 = path_z;
      var dirs: std.ArrayList([]const u8) = .empty;
      defer dirs.deinit(a);
      var it = std.mem.tokenizeScalar(u8, path_env, ':');

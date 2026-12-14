@@ -8,7 +8,7 @@
 }:
 let
   version = "0-unstable-2026-12-13";
-  rev = "ffb441eee0a193fb6714010f5eb84794b3edaeab";
+  rev = "347ddc40e2b05f28e00bd21cd19957c1ab6d9f5f";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-DY5LbmL/w3bCRI4WXld96hpzGlWcUt8f3tOzskB4vwQ=";
+    hash = "sha256-JAkP6yu4Vp/3mYHy1awJlyRAT9Z8cExLGWqnYLpplVs=";
   };
 
   # Match the CEF 158 runtime bundled by upstream's Linux release package.
@@ -265,9 +265,7 @@ let
     pname = "kephal-zui-daemon";
     inherit version src;
     patches = [
-      ./browser-engine-env.patch
-      ./opencode-quota-endpoint.patch
-      ./codex-responses-route.patch
+      ./shell-detect.patch
     ];
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
@@ -335,16 +333,9 @@ let
     pname = "kephal-gui";
     inherit version src;
     patches = [
-      ./helper-env.patch
-      ./lossy-utf8.patch
-      ./notification-click.patch
       ./tray.patch
-      ./niri-focus.patch
       ./window-show.patch
-      ./shell-detect.patch
-      ./notification-timeout.patch
-      ./browser-ime.patch
-      ./drop-manual-quota.patch
+      ./zig-bufprint.patch
     ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];

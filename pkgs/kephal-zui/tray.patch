@@ -1,8 +1,8 @@
 diff --git a/gui/src/app/mod.zig b/gui/src/app/mod.zig
-index 63ce072..4b53f18 100644
+index 91e515c..d131571 100644
 --- a/gui/src/app/mod.zig
 +++ b/gui/src/app/mod.zig
-@@ -5,6 +5,7 @@ pub const protocol = @import("protocol.zig");
+@@ -8,6 +8,7 @@ pub const session_reference = @import("shared").session_reference;
  pub const prefs = @import("prefs.zig");
  pub const i18n = @import("i18n.zig");
  pub const store = @import("store.zig");
@@ -112,10 +112,10 @@ index 0000000..1125654
 +    }
 +};
 diff --git a/gui/src/desktop/desktop.zig b/gui/src/desktop/desktop.zig
-index dd34fc5..455bfbc 100644
+index a7bcd5a..0b35e76 100644
 --- a/gui/src/desktop/desktop.zig
 +++ b/gui/src/desktop/desktop.zig
-@@ -864,6 +864,10 @@ pub const Desktop = struct {
+@@ -941,6 +941,10 @@ pub const Desktop = struct {
          d.c.requestFrame();
          try data.loadTab(d, tab);
      }
@@ -125,12 +125,12 @@ index dd34fc5..455bfbc 100644
 +    }
      pub fn switchMode(d: *Desktop, mode: wb.StudioMode) !void {
          if (mode == .models) return d.settingsTab(.model_providers);
-         d.work.mode = mode;
+         const mode_changed = d.work.mode != mode;
 diff --git a/gui/src/main.zig b/gui/src/main.zig
-index 449ad56..f414b18 100644
+index 14c11e5..481ad72 100644
 --- a/gui/src/main.zig
 +++ b/gui/src/main.zig
-@@ -52,6 +52,7 @@ fn logGuiError(io: std.Io, dir: []const u8, where: []const u8, err: anyerror) vo
+@@ -59,6 +59,7 @@ fn logGuiError(io: std.Io, dir: []const u8, where: []const u8, err: anyerror) vo
  const Host = struct {
      window: Window = undefined,
      desktop: ?*root.Desktop = null,
@@ -138,7 +138,7 @@ index 449ad56..f414b18 100644
      input_serial: u64 = 0,
      frame_start: i64 = 0,
      sample_seconds: u32 = 1,
-@@ -124,6 +125,10 @@ const Host = struct {
+@@ -131,6 +132,10 @@ const Host = struct {
          };
          if (d.c.serial != before_serial) d.c.requested = false;
      }
@@ -149,7 +149,7 @@ index 449ad56..f414b18 100644
      fn event(ptr: *anyopaque, ev: kit.platform.Event) void {
          const host: *Host = @ptrCast(@alignCast(ptr));
          const d = host.desktop orelse return;
-@@ -140,11 +145,40 @@ const Host = struct {
+@@ -147,11 +152,40 @@ const Host = struct {
              host.bounds_dirty = false;
              d.changed();
          }
@@ -190,7 +190,7 @@ index 449ad56..f414b18 100644
          if (ev == .resize or ev == .dpi_change) host.paintLiveResize();
      }
      fn frame(h: *Host) !kit.scene.Mode {
-@@ -762,6 +796,12 @@ pub fn main(init: std.process.Init) !void {
+@@ -821,6 +855,12 @@ pub fn main(init: std.process.Init) !void {
          host.wake_ready.store(true, .release);
      }
      profMark(host.window.frequency, "Desktop.connect+drain");
@@ -204,10 +204,10 @@ index 449ad56..f414b18 100644
          logGuiError(init.io, dir, "run", err);
          return err;
 diff --git a/gui/src/platform/linux.zig b/gui/src/platform/linux.zig
-index 9932c66..1805081 100644
+index 630a104..b589b39 100644
 --- a/gui/src/platform/linux.zig
 +++ b/gui/src/platform/linux.zig
-@@ -1080,6 +1080,10 @@ pub const Window = struct {
+@@ -1328,6 +1328,10 @@ pub const Window = struct {
      maximized: bool = false,
      fullscreen: bool = false,
      minimized: bool = false,
@@ -218,7 +218,7 @@ index 9932c66..1805081 100644
      has_focus: bool = false,
  
      context: *anyopaque = undefined,
-@@ -1384,6 +1388,46 @@ pub const Window = struct {
+@@ -1653,6 +1657,46 @@ pub const Window = struct {
          }
      }
  
@@ -262,10 +262,10 @@ index 9932c66..1805081 100644
 +        return present;
 +    }
 +
-     pub fn bringToFront(_: *Window) void {}
- 
-     pub fn titlebarInsets(_: *const Window) ui.TitlebarInsets {
-@@ -1395,10 +1439,10 @@ pub const Window = struct {
+     pub fn queueNotificationActivation(self: *Window, activation_token: ?[]const u8, request_bring_to_front: bool) void {
+         self.pending_activation_mu.lock();
+         defer self.pending_activation_mu.unlock();
+@@ -1785,10 +1829,10 @@ pub const Window = struct {
      }
  
      pub fn needsInitialPresent(self: *const Window) bool {
@@ -273,12 +273,12 @@ index 9932c66..1805081 100644
 +        return self.configured and !self.minimized and !self.hidden and !self.seen_surface_enter;
      }
      pub fn drawable(self: *const Window) bool {
--        return self.mapped and !self.minimized;
-+        return self.mapped and !self.minimized and !self.hidden and (!self.remap_pending or self.remap_ready);
+-        return (self.mapped or self.has_focus) and !self.minimized;
++        return (self.mapped or self.has_focus) and !self.minimized and !self.hidden and (!self.remap_pending or self.remap_ready);
      }
  
      pub fn focused(self: *const Window) bool {
-@@ -1814,7 +1858,7 @@ pub const Window = struct {
+@@ -2335,7 +2379,7 @@ pub const Window = struct {
              hz = @max(hz, output.hz);
              scale = @max(scale, output.scale);
          }
@@ -287,7 +287,7 @@ index 9932c66..1805081 100644
          if (hz == 0 and self.outputs.items.len != 0) {
              hz = self.outputs.items[0].hz;
              scale = self.outputs.items[0].scale;
-@@ -1829,6 +1873,8 @@ pub const Window = struct {
+@@ -2350,6 +2394,8 @@ pub const Window = struct {
          const output = self.outputFor(proxy) orelse return;
          output.entered = true;
          self.seen_surface_enter = true;
@@ -296,7 +296,7 @@ index 9932c66..1805081 100644
          self.updateOutputs();
      }
      fn onSurfaceLeave(data: ?*anyopaque, _: *WlProxy, proxy: *WlProxy) callconv(.c) void {
-@@ -1928,6 +1974,13 @@ pub const Window = struct {
+@@ -2464,6 +2510,13 @@ pub const Window = struct {
          }
          self.configured = true;
          self.updateOutputs();
