@@ -333,6 +333,7 @@ let
     pname = "kephal-gui";
     inherit version src;
     patches = [
+      ./terminal-header-theme.patch
       ./tray.patch
       ./window-show.patch
       ./zig-bufprint.patch
