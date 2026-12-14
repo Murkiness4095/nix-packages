@@ -334,6 +334,7 @@ let
     pname = "kephal-gui";
     inherit version src;
     patches = [
+      ./clipboard.patch
       ./file-tree-expand.patch
       ./terminal-header-theme.patch
       ./tray.patch

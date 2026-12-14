@@ -1,0 +1,95 @@
+diff --git a/gui/src/platform/linux.zig b/gui/src/platform/linux.zig
+index 17d2dcf..232f6e9 100644
+--- a/gui/src/platform/linux.zig
++++ b/gui/src/platform/linux.zig
+@@ -218,13 +218,25 @@ pub fn selectFiles(a: std.mem.Allocator, _: ?*Window) ![][]u8 {
+ pub fn clipboardReadFiles(a: std.mem.Allocator, _: ?*Window) ![][]u8 {
+     var env = try clipboardEnvironment(a);
+     defer env.deinit();
+-    const probes = [_][]const []const u8{
++    const wayland_probes = [_][]const []const u8{
+         &.{ "wl-paste", "--no-newline", "--type", "text/uri-list" },
+         &.{ "wl-paste", "--no-newline", "--type", "x-special/gnome-copied-files" },
++    };
++    const x11_probes = [_][]const []const u8{
+         &.{ "xclip", "-selection", "clipboard", "-t", "text/uri-list", "-o" },
+         &.{ "xclip", "-selection", "clipboard", "-t", "x-special/gnome-copied-files", "-o" },
+     };
+-    for (probes) |argv| {
++    for (wayland_probes) |argv| {
++        if (captureOutput(a, argv, &env)) |raw| {
++            defer a.free(raw);
++            const files = try ui.parseUriListFilesAlloc(a, raw);
++            if (files.len > 0) return files;
++        } else |_| {}
++    }
++    // XWayland can keep an old file list after a Wayland app replaced the
++    // selection with text or an image. Only read X11 when Wayland is empty.
++    if (waylandClipboardActive(a, &env)) return &.{};
++    for (x11_probes) |argv| {
+         if (captureOutput(a, argv, &env)) |raw| {
+             defer a.free(raw);
+             const files = try ui.parseUriListFilesAlloc(a, raw);
+@@ -234,6 +246,43 @@ pub fn clipboardReadFiles(a: std.mem.Allocator, _: ?*Window) ![][]u8 {
+     return &.{};
+ }
+ 
++const clipboard_text_types = [_][]const u8{
++    "text/plain;charset=utf-8",
++    "text/plain",
++    "UTF8_STRING",
++};
++
++const clipboard_x11_text_targets = [_][]const u8{
++    "UTF8_STRING",
++    "text/plain;charset=utf-8",
++    "text/plain",
++};
++
++// Wayland and XWayland can hold different clipboard content: an X11 client
++// may leave an old image on the X11 selection while Wayland already has new
++// text. Only consult X11 when Wayland has no selection at all.
++fn waylandClipboardActive(a: std.mem.Allocator, env: *const std.process.Environ.Map) bool {
++    if (captureOutput(a, &.{ "wl-paste", "--list-types" }, env)) |types| {
++        a.free(types);
++        return true;
++    } else |_| return false;
++}
++
++fn readClipboardText(a: std.mem.Allocator, env: *const std.process.Environ.Map) ?[]u8 {
++    for (clipboard_text_types) |mime| {
++        if (captureOutput(a, &.{ "wl-paste", "--no-newline", "--type", mime }, env)) |raw| {
++            return raw;
++        } else |_| {}
++    }
++    if (waylandClipboardActive(a, env)) return null;
++    for (clipboard_x11_text_targets) |target| {
++        if (captureOutput(a, &.{ "xclip", "-selection", "clipboard", "-t", target, "-o" }, env)) |raw| {
++            return raw;
++        } else |_| {}
++    }
++    return null;
++}
++
+ pub fn clipboardReadImagePng(a: std.mem.Allocator, _: ?*Window) !?[]u8 {
+     var env = try clipboardEnvironment(a);
+     defer env.deinit();
+@@ -241,6 +290,7 @@ pub fn clipboardReadImagePng(a: std.mem.Allocator, _: ?*Window) !?[]u8 {
+         if (raw.len >= 8 and std.mem.eql(u8, raw[0..4], "\x89PNG")) return raw;
+         a.free(raw);
+     } else |_| {}
++    if (waylandClipboardActive(a, &env)) return null;
+     if (captureOutput(a, &.{ "xclip", "-selection", "clipboard", "-t", "image/png", "-o" }, &env)) |raw| {
+         if (raw.len >= 8 and std.mem.eql(u8, raw[0..4], "\x89PNG")) return raw;
+         a.free(raw);
+@@ -2167,9 +2217,7 @@ pub const Window = struct {
+     pub fn clipboardRead(_: *Window, allocator: std.mem.Allocator) ![]u8 {
+         var env = try clipboardEnvironment(allocator);
+         defer env.deinit();
+-        return captureOutput(allocator, &.{ "wl-paste", "--no-newline" }, &env) catch
+-            captureOutput(allocator, &.{ "xclip", "-o", "-selection", "clipboard" }, &env) catch
+-            error.Clipboard;
++        return readClipboardText(allocator, &env) orelse try allocator.dupe(u8, "");
+     }
+ 
+     // ── Internal helpers & Wayland protocol listeners ───────────────────────
