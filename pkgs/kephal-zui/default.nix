@@ -7,8 +7,8 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-13";
-  rev = "347ddc40e2b05f28e00bd21cd19957c1ab6d9f5f";
+  version = "0-unstable-2026-12-14";
+  rev = "04f8109299b7cde610416190aff17bc16bf0c725";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-JAkP6yu4Vp/3mYHy1awJlyRAT9Z8cExLGWqnYLpplVs=";
+    hash = "sha256-f/6Ago6sOcJi5CPG8czQn3UIw34TnY9hvKUDWxhhs4c=";
   };
 
   # Match the CEF 158 runtime bundled by upstream's Linux release package.
@@ -337,7 +337,6 @@ let
       ./terminal-header-theme.patch
       ./tray.patch
       ./window-show.patch
-      ./zig-bufprint.patch
     ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
@@ -541,7 +540,7 @@ lib.optionalAttrs (builtins.elem system platforms) {
 
       version=$(${kephal-zui}/bin/kephal --version)
       case "$version" in
-        "kephal 0.2.0-zig"*) ;;
+        "kephal 0.2.0"*) ;;
         *)
           printf 'unexpected Kephal ZUI daemon version output:\n%s\n' "$version" >&2
           exit 1
