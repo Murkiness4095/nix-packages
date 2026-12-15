@@ -100,7 +100,7 @@ lib.optionalAttrs (system == "x86_64-linux") {
       substituteInPlace "$out/share/applications/thorium-browser.desktop" \
         --replace-fail 'Exec=/usr/bin/thorium-browser' "Exec=$out/bin/thorium"
       install -Dm644 "$out/lib/thorium/product_logo_256.png" \
-        "$out/share/icons/hicolor/256x256/apps/thorium.png"
+        "$out/share/icons/hicolor/256x256/apps/thorium-browser.png"
 
       runHook postInstall
     '';
@@ -110,7 +110,7 @@ lib.optionalAttrs (system == "x86_64-linux") {
       runHook preInstallCheck
       "$out/bin/thorium" --version | grep -F "${sources.version}"
       grep -q "Exec=$out/bin/thorium" "$out/share/applications/thorium-browser.desktop"
-      test -s "$out/share/icons/hicolor/256x256/apps/thorium.png"
+      test -s "$out/share/icons/hicolor/256x256/apps/thorium-browser.png"
       runHook postInstallCheck
     '';
   };
