@@ -17,7 +17,7 @@
 2. 声明确实支持的平台，不为凑数导出占位包。应用的 `meta` 至少有 `description`、`homepage`、`license`、`mainProgram` 和 `sourceProvenance`；数据产物不需要 `mainProgram`，但同样要声明 `sourceProvenance`。源码用 `fromSource`，二进制用 `binaryNativeCode`，混合来源列出全部。包文件不得声明 `meta.platforms`：`pkgs/default.nix` 只认 `pkgs/metadata.nix`，并会移除上游 builder 注入的值。
 3. **源码**：选用对应生态的 Nix 构建器；固定源码和依赖，不在普通构建阶段联网。运行适用的上游测试。编译工具放 `nativeBuildInputs`，运行目标所需库放 `buildInputs`。参考 [`droidloom`](../pkgs/droidloom/default.nix) 的 Rust 构建。
 4. **二进制**：用上游官方资产和固定 SHA-256，普通发布包把版本与哈希放在 `sources.json`。不同平台可以有各自的版本；不能把缺失资产的平台标为支持。标明 `meta.sourceProvenance`，用对应的 DEB、AppImage 或 DMG 工具，并检查安装后的命令、版本或 bundle。参考 [`hyprism`](../pkgs/hyprism/default.nix)。
-5. **混合**：分别固定源码和预编译资产，元数据标明实际来源；校验版本匹配及安装后的关键产物。参考 [`denial`](../pkgs/denial/default.nix)。`dontFixup`、跳过测试或关闭应用沙盒等例外需说明原因和验证方式。
+5. **混合**：分别固定源码和预编译资产，元数据标明实际来源；校验版本匹配及安装后的关键产物。参考 [`droidloom`](../pkgs/droidloom/default.nix)。`dontFixup`、跳过测试或关闭应用沙盒等例外需说明原因和验证方式。
 
 ## 包格式约束
 
@@ -86,7 +86,7 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 - 只读作业在同一个基准提交上准备补丁。发布作业逐包把补丁应用到最新的 `main`，冲突交给下一轮重新准备。从应用后的提交创建或刷新 `updates/<package>` 候选，复用开放 PR，且仅快进发布 CI 验证过的提交。PR 的 `package-update/candidate-build` 链接构建日志；整轮若推进了 `main`，最多再启动一次公共构建。
 - DengShell 原始 DEB 由 `Archive DengShell source` 按 SHA-256 校验后归档。包优先从本仓库的哈希归档下载，未归档时使用上游固定发布 URL。也可以在 `main` 手动重跑归档。
 - 需要暂停坏版本时，在 `.github/update-holds.json` 记录包名、发布标识和原因，例如 `{"hyprism":{"v4.0.0":"启动回归，等待上游修复"}}`。Droidloom 使用 `版本-构建号`，例如 `0.1.0-56`。恢复时删除对应条目。
-- Denial 和 Droidloom 更新通过候选构建后仍保留 PR，需确认下游模块配置再合并。修改公开模块选项时保留兼容别名，或在同一个 PR 提供迁移说明。
+- Droidloom 更新通过候选构建后仍保留 PR，需确认下游模块配置再合并。修改公开模块选项时保留兼容别名，或在同一个 PR 提供迁移说明。
 - 因取消、超时或启动失败结束的候选可自动重跑一次；普通失败不自动重跑。Droidloom 的 PipeWire 测试失败会在单次构建中重试一次。重复失败阻止发布。
 - `packages=nixpak` 在支持的 Linux 平台构建 `nixpak/` 下的封装，`nixpkgs` 更新保持全仓构建。源码构建的产物发布到公共 Cachix 缓存，`meta.sourceProvenance` 全部为二进制（如 `binaryNativeCode`）的包除外，Droidloom 和 Droidloom GApps 也不发布。Droidloom 和 Droidloom GApps 在独立的矩阵作业中使用 `cache-nix-action` 复用 GitHub Actions 的 Nix store 缓存。精确键未命中时，会尝试恢复当前分支或默认分支中同架构的旧缓存，由 Nix 选择可复用的产物。超过上传大小限制时保留构建结果，并跳过该产物的缓存发布。发布规则和大小限制见 [构建 workflow](../.github/workflows/build.yml)。
 

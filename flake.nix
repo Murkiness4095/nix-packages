@@ -13,10 +13,6 @@
       url = "tarball+https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-63.tar.gz";
       flake = false;
     };
-    denial-source = {
-      url = "github:denialwm/denial/v0.6.14";
-      flake = false;
-    };
     flake-parts = {
       url = "github:hercules-ci/flake-parts";
       inputs.nixpkgs-lib.follows = "nixpkgs";

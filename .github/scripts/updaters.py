@@ -239,28 +239,6 @@ def update_dengshell(path, probe=False):
         path.write_text(json.dumps(source, indent=2) + "\n")
 
 
-def denial(text, probe=False):
-    repo = "denialwm/denial"
-    # Upstream marks its numbered releases as prereleases.
-    release = max(
-        (r for r in github(f"{repo}/releases?per_page=30")
-         if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", r["tag_name"])),
-        key=lambda r: tuple(map(int, release_version(r).split("."))),
-    )
-    version = release_version(release)
-    if release_on_hold("denial", release["tag_name"], probe=probe) or version_key(version) <= version_key(read_field(text, "version")):
-        return text
-    require_update(probe)
-    assets = {asset["name"]: asset for asset in release["assets"]}
-    for arch in ("x86_64", "aarch64"):
-        shell = digest(assets, f"denial-{version}-1-{arch}.pkg.tar.zst", hex_hash=True)
-        engine = digest(assets, f"denial-flutter-engine-1.{version}-1-{arch}.pkg.tar.zst", hex_hash=True)
-        text = replace(text, rf'(arch = "{arch}";\s+shell = ")[^"]+(")', shell)
-        text = replace(text, rf'(arch = "{arch}";\s+shell = "[^"]+";\s+engine = ")[^"]+(")', engine)
-    pin_input("denial-source", f"github:{repo}/{release['tag_name']}")
-    return field(text, "version", version)
-
-
 def droidloom(text, probe=False):
     repo = "denialwm/droidloom"
     assets = {asset["name"]: asset for asset in github(f"{repo}/releases/tags/packages")["assets"]}
@@ -486,4 +464,4 @@ def honk(path, text, probe=False):
         raise
 
 
-PACKAGE_SOURCE_UPDATES = {"denial": denial, "droidloom": droidloom, "dingtalk-unwrapped": dingtalk}
+PACKAGE_SOURCE_UPDATES = {"droidloom": droidloom, "dingtalk-unwrapped": dingtalk}

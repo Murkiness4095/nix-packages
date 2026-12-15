@@ -3,12 +3,6 @@
   dae = ./dae.nix;
   # Upstream ships the option definitions; our file only adds the
   # nix-packages defaults and integration.
-  denial = {
-    imports = [
-      (inputs.denial-source + "/nix/module.nix")
-      ./denial.nix
-    ];
-  };
   droidloom = ./droidloom.nix;
   flclash = ./flclash.nix;
   honk-core = ./honk-core.nix;

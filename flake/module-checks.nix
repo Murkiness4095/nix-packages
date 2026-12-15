@@ -37,13 +37,6 @@ let
           lib.concatStrings config.systemd.services.dae.serviceConfig.ExecStart
         );
     };
-    denial = {
-      system = "x86_64-linux";
-      option = [
-        "programs"
-        "denial"
-      ];
-    };
     droidloom = {
       system = "x86_64-linux";
       option = [
@@ -168,17 +161,6 @@ in
     { pkgs, system, ... }:
     lib.optionalAttrs (system == "x86_64-linux") {
       checks.nixos-modules =
-        let
-          denialArm = cases.denial // {
-            system = "aarch64-linux";
-            config.i18n.inputMethod = {
-              enable = true;
-              type = "fcitx5";
-            };
-            extraCheck =
-              config: _: builtins.elem "denial-session.target" config.systemd.user.services.fcitx5.wantedBy;
-          };
-        in
         assert lib.assertMsg (
           builtins.attrNames cases == moduleNames
         ) "Every NixOS module in modules/module-list.nix must have a module check";
@@ -186,7 +168,6 @@ in
           builtins.attrNames (builtins.removeAttrs self.nixosModules [ "imports" ]) == moduleNames
         ) "Every module in modules/module-list.nix must be exported as nixosModules.<name>";
         assert lib.all (name: check name cases.${name}) (builtins.attrNames cases);
-        assert check "denial" denialArm;
         pkgs.runCommand "nixos-module-checks" { } "touch $out";
     };
 }

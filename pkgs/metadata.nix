@@ -23,14 +23,6 @@
     linuxDesktop = "dengshell";
   };
 
-  denial = {
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-    ];
-    updates = "custom";
-  };
-
   dingtalk-unwrapped = {
     platforms = [
       "x86_64-linux"

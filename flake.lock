@@ -1,22 +1,5 @@
 {
   "nodes": {
-    "denial-source": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796500761,
-        "narHash": "sha256-Gqr241oVWmUpV1fFsSxOf6ln8T0bNdCLTzO4Ib9ybg4=",
-        "owner": "denialwm",
-        "repo": "denial",
-        "rev": "8615fcccef33b2f603b5f0a2e181496df3fc515a",
-        "type": "github"
-      },
-      "original": {
-        "owner": "denialwm",
-        "ref": "v0.6.14",
-        "repo": "denial",
-        "type": "github"
-      }
-    },
     "droidloom-source": {
       "flake": false,
       "locked": {
@@ -134,7 +117,6 @@
     },
     "root": {
       "inputs": {
-        "denial-source": "denial-source",
         "droidloom-source": "droidloom-source",
         "flake-parts": "flake-parts",
         "nixpak": "nixpak",
