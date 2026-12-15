@@ -73,13 +73,20 @@ let
       ;
     nativeBuildInputs = [
       pkgs.makeWrapper
-      pkgs.undmg
+      pkgs._7zz
     ];
     sourceRoot = ".";
+    # The macOS DMG is APFS; undmg only reads HFS. 7zz extracts APFS images
+    # without needing hdiutil, which the Darwin sandbox does not provide.
+    unpackPhase = ''
+      runHook preUnpack
+      ${pkgs._7zz}/bin/7zz x $src -o. -y -bso0 -bsp0
+      runHook postUnpack
+    '';
     installPhase = ''
       runHook preInstall
       mkdir -p $out/Applications $out/bin
-      cp -R *.app $out/Applications/
+      cp -R SereinGram.app $out/Applications/
       makeWrapper $out/Applications/SereinGram.app/Contents/MacOS/SereinGram $out/bin/${pname}
       runHook postInstall
     '';
