@@ -6,17 +6,17 @@
   ...
 }:
 let
-  version = "0.6.14";
+  version = "0.7.3";
   assets = {
     x86_64-linux = {
       arch = "x86_64";
-      shell = "04bf382b615f28e4e85867533e68a4af7c580c79a4b87b2f02d077ba68f8aa66";
-      engine = "e212fc1755297e50a32710e992e3191ce37ffd1d26a9e0989a5d4ee12f8fe9ac";
+      shell = "259d777966a3a39928ad945b295788e96ee18aacb43db64e3c9971b65820e72e";
+      engine = "317901894452a6c95a25d7f9c9f8abc90329f17ad8829a90e8392db5858f1f4e";
     };
     aarch64-linux = {
       arch = "aarch64";
-      shell = "e8bbad0f7f5c3a4348123793fa57242e490389c318e2df85265420bbe297c1bd";
-      engine = "46ddd8092d55389c825555e6fc0b5223e4695ad7f2b198848e57800c2bc94eb7";
+      shell = "b37ce8e7d8566b3e690037d99e7715d5fb6a9347daef5331ceaf6c57eb81bbb1";
+      engine = "d98d567775365f7ba2ff9100d6190668b864f1743233d4d1adb633bb042ab302";
     };
   };
 in
