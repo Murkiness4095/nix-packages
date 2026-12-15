@@ -176,6 +176,15 @@
     linuxDesktop = "onekey-wallet";
   };
 
+  sereingram = {
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+      "aarch64-darwin"
+    ];
+    updates = null;
+    checkLauncher = true;
+  };
   shotori = {
     platforms = [
       "x86_64-linux"
@@ -230,5 +239,22 @@
     };
     checkLauncher = true;
     linuxDesktop = "Tine";
+  };
+
+  uotan-toolbox = {
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+      "aarch64-darwin"
+    ];
+    updates = {
+      github = "Uotan-Dev/UotanToolboxNT";
+      assets = {
+        x86_64-linux = "UotanToolbox_Linux_x64_{version}.AppImage";
+        aarch64-linux = "UotanToolbox_Linux_arm64_{version}.AppImage";
+        aarch64-darwin = "UotanToolbox_macOS_arm64_{version}.zip";
+      };
+    };
+    checkLauncher = true;
   };
 }

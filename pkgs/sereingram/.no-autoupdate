@@ -1,0 +1,2 @@
+# Nightly assets roll in place under a fixed "nightly" tag, so the generic
+# GitHub updater cannot tell when their content changed.
