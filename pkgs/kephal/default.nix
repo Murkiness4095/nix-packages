@@ -327,6 +327,7 @@ let
     patches = [
       ./clipboard.patch
       ./file-tree-expand.patch
+      ./files-refresh.patch
       ./terminal-header-theme.patch
       ./tray.patch
       ./window-show.patch
