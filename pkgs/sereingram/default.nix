@@ -46,7 +46,12 @@ let
   };
 
   linuxPackage = pkgs.appimageTools.wrapType2 {
-    inherit pname version src meta;
+    inherit
+      pname
+      version
+      src
+      meta
+      ;
     extraPkgs =
       pkgs: with pkgs; [
         libpulseaudio
@@ -60,7 +65,12 @@ let
   };
 
   darwinPackage = pkgs.stdenvNoCC.mkDerivation {
-    inherit pname version meta src;
+    inherit
+      pname
+      version
+      meta
+      src
+      ;
     nativeBuildInputs = [
       pkgs.makeWrapper
       pkgs.undmg
