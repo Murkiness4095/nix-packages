@@ -29,6 +29,16 @@ class BuildMatrixTests(unittest.TestCase):
         rows = plan(self.exports, "steam-aarch64")["include"]
         self.assertEqual([(r["system"], r["packages"]) for r in rows], [("aarch64-linux", "steam-aarch64")])
 
+    def test_system_filter_limits_rows(self):
+        rows = plan(self.exports, "", ("x86_64-linux", "aarch64-linux"))["include"]
+        self.assertEqual({r["system"] for r in rows}, {"x86_64-linux", "aarch64-linux"})
+        rows = plan(self.exports, "", ("aarch64-darwin",))["include"]
+        self.assertEqual({r["system"] for r in rows}, {"aarch64-darwin"})
+
+    def test_system_filter_rejects_unknown_system(self):
+        with self.assertRaisesRegex(ValueError, "Unknown systems: x86_64-darwin"):
+            plan(self.exports, "", ("x86_64-darwin",))
+
     def test_nixpak_build_excludes_unwrapped_packages(self):
         rows = plan(self.exports, "nixpak")["include"]
         self.assertEqual([r["system"] for r in rows], ["x86_64-linux", "aarch64-linux"])

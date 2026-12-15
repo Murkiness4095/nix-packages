@@ -50,7 +50,7 @@ def targets_for_changes(paths):
     return ",".join(sorted(selected)) or "all"
 
 
-def plan(exports, requested):
+def plan(exports, requested, systems=None):
     for system in RUNNERS:
         actual = set(exports[system])
         required = {name for name, systems in EXPECTED.items() if system in systems}
@@ -58,6 +58,10 @@ def plan(exports, requested):
             raise ValueError(f"Missing build targets ({', '.join(missing)}) on {system}")
         if unexpected := sorted(actual - required):
             raise ValueError(f"Unexpected build targets ({', '.join(unexpected)}) on {system}")
+
+    systems = tuple(RUNNERS) if systems is None else tuple(systems)
+    if unknown := sorted(set(systems) - RUNNERS.keys()):
+        raise ValueError(f"Unknown systems: {', '.join(unknown)}")
 
     if requested == "nixpak":
         selected = set(NIXPAK)
@@ -70,7 +74,8 @@ def plan(exports, requested):
     else:
         selected = EXPECTED.keys() - PUBLIC_EXCLUSIONS
     rows = []
-    for system, runner in RUNNERS.items():
+    for system in systems:
+        runner = RUNNERS[system]
         names = selected.intersection(exports[system])
         for cache, group in (("public", names - DROIDLOOM_BUILDS - NIXPAK_BUILDS),
                              ("nixpak", names & NIXPAK_BUILDS),
@@ -120,10 +125,15 @@ if __name__ == "__main__":
           }))
         """,
     ]))
-    requested = sys.argv[1]
-    if not requested and len(sys.argv) > 2:
-        changes = Path(sys.argv[2]).read_bytes().decode(errors="surrogateescape").split("\0")
+    args = [arg for arg in sys.argv[1:] if not arg.startswith("--systems=")]
+    systems = next(
+        (arg.removeprefix("--systems=").split(",") for arg in sys.argv[1:] if arg.startswith("--systems=")),
+        None,
+    )
+    requested = args[0] if args else ""
+    if not requested and len(args) > 1:
+        changes = Path(args[1]).read_bytes().decode(errors="surrogateescape").split("\0")
         requested = targets_for_changes(path for path in changes if path)
-    result = plan(exports, requested)
+    result = plan(exports, requested, systems)
     check_metadata(exports)
     print(json.dumps(result))

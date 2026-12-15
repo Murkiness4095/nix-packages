@@ -8,12 +8,20 @@ on:
       - README.md
       - AGENTS.md
   pull_request:
+  schedule:
+    # macOS hosted runners are scarce; run the Darwin build nightly so a
+    # queued runner never blocks Linux builds on pushes or pull requests.
+    - cron: '0 18 * * *'
   workflow_dispatch:
     inputs:
       packages:
         description: Comma-separated package names, nixpak, all, or empty for the public set
         required: false
         type: string
+      macos:
+        description: Also build aarch64-darwin packages (may wait for a hosted runner)
+        type: boolean
+        default: false
       runtime_checks:
         description: Run the FlClash helper NixOS VM check
         type: boolean
@@ -61,12 +69,24 @@ jobs:
         if: steps.scope.outputs.build == 'true'
         env:
           REQUESTED_PACKAGES: ${{ inputs.packages }}
+          MACOS: ${{ inputs.macos }}
         run: |
+          case "$GITHUB_EVENT_NAME" in
+            schedule) systems=aarch64-darwin ;;
+            workflow_dispatch)
+              if [[ "$MACOS" == true ]]; then
+                systems=x86_64-linux,aarch64-linux,aarch64-darwin
+              else
+                systems=x86_64-linux,aarch64-linux
+              fi
+              ;;
+            *) systems=x86_64-linux,aarch64-linux ;;
+          esac
           args=("$REQUESTED_PACKAGES")
           if [[ -f "$RUNNER_TEMP/pr-changes" ]]; then
             args+=("$RUNNER_TEMP/pr-changes")
           fi
-          matrix=$(python3 .github/scripts/build-matrix.py "${args[@]}")
+          matrix=$(python3 .github/scripts/build-matrix.py --systems="$systems" "${args[@]}")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   packages:
