@@ -267,6 +267,7 @@ let
     patches = [
       ./shell-detect.patch
       ./terminal-hosts.patch
+      ./codex-resume-retry.patch
     ];
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
