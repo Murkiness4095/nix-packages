@@ -103,7 +103,7 @@
     linuxDesktop = "io.github.hyprismteam.Hyprism";
   };
 
-  kephal-zui = {
+  kephal = {
     platforms = [
       "x86_64-linux"
       "aarch64-linux"
@@ -111,7 +111,7 @@
     ];
     updates = null;
     checkLauncher = true;
-    linuxDesktop = "kephal-zui";
+    linuxDesktop = "kephal";
   };
 
   libreoffice = {

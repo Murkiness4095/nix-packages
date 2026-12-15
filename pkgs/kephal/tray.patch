@@ -195,7 +195,7 @@ index 28feb1b..b6cb351 100644
      }
      profMark(host.window.frequency, "Desktop.connect+drain");
 +    if (comptime builtin.os.tag == .linux) {
-+        if (init.environ_map.get("KEPHAL_ZUI_TRAY_HELPER")) |helper| {
++        if (init.environ_map.get("KEPHAL_TRAY_HELPER")) |helper| {
 +            host.tray.start(init.io, helper, .{ .ctx = &host, .call = Host.trayWake }) catch {};
 +        }
 +    }

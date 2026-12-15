@@ -77,7 +77,7 @@ let
         hash = "sha256-bzhdMiH4x3a6QFMNubr4xxR4kHiXlZhJiW7rDdvxa0E=";
       };
     }
-    .${system} or (throw "kephal-zui: no pinned libghostty-vt for ${system}");
+    .${system} or (throw "kephal: no pinned libghostty-vt for ${system}");
 
   ghosttyVtLib = pkgs.stdenv.mkDerivation {
     pname = "libghostty-vt";
@@ -226,7 +226,7 @@ let
   cefRuntime =
     if isLinux then
       pkgs.stdenv.mkDerivation {
-        pname = "kephal-zui-cef-runtime";
+        pname = "kephal-cef-runtime";
         version = "158.0.6";
         dontUnpack = true;
 
@@ -251,18 +251,8 @@ let
     else
       null;
 
-  desktopItem = pkgs.makeDesktopItem {
-    name = "kephal-zui";
-    desktopName = "Kephal ZUI (Experimental)";
-    comment = "Experimental Zig and Vulkan desktop for the Kephal multi-agent workbench";
-    exec = "kephal-zui %U";
-    icon = "kephal-zui";
-    categories = [ "Development" ];
-    startupWMClass = "kephal";
-  };
-
   daemon = pkgs.stdenv.mkDerivation {
-    pname = "kephal-zui-daemon";
+    pname = "kephal-daemon";
     inherit version src;
     patches = [
       ./shell-detect.patch
@@ -290,7 +280,7 @@ let
     '';
 
     meta = {
-      description = "Kephal daemon and CLI for the experimental ZUI desktop";
+      description = "Kephal daemon, CLI and GUI launcher";
       homepage = "https://github.com/Viking602/Kephal";
       license = lib.licenses.mit;
       mainProgram = "kephal";
@@ -299,7 +289,7 @@ let
   };
 
   browserEngine = pkgs.stdenv.mkDerivation {
-    pname = "kephal-zui-browser-engine";
+    pname = "kephal-browser-engine";
     inherit version src;
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
@@ -388,7 +378,7 @@ let
   # Vulkan GUI never links GTK. The GUI drives it over stdin/stdout.
   trayHelper = lib.optionalAttrs isLinux (
     pkgs.stdenv.mkDerivation {
-      pname = "kephal-zui-tray";
+      pname = "kephal-tray";
       inherit version;
 
       dontUnpack = true;
@@ -404,34 +394,34 @@ let
 
       buildPhase = ''
         runHook preBuild
-        $CC -O2 -Wall -Wextra -o kephal-zui-tray ${./tray.c} \
+        $CC -O2 -Wall -Wextra -o kephal-tray ${./tray.c} \
           $(pkg-config --cflags --libs gtk+-3.0 ayatana-appindicator3-0.1)
         runHook postBuild
       '';
       installPhase = ''
         runHook preInstall
-        install -Dm755 kephal-zui-tray "$out/bin/kephal-zui-tray"
-        # The stable Kephal tray uses the same brand mark, so badge the ZUI
-        # icon with a "Z" to keep the two trays distinguishable in the panel.
+        install -Dm755 kephal-tray "$out/bin/kephal-tray"
+        # Badge the brand mark so the tray icon is distinguishable from the
+        # application icon in the StatusNotifier host.
         mkdir -p "$out/share/icons/hicolor/scalable/apps"
         sed 's|</svg>|<circle cx="84" cy="36" r="13" fill="#101418"/><path d="M79 30h10L79 42h10" fill="none" stroke="#7EE0D3" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>|' \
           ${src}/assets/brand/mark-small-color-ondark.svg \
-          > "$out/share/icons/hicolor/scalable/apps/kephal-zui.svg"
+          > "$out/share/icons/hicolor/scalable/apps/kephal-tray.svg"
         runHook postInstall
       '';
 
       meta = {
-        description = "StatusNotifier tray helper for the Kephal ZUI desktop";
+        description = "StatusNotifier tray helper for the Kephal desktop";
         homepage = "https://github.com/Viking602/Kephal";
         license = lib.licenses.mit;
-        mainProgram = "kephal-zui-tray";
+        mainProgram = "kephal-tray";
         platforms = lib.platforms.linux;
       };
     }
   );
 
-  kephal-zui = pkgs.stdenv.mkDerivation {
-    pname = "kephal-zui";
+  kephal = pkgs.stdenv.mkDerivation {
+    pname = "kephal";
     inherit version;
 
     nativeBuildInputs = [ pkgs.makeWrapper ];
@@ -445,7 +435,10 @@ let
         "$out/share/applications" \
         "$out/share/icons/hicolor/scalable/apps"
 
-      install -Dm755 ${daemon}/bin/kephal "$out/bin/kephal"
+      # Wrap the unified launcher so `kephal` (no subcommand) can find the GUI
+      # sidecar and its runtime files. The raw binary stays available for
+      # debugging under its own name.
+      install -Dm755 ${daemon}/bin/kephal "$out/bin/kephal-unwrapped"
       install -Dm755 ${gui}/bin/kephal-gui "$out/bin/kephal-gui"
       install -Dm755 ${browserEngine}/bin/kephal-browser-engine \
         "$out/bin/Kephal Browser Engine/kephal-browser-engine"
@@ -455,17 +448,17 @@ let
         cp -a ${cefRuntime}/. "$out/bin/Kephal Browser Engine/"
       ''}
 
-      makeWrapper "$out/bin/kephal-gui" "$out/bin/kephal-zui" \
+      makeWrapper "$out/bin/kephal-unwrapped" "$out/bin/kephal" \
         --prefix PATH : ${lib.makeBinPath runtimeTools} \
         --set KEPHAL_GHOSTTY_VT_LIB ${ghosttyVtLib}/lib/${ghosttyVt.file} \
-        ${lib.optionalString isLinux "--set KEPHAL_ZUI_TRAY_HELPER ${trayHelper}/bin/kephal-zui-tray"} \
+        ${lib.optionalString isLinux "--set KEPHAL_TRAY_HELPER ${trayHelper}/bin/kephal-tray"} \
         ${lib.optionalString isLinux ''--set-default CEF_PATH "$out/bin/Kephal Browser Engine"''} \
         ${lib.optionalString isLinux "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}"}
 
       install -Dm644 ${src}/assets/brand/mark-color-ondark.svg \
-        "$out/share/icons/hicolor/scalable/apps/kephal-zui.svg"
-      install -Dm644 ${desktopItem}/share/applications/kephal-zui.desktop \
-        "$out/share/applications/kephal-zui.desktop"
+        "$out/share/icons/hicolor/scalable/apps/kephal.svg"
+      install -Dm644 ${src}/packaging/linux/kephal.desktop \
+        "$out/share/applications/kephal.desktop"
 
       runHook postInstall
     '';
@@ -482,10 +475,10 @@ let
     // lib.optionalAttrs isLinux { inherit trayHelper; };
 
     meta = {
-      description = "Experimental ZUI and Vulkan desktop for the Kephal multi-agent workbench";
+      description = "Kephal multi-agent workbench with a Vulkan GUI";
       homepage = "https://github.com/Viking602/Kephal";
       license = lib.licenses.mit;
-      mainProgram = "kephal-zui";
+      mainProgram = "kephal";
       sourceProvenance = with lib.sourceTypes; [
         fromSource
         binaryNativeCode
@@ -494,10 +487,10 @@ let
   };
 in
 lib.optionalAttrs (builtins.elem system platforms) {
-  packages.kephal-zui = kephal-zui;
+  packages.kephal = kephal;
 
   checks = lib.optionalAttrs isLinux {
-    kephal-zui-runtime = pkgs.runCommand "kephal-zui-runtime-check" { } ''
+    kephal-runtime = pkgs.runCommand "kephal-runtime-check" { } ''
       export HOME="$(mktemp -d)"
       export XDG_CONFIG_HOME="$HOME/.config"
       export XDG_DATA_HOME="$HOME/.local/share"
@@ -520,28 +513,27 @@ lib.optionalAttrs (builtins.elem system platforms) {
         fi
       done
 
-      test -x ${kephal-zui}/bin/kephal-zui
-      test -x ${kephal-zui}/bin/kephal
-      test -x ${kephal-zui}/bin/kephal-gui
-      test -x "${kephal-zui}/bin/Kephal Browser Engine/kephal-browser-engine"
-      test -x "${kephal-zui}/bin/Kephal Browser Engine/kephal-browser-engine-helper"
-      test -s "${kephal-zui}/bin/Kephal Browser Engine/libcef.so"
-      test -s "${kephal-zui}/bin/Kephal Browser Engine/resources.pak"
-      test -d "${kephal-zui}/bin/Kephal Browser Engine/locales"
-      test -s ${kephal-zui}/share/applications/kephal-zui.desktop
-      test -s ${kephal-zui}/share/icons/hicolor/scalable/apps/kephal-zui.svg
-      grep -qx 'Exec=kephal-zui %U' ${kephal-zui}/share/applications/kephal-zui.desktop
-      grep -qx 'Icon=kephal-zui' ${kephal-zui}/share/applications/kephal-zui.desktop
-      grep -qx 'StartupWMClass=kephal' ${kephal-zui}/share/applications/kephal-zui.desktop
+      test -x ${kephal}/bin/kephal
+      test -x ${kephal}/bin/kephal-gui
+      test -x "${kephal}/bin/Kephal Browser Engine/kephal-browser-engine"
+      test -x "${kephal}/bin/Kephal Browser Engine/kephal-browser-engine-helper"
+      test -s "${kephal}/bin/Kephal Browser Engine/libcef.so"
+      test -s "${kephal}/bin/Kephal Browser Engine/resources.pak"
+      test -d "${kephal}/bin/Kephal Browser Engine/locales"
+      test -s ${kephal}/share/applications/kephal.desktop
+      test -s ${kephal}/share/icons/hicolor/scalable/apps/kephal.svg
+      grep -qx 'Exec=kephal %U' ${kephal}/share/applications/kephal.desktop
+      grep -qx 'Icon=kephal' ${kephal}/share/applications/kephal.desktop
+      grep -qx 'StartupWMClass=kephal' ${kephal}/share/applications/kephal.desktop
 
       # Clipboard helpers are exec'd by name, so they must be on the
       # wrapper's PATH.
       for helper in "${pkgs.wl-clipboard}/bin/wl-copy" "${pkgs.wl-clipboard}/bin/wl-paste" \
         "${pkgs.coreutils}/bin/cat" "${pkgs.xclip}/bin/xclip"; do
-        grep -q "$(dirname "$helper")" ${kephal-zui}/bin/kephal-zui
+        grep -q "$(dirname "$helper")" ${kephal}/bin/kephal
       done
 
-      version=$(${kephal-zui}/bin/kephal --version)
+      version=$(${kephal}/bin/kephal --version)
       case "$version" in
         "kephal 0.2.0"*) ;;
         *)

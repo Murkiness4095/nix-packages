@@ -1,4 +1,4 @@
-// StatusNotifier tray for kephal-zui.
+// StatusNotifier tray for Kephal.
 //
 // GTK owns the icon and menu here; the Vulkan GUI owns the window. The GUI
 // spawns this helper and speaks one-byte commands over stdin/stdout:
@@ -84,10 +84,10 @@ int main(int argc, char **argv) {
     setlocale(LC_ALL, "");
     gtk_init(&argc, &argv);
 
-    indicator = app_indicator_new("kephal-zui", "kephal-zui", APP_INDICATOR_CATEGORY_APPLICATION_STATUS);
+    indicator = app_indicator_new("kephal-tray", "kephal-tray", APP_INDICATOR_CATEGORY_APPLICATION_STATUS);
     set_icon_theme_path();
     app_indicator_set_status(indicator, APP_INDICATOR_STATUS_ACTIVE);
-    app_indicator_set_title(indicator, "Kephal ZUI");
+    app_indicator_set_title(indicator, "Kephal");
 
     GtkWidget *menu = gtk_menu_new();
     GtkWidget *show = gtk_menu_item_new_with_label(tr("Show Kephal", "显示 Kephal"));
