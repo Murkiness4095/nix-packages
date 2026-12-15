@@ -221,6 +221,82 @@ class UpdateTests(unittest.TestCase):
             update(path)
             self.assertEqual(json.loads(path.read_text())["version"], "0.2.0-alpha.2")
 
+    def test_helium_requires_matching_linux_and_macos_releases(self):
+        update = updater["update_helium"]
+        version = "0.24.0"
+        linux = {
+            "tag_name": version,
+            "assets": [
+                {"name": f"helium-{version}-x86_64_linux.tar.xz", "digest": "sha256:" + "11" * 32},
+                {"name": f"helium-{version}-arm64_linux.tar.xz", "digest": "sha256:" + "22" * 32},
+            ],
+        }
+        macos = {
+            "tag_name": version,
+            "assets": [
+                {"name": f"helium_{version}_arm64-macos.dmg", "digest": "sha256:" + "33" * 32}
+            ],
+        }
+        releases = {"imputnet/helium-linux": linux, "imputnet/helium-macos": macos}
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            update.__globals__, newest_release=lambda repo, *args: releases[repo]
+        ):
+            path = Path(directory) / "sources.json"
+            path.write_text(json.dumps({"version": "0.23.1.1", "hashes": {}}))
+            update(path)
+            self.assertEqual(json.loads(path.read_text())["version"], version)
+            macos["tag_name"] = "0.23.9"
+            path.write_text(json.dumps({"version": version, "hashes": {}}))
+            with self.assertRaises(updater["UpdateDeferred"]):
+                update(path, probe=True)
+
+    def test_thorium_uses_newest_release_with_linux_asset(self):
+        update = updater["update_thorium"]
+        releases = [
+            {"tag_name": "M158.0.8127.41", "assets": []},
+            {
+                "tag_name": "M138.0.7204.303",
+                "assets": [
+                    {
+                        "name": "thorium-browser_138.0.7204.303_AVX2.deb",
+                        "digest": "sha256:" + "44" * 32,
+                    }
+                ],
+            },
+            {
+                "tag_name": "M130.0.6723.174",
+                "assets": [
+                    {
+                        "name": "thorium-browser_130.0.6723.174_AVX2.deb",
+                        "digest": "sha256:" + "55" * 32,
+                    }
+                ],
+            },
+        ]
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            update.__globals__, run=lambda *args: json.dumps(releases)
+        ):
+            path = Path(directory) / "sources.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "version": "130.0.6723.174",
+                        "tag": "M130.0.6723.174",
+                        "asset": "thorium-browser_130.0.6723.174_AVX2.deb",
+                        "hash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                    }
+                )
+            )
+            update(path)
+            data = json.loads(path.read_text())
+            self.assertEqual(data["version"], "138.0.7204.303")
+            self.assertEqual(data["tag"], "M138.0.7204.303")
+            path.write_text(json.dumps({"version": data["version"], "hash": data["hash"]}))
+            for release in releases:
+                release["assets"] = []
+            with self.assertRaises(updater["UpdateDeferred"]):
+                update(path, probe=True)
+
     def test_doona_restores_original_on_failure(self):
         update = updater["doona"]
         original = (Path("pkgs/doona-web") / "package.nix").read_text()

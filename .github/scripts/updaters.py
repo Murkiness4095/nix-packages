@@ -404,6 +404,67 @@ def update_dimcode(path, probe=False):
     path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
 
 
+def update_helium(path, probe=False):
+    def number_key(tag):
+        return tuple(int(part) for part in tag.split("."))
+
+    repos = ("imputnet/helium-linux", "imputnet/helium-macos")
+    releases = [newest_release(repo, r"\d+(?:\.\d+)+", number_key) for repo in repos]
+    versions = {release["tag_name"] for release in releases}
+    if len(versions) != 1:
+        wait_for_assets(probe, f"Waiting for Helium releases to match: {', '.join(sorted(versions))}")
+        return
+    version = versions.pop()
+    assets = {}
+    for release in releases:
+        assets.update({asset["name"]: asset for asset in release["assets"]})
+    names = {
+        "x86_64-linux": f"helium-{version}-x86_64_linux.tar.xz",
+        "aarch64-linux": f"helium-{version}-arm64_linux.tar.xz",
+        "aarch64-darwin": f"helium_{version}_arm64-macos.dmg",
+    }
+    current = json.loads(path.read_text())
+    if number_key(version) < number_key(current["version"]):
+        return
+    missing = sorted(set(names.values()) - assets.keys())
+    if missing:
+        wait_for_assets(probe, f"Waiting for {version} assets: {', '.join(missing)}")
+        return
+    hashes = {key: digest(assets, name) for key, name in names.items()}
+    if version == current["version"] and hashes == current["hashes"]:
+        return
+    require_update(probe)
+    path.write_text(json.dumps({"version": version, "hashes": hashes}, indent=2) + "\n")
+
+
+def update_thorium(path, probe=False):
+    repo = "Alex313031/thorium"
+    releases = json.loads(run("gh", "api", f"repos/{repo}/releases?per_page=30"))
+    pattern = re.compile(r"thorium-browser_(\d+(?:\.\d+)+)_AVX2\.deb$")
+    candidates = []
+    for release in releases:
+        for asset in release.get("assets", []):
+            match = pattern.fullmatch(asset["name"])
+            if match:
+                version = match[1]
+                candidates.append((version_key(version), version, release["tag_name"], asset))
+    if not candidates:
+        wait_for_assets(probe, f"Waiting for {repo} Linux AVX2 assets")
+        return
+    key, version, tag, asset = max(candidates, key=lambda item: item[0])
+    current = json.loads(path.read_text())
+    if key < version_key(current["version"]):
+        return
+    hash = digest({asset["name"]: asset}, asset["name"])
+    if version == current["version"] and hash == current["hash"]:
+        return
+    require_update(probe)
+    path.write_text(
+        json.dumps({"version": version, "tag": tag, "asset": asset["name"], "hash": hash}, indent=2)
+        + "\n"
+    )
+
+
 def doona(path, text, probe=False):
     repo = "Zakkaus/doona"
     release = newest_release(
