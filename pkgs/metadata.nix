@@ -151,21 +151,6 @@
     linuxDesktop = "meatshell";
   };
 
-  miyu = {
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-    ];
-    updates = {
-      github = "miyu-agent/miyu";
-      assets = {
-        x86_64-linux = "miyu-agent-desktop-{version}-linux-x86_64.deb";
-        aarch64-linux = "miyu-agent-desktop-{version}-linux-aarch64.deb";
-      };
-    };
-    checkLauncher = true;
-  };
-
   onekey-wallet = {
     platforms = [
       "x86_64-linux"
@@ -185,6 +170,7 @@
     updates = null;
     checkLauncher = true;
   };
+
   shotori = {
     platforms = [
       "x86_64-linux"
