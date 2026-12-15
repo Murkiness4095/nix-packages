@@ -7,8 +7,8 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-14";
-  rev = "cc4401fea44747112d474022ac769c5fb677f8e1";
+  version = "0-unstable-2026-12-15";
+  rev = "2b6cf84e1c540efaa1b3855763c96be8cef6be37";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-tWVHonfVu03OcRguELAXNDWxITrZua4+rFk4tQ7kum4=";
+    hash = "sha256-j0ptvcQ404ICZ9z+p9Xcy+gz+HgoCQw6Wo3vSqKaKJA=";
   };
 
   # Match the CEF 158 runtime bundled by upstream's Linux release package.

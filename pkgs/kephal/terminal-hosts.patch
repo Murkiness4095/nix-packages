@@ -1,8 +1,8 @@
 diff --git a/daemon/src/pty/pty.zig b/daemon/src/pty/pty.zig
-index ce57d42..faaeb6d 100644
+index 7297671..12c1c81 100644
 --- a/daemon/src/pty/pty.zig
 +++ b/daemon/src/pty/pty.zig
-@@ -1531,6 +1531,81 @@ const win_shell_candidates = [_]ShellCandidate{
+@@ -1569,6 +1569,73 @@ const win_shell_candidates = [_]ShellCandidate{
  
  const platform_shell_candidates: []const ShellCandidate = if (is_windows) &win_shell_candidates else &unix_shell_candidates;
  
@@ -32,26 +32,18 @@ index ce57d42..faaeb6d 100644
 +
 +fn hostDisplayLabel(host_id: []const u8) []const u8 {
 +    if (host_id.len == 0 or std.ascii.eqlIgnoreCase(host_id, "builtin")) return "Built-in";
-+    if (std.ascii.eqlIgnoreCase(host_id, "tern")) return "Tern";
 +    if (std.ascii.eqlIgnoreCase(host_id, "custom")) return "Custom Terminal";
 +    for (platform_host_candidates) |cand| if (std.ascii.eqlIgnoreCase(cand.id, host_id)) return cand.name;
 +    return host_id;
 +}
 +
-+/// Built-in and Tern tabs stay inside Kephal; everything else opens a window.
++/// Built-in tabs stay inside Kephal; everything else opens a window.
 +fn isExternalHost(host_id: []const u8) bool {
-+    return !(host_id.len == 0 or std.ascii.eqlIgnoreCase(host_id, "builtin") or std.ascii.eqlIgnoreCase(host_id, "tern"));
++    return !(host_id.len == 0 or std.ascii.eqlIgnoreCase(host_id, "builtin"));
 +}
 +
 +fn findHostPathAlloc(a: Allocator, host_id: []const u8, cfg: *const CliConfig) ![]u8 {
 +    if (host_id.len == 0 or std.ascii.eqlIgnoreCase(host_id, "builtin")) return a.dupe(u8, "");
-+    if (std.ascii.eqlIgnoreCase(host_id, "tern")) {
-+        if (cfg.tern_path.len > 0) {
-+            if (pathExists(cfg.tern_path)) return a.dupe(u8, cfg.tern_path);
-+            if (try searchPathAlloc(a, cfg.tern_path)) |p| return p;
-+        }
-+        return (try searchPathAlloc(a, "tern")) orelse a.dupe(u8, "");
-+    }
 +    if (std.ascii.eqlIgnoreCase(host_id, "custom")) {
 +        if (cfg.custom_host_path.len == 0) return a.dupe(u8, "");
 +        if (pathExists(cfg.custom_host_path)) return a.dupe(u8, cfg.custom_host_path);
@@ -84,7 +76,7 @@ index ce57d42..faaeb6d 100644
  fn findCandidatePathAlloc(a: Allocator, cand: ShellCandidate) ![]u8 {
      if (cand.exe.len > 0) {
          if (try searchPathAlloc(a, cand.exe)) |p| return p;
-@@ -1891,6 +1966,156 @@ pub const PtyManager = struct {
+@@ -1951,6 +2018,156 @@ pub const PtyManager = struct {
          return self.spawnCliTabSized(project_id, cwd, agent_kind_in, initial_prompt, parent_id, 80, 24);
      }
  
@@ -241,7 +233,7 @@ index ce57d42..faaeb6d 100644
      pub fn spawnCliTabSized(
          self: *PtyManager,
          project_id: []const u8,
-@@ -1909,12 +2134,15 @@ pub const PtyManager = struct {
+@@ -1969,12 +2186,15 @@ pub const PtyManager = struct {
          const sh = try self.resolvedShellLocked(a);
          defer sh.deinit(a);
          const agent_kind = if (agent_kind_in.len > 0) agent_kind_in else "shell";
@@ -260,7 +252,7 @@ index ce57d42..faaeb6d 100644
          const sess = try PtySession.spawnEx(a, block_id, .{
              .shell_path = sh.path,
              .cwd = resolved_cwd,
-@@ -2016,6 +2244,8 @@ pub const PtyManager = struct {
+@@ -2083,6 +2303,8 @@ pub const PtyManager = struct {
          defer self.mu.unlock(io);
          for (self.cli_tabs.items) |tab| {
              if (!std.mem.eql(u8, tab.block_id, block_id)) continue;
@@ -268,8 +260,8 @@ index ce57d42..faaeb6d 100644
 +            if (std.mem.eql(u8, tab.host_kind, "external")) return false;
              var init_cols = cols;
              var init_rows = rows;
-             // tern.reopen stops all panes; the new start has one pane (docs/terminal-panes.md rule 10).
-@@ -2057,6 +2287,7 @@ pub const PtyManager = struct {
+             // cli.reopen stops all panes; the new start has one pane (docs/terminal-panes.md rule 10).
+@@ -2125,6 +2347,7 @@ pub const PtyManager = struct {
          defer self.mu.unlock(io);
          for (self.cli_tabs.items) |tab| {
              if (!std.mem.eql(u8, tab.block_id, block_id)) continue;
@@ -277,28 +269,13 @@ index ce57d42..faaeb6d 100644
              if (tab.session) |s| {
                  if (cols > 0 and rows > 0) s.resize(cols, rows) catch {};
                  return true;
-@@ -2343,8 +2574,57 @@ pub const PtyManager = struct {
+@@ -2413,8 +2636,42 @@ pub const PtyManager = struct {
              try rb.fieldString(a, &hf, "name_zh", "内置终端");
              try rb.fieldString(a, &hf, "desc", "GPU-accelerated tabs inside Kephal.");
              try rb.fieldString(a, &hf, "desc_zh", "Kephal 内置 GPU 多标签终端，开箱即用。");
 +            try rb.fieldString(a, &hf, "kind", "builtin");
              try rb.fieldBool(a, &hf, "available", true);
              try rb.endObject(a);
-+
-+            const tern_path = try findHostPathAlloc(a, "tern", cfg);
-+            defer a.free(tern_path);
-+            try rb.appendArrayRawItem(a, &af, "");
-+            var tf = true;
-+            try rb.beginObject(a);
-+            try rb.fieldString(a, &tf, "id", "tern");
-+            try rb.fieldString(a, &tf, "name", "Tern Daemon");
-+            try rb.fieldString(a, &tf, "name_zh", "Tern 持久化终端");
-+            try rb.fieldString(a, &tf, "desc", "Persistent background Tern session daemon.");
-+            try rb.fieldString(a, &tf, "desc_zh", "托管到宿主机 Tern 持久化会话守护进程。");
-+            try rb.fieldString(a, &tf, "kind", "tern");
-+            try rb.fieldString(a, &tf, "path", tern_path);
-+            try rb.fieldBool(a, &tf, "available", tern_path.len > 0);
-+            try rb.endObject(a);
 +
 +            for (platform_host_candidates) |cand| {
 +                const found_path = try findHostPathAlloc(a, cand.id, cfg);
@@ -335,7 +312,7 @@ index ce57d42..faaeb6d 100644
          }
          try rb.endArray(a);
  
-@@ -2393,11 +2673,12 @@ pub const PtyManager = struct {
+@@ -2463,11 +2720,12 @@ pub const PtyManager = struct {
          }
          try rb.endArray(a);
  
@@ -350,7 +327,7 @@ index ce57d42..faaeb6d 100644
          defer a.free(preview);
          try rb.fieldString(a, &f, "launch_preview", preview);
  
-@@ -2510,8 +2791,9 @@ pub const PtyManager = struct {
+@@ -2578,8 +2836,9 @@ pub const PtyManager = struct {
          for (self.cli_tabs.items) |tab| {
              try rb.appendArrayRawItem(a, &af, "");
              var tf = true;
