@@ -438,7 +438,7 @@ def update_helium(path, probe=False):
 
 
 def update_thorium(path, probe=False):
-    repo = "Alex313031/thorium"
+    repo = "gz83/thorium"
     releases = json.loads(run("gh", "api", f"repos/{repo}/releases?per_page=30"))
     pattern = re.compile(r"thorium-browser_(\d+(?:\.\d+)+)_AVX2\.deb$")
     candidates = []
