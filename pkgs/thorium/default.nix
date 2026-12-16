@@ -8,7 +8,7 @@ let
   pname = "thorium";
   sources = builtins.fromJSON (builtins.readFile ./sources.json);
   src = pkgs.fetchurl {
-    url = "https://github.com/Alex313031/thorium/releases/download/${sources.tag}/${sources.asset}";
+    url = "https://github.com/${sources.repo}/releases/download/${sources.tag}/${sources.asset}";
     hash = sources.hash;
   };
   meta = {
