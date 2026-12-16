@@ -91,7 +91,14 @@ lib.optionalAttrs (system == "x86_64-linux") {
 
       mkdir -p "$out/bin"
       makeWrapper "$out/lib/thorium/thorium-browser" "$out/bin/thorium" \
-        --prefix LD_LIBRARY_PATH : "$out/lib/thorium" \
+        --prefix LD_LIBRARY_PATH : "$out/lib/thorium:${
+          lib.makeLibraryPath [
+            pkgs.libglvnd
+            pkgs.vulkan-loader
+            pkgs.libva
+            pkgs.libpulseaudio
+          ]
+        }" \
         --set CHROME_VERSION_EXTRA nix \
         --add-flags --ozone-platform-hint=auto
 

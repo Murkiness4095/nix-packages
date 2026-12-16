@@ -104,7 +104,14 @@ let
           # provides through LD_LIBRARY_PATH.
           mkdir -p "$out/bin"
           makeWrapper "$out/lib/helium/helium" "$out/bin/helium" \
-            --prefix LD_LIBRARY_PATH : "$out/lib/helium" \
+            --prefix LD_LIBRARY_PATH : "$out/lib/helium:${
+              lib.makeLibraryPath [
+                pkgs.libglvnd
+                pkgs.vulkan-loader
+                pkgs.libva
+                pkgs.libpulseaudio
+              ]
+            }" \
             --set CHROME_WRAPPER "$out/bin/helium" \
             --set CHROME_VERSION_EXTRA nix \
             --add-flags --ozone-platform-hint=auto
