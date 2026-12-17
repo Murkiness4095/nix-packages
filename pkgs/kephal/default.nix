@@ -325,6 +325,7 @@ let
     inherit version src;
     patches = [
       ./clipboard.patch
+      ./files-refresh.patch
       ./terminal-header-theme.patch
       ./tray.patch
       ./window-show.patch

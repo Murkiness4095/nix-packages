@@ -1,0 +1,23 @@
+diff --git a/gui/src/views/workspace/files_diff.zig b/gui/src/views/workspace/files_diff.zig
+index 293e557..4201f84 100644
+--- a/gui/src/views/workspace/files_diff.zig
++++ b/gui/src/views/workspace/files_diff.zig
+@@ -42,6 +42,7 @@ pub const ids = struct {
+     pub const tree_ctx_menu = tree + 19;
+     pub const delete_confirm = tree + 20;
+     pub const delete_cancel = tree + 21;
++    pub const files_refresh = tree + 22;
+ };
+ 
+ pub fn isMarkdownPath(path: []const u8) bool {
+@@ -1069,7 +1070,9 @@ fn paintTreeContextMenu(c: *C, s: *State, sink: Sink) !void {
+ fn paintTree(c: *C, r: Rect, s: *State, sink: Sink, nav_settled: bool) !void {
+     const p = c.palette;
+     const inset = r.inset(.all(6));
+-    const filter_rect = rect(inset.x, inset.y, inset.w, 28);
++    const refresh_rect = rect(inset.right() - 28, inset.y, 28, 28);
++    const filter_rect = rect(inset.x, inset.y, @max(0, inset.w - 34), 28);
++    if ((try w.iconButton(c, ids.files_refresh, refresh_rect, .refresh, .{ .tooltip = tr(s.ui_language, "Refresh", "刷新") })).clicked) sink.emit(.refresh_files);
+     const has_q = s.filter.text().len > 0;
+     const result = try w.textInput(c, ids.filter, filter_rect, &s.filter, .{
+         .placeholder = tr(s.ui_language, "Filter files…", "筛选文件…"),
