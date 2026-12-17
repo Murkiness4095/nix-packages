@@ -7,8 +7,8 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-16";
-  rev = "e0794c054c67994a3abc810d9f6561121d66f9d6";
+  version = "0-unstable-2026-12-17";
+  rev = "35d656cd8084271efa0d87e7c666565337b840c0";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-GAnVE1hHPTycF5r3YtQfh0TecyXi2/TyhlH6/Hp+zzA=";
+    hash = "sha256-kmBTR8lw+Cg5O2kroJFKFMtaxdrbaT+9ZcbDBtFXsck=";
   };
 
   # Match the CEF 158 runtime bundled by upstream's Linux release package.
@@ -254,10 +254,7 @@ let
   daemon = pkgs.stdenv.mkDerivation {
     pname = "kephal-daemon";
     inherit version src;
-    patches = [
-      ./shell-detect.patch
-      ./codex-resume-retry.patch
-    ];
+    patches = [ ./shell-detect.patch ];
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
@@ -324,9 +321,7 @@ let
     pname = "kephal-gui";
     inherit version src;
     patches = [
-      ./clipboard.patch
       ./files-refresh.patch
-      ./terminal-header-theme.patch
       ./tray.patch
       ./window-show.patch
     ];
