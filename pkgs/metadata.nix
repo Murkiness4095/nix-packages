@@ -16,6 +16,24 @@
     checkLauncher = true;
   };
 
+  cc-switch = {
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+      "aarch64-darwin"
+    ];
+    updates = {
+      github = "farion1231/cc-switch";
+      assets = {
+        x86_64-linux = "CC-Switch-v{version}-Linux-x86_64.AppImage";
+        aarch64-linux = "CC-Switch-v{version}-Linux-arm64.AppImage";
+        aarch64-darwin = "CC-Switch-v{version}-macOS.dmg";
+      };
+    };
+    checkLauncher = true;
+    linuxDesktop = "cc-switch";
+  };
+
   dengshell = {
     platforms = [ "x86_64-linux" ];
     updates = "custom";
