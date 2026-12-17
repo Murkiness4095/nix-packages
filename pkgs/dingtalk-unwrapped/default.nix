@@ -40,10 +40,10 @@ let
       hash = "sha256-irA+bmJLIzIQsNloVOG4kU2kxKOv9EVXMq0ck49lmBE=";
     };
     aarch64-darwin = rec {
-      version = "9.0.15";
-      build = "60835758";
+      version = "9.0.18";
+      build = "61061623";
       url = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/mac_dmg/Release/DingTalk_v${version}-Installer_${build}_arm64.dmg";
-      hash = "sha256-4vgr1JuFPef/3/k14qVNvdlK0hktbxGTIFJSpb8cPp4=";
+      hash = "sha256-EpieZ6ZNhjV40C80v2jrYEosgt9EPbFJNBHsZMNut3Y=";
     };
   };
 
