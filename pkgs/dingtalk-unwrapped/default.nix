@@ -41,9 +41,9 @@ let
     };
     aarch64-darwin = rec {
       version = "9.0.18";
-      build = "61061623";
+      build = "61232200";
       url = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/mac_dmg/Release/DingTalk_v${version}-Installer_${build}_arm64.dmg";
-      hash = "sha256-EpieZ6ZNhjV40C80v2jrYEosgt9EPbFJNBHsZMNut3Y=";
+      hash = "sha256-Ppe7GuxWX0YQ/XGhNDeI65IEhkBJUCAK5oFVVcX9ZPU=";
     };
   };
 
