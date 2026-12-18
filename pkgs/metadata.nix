@@ -73,10 +73,7 @@
   };
 
   droidloom = {
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-    ];
+    platforms = [ "x86_64-linux" ];
     updates = "custom";
     dataOutputs = [ "droidloom-gapps" ];
   };

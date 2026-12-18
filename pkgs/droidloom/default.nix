@@ -17,12 +17,6 @@ let
       image = "f48b57cf11e9cea4f52e07cd0b3bc971de42b184c7e60600c6892342c7f1f3bc";
       base = "aa313d072f8935c6c56732a7440a2d7bab8eb797540e30e07411ca91b95f726e";
     };
-    aarch64-linux = {
-      arch = "aarch64";
-      runtime = "92ffbc8b40ce49325ca662097b038c0c1c4a340a9867835eee7c18265f7f9559";
-      image = "f46a4769777d5cbc054943c967d529a130fa60838c87a4543e67b09aa7418a8b";
-      base = "40712a6eb1bcc451c8c4bdd2ca5b2951f845d041c4746a4bb2a07b3259b49473";
-    };
   };
 in
 {
