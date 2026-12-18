@@ -18,6 +18,7 @@ def targets():
     ]
     configured = BINARY_RELEASES.keys() | PACKAGE_SOURCE_UPDATES.keys() | {
         "dengshell",
+        "denial",
         "dimcode",
         "doona-web",
         "flclash",
@@ -42,6 +43,13 @@ def main(package, probe=False):
             return
         require_update(probe)
         pin_input("steam-aarch64-source", f"github:kossLAN/steam-aarch64-nix/{rev}")
+    elif package == "denial":
+        url = "https://github.com/denialwm/denial"
+        rev = run("git", "ls-remote", url, "refs/heads/main").split()[0]
+        if probe and f"github:denialwm/denial/{rev}" in Path("flake.nix").read_text():
+            return
+        require_update(probe)
+        pin_input("denial", f"github:denialwm/denial/{rev}")
     elif package in ("nixpkgs", "nixpak"):
         if package == "nixpak":
             rev = run("git", "ls-remote", "https://github.com/nixpak/nixpak", "HEAD").split()[0]

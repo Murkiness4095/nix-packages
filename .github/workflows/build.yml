@@ -117,6 +117,13 @@ jobs:
           name: nix-packages
           skipPush: true
 
+      # The Flutter engine producer is locked to upstream's Nixpkgs pin, so its
+      # raw output comes from Denial's public cache instead of a source build.
+      - uses: cachix/cachix-action@v17
+        with:
+          name: denial
+          skipPush: true
+
       - name: Cache Droidloom Nix store
         id: droidloom-cache
         if: matrix.cache == 'droidloom'
