@@ -19,20 +19,92 @@ let
   # set.
   flutterNixpkgs = denialInput.inputs.nixpkgs.outPath;
 
+  version = "0.0.0+git.${shortRev}";
+  buildIdentity = "nix.git.${shortRev}";
+
+  cleanSrc = pkgs.lib.cleanSourceWith {
+    name = "source";
+    inherit src;
+    filter =
+      path: type:
+      let
+        name = baseNameOf (toString path);
+      in
+      !(
+        type == "directory"
+        && builtins.elem name [
+          ".dart_tool"
+          ".git"
+          "build"
+          "out"
+          "profiling"
+          "target"
+        ]
+      )
+      && name != "libflutter_engine.so";
+  };
+
   upstreamOverlay = import (src + "/nix/overlay.nix") {
-    inherit src flutterNixpkgs;
+    inherit
+      src
+      flutterNixpkgs
+      version
+      buildIdentity
+      ;
     pluginCollection = denialInput.inputs.denialPlugins;
     denialApps = denialInput.inputs.denialApps;
     gpui = denialInput.inputs.gpui;
-    version = "0.0.0+git.${shortRev}";
-    buildIdentity = "nix.git.${shortRev}";
     sourceRevision = rev;
   };
 
   denialPackages = pkgs.extend upstreamOverlay;
+
+  # Flutter's GN configuration links with --unwindlib=libunwind, while the
+  # nixpkgs clang substituted for Flutter's bundled clang defaults to
+  # --rtlib=libgcc. Keep the default clang but select compiler-rt at link time.
+  enginePackages = denialPackages.extend (
+    final: previous: {
+      clang = previous.symlinkJoin {
+        name = "clang-compiler-rt-default";
+        paths = [ previous.clang ];
+        postBuild = ''
+          for compiler in clang clang++; do
+            rm -f "$out/bin/$compiler"
+            printf '%s\n' \
+              '#!${previous.runtimeShell}' \
+              'export NIX_CFLAGS_LINK_x86_64_unknown_linux_gnu="''${NIX_CFLAGS_LINK_x86_64_unknown_linux_gnu:-} --rtlib=compiler-rt"' \
+              'exec ${previous.clang}/bin/'"$compiler"' "$@"' \
+              > "$out/bin/$compiler"
+            chmod +x "$out/bin/$compiler"
+          done
+        '';
+      };
+    }
+  );
+
+  # Pinned engine artifacts are not available for this compiler, so build the
+  # engine from source with the compiler-rt default above.
+  sourceEngine = enginePackages.callPackage (src + "/nix/flutter-engine-source.nix") {
+    inherit flutterNixpkgs;
+  };
+  denialFlutter = enginePackages.callPackage (src + "/nix/flutter-engine.nix") {
+    inherit flutterNixpkgs;
+    releaseEngineOverride = sourceEngine;
+  };
+
+  denialPackagesWithEngine = denialPackages.extend (_: _: { inherit denialFlutter; });
+
+  denial = denialPackagesWithEngine.callPackage (src + "/nix/package.nix") {
+    src = cleanSrc;
+    inherit version buildIdentity;
+    sourceRevision = rev;
+    taskbarSrc = denialInput.inputs.denialPlugins + "/plugins/denial_taskbar";
+    denialAppsSrc = denialInput.inputs.denialApps;
+    gpuiSrc = denialInput.inputs.gpui;
+  };
 in
 lib.optionalAttrs (system == "x86_64-linux") {
-  packages.denial = denialPackages.denial.overrideAttrs (previous: {
+  packages.denial = denial.overrideAttrs (previous: {
     meta = (previous.meta or { }) // {
       sourceProvenance = [ lib.sourceTypes.fromSource ];
     };
