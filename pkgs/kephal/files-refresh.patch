@@ -1,16 +1,16 @@
 diff --git a/gui/src/views/workspace/files_diff.zig b/gui/src/views/workspace/files_diff.zig
-index 293e557..4201f84 100644
+index 68fd012..1cf03d0 100644
 --- a/gui/src/views/workspace/files_diff.zig
 +++ b/gui/src/views/workspace/files_diff.zig
-@@ -42,6 +42,7 @@ pub const ids = struct {
-     pub const tree_ctx_menu = tree + 19;
-     pub const delete_confirm = tree + 20;
+@@ -44,6 +44,7 @@ pub const ids = struct {
      pub const delete_cancel = tree + 21;
-+    pub const files_refresh = tree + 22;
+     pub const preview_prev = tree + 22;
+     pub const preview_next = tree + 23;
++    pub const files_refresh = tree + 24;
  };
  
  pub fn isMarkdownPath(path: []const u8) bool {
-@@ -1069,7 +1070,9 @@ fn paintTreeContextMenu(c: *C, s: *State, sink: Sink) !void {
+@@ -1076,7 +1077,9 @@ fn paintTreeContextMenu(c: *C, s: *State, sink: Sink) !void {
  fn paintTree(c: *C, r: Rect, s: *State, sink: Sink, nav_settled: bool) !void {
      const p = c.palette;
      const inset = r.inset(.all(6));

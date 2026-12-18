@@ -1,8 +1,10 @@
 { inputs }:
 {
   dae = ./dae.nix;
-  # Upstream ships the option definitions; our file only adds the
-  # nix-packages defaults and integration.
+  # Upstream owns the option definitions and the session integration.
+  denial = inputs.denial.nixosModules.denial;
+  # Source-built package plus upstream's operational wiring, with the
+  # nix-packages GApps add-on.
   droidloom = ./droidloom.nix;
   flclash = ./flclash.nix;
   honk-core = ./honk-core.nix;

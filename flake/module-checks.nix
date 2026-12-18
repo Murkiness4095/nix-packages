@@ -40,7 +40,7 @@ let
     droidloom = {
       system = "x86_64-linux";
       option = [
-        "virtualisation"
+        "programs"
         "droidloom"
       ];
       config.users.users.tester.isNormalUser = true;
@@ -55,7 +55,20 @@ let
           };
         in
         config.systemd.services.droidloomd.serviceConfig.IPAccounting == false
+        && config.systemd.services.droidloomd.restartIfChanged == false
+        && builtins.elem config.programs.droidloom.package config.services.udev.packages
         && gapps.environment.etc."droidloom/nix-gapps.json".text != "";
+    };
+    denial = {
+      system = "x86_64-linux";
+      option = [
+        "programs"
+        "denial"
+      ];
+      extraCheck =
+        config: _:
+        builtins.elem config.programs.denial.package config.services.displayManager.sessionPackages
+        && builtins.elem config.programs.denial.package config.environment.systemPackages;
     };
     flclash = {
       system = "x86_64-linux";
