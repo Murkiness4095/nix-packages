@@ -5,21 +5,24 @@
   ...
 }:
 let
-  cfg = config.virtualisation.droidloom;
+  cfg = config.programs.droidloom;
   kernel = config.lib.kernelConfig;
+  dmaHeap = config.boot.kernelPackages.callPackage ../pkgs/droidloom/dma-heap.nix { };
 in
 {
-  options.virtualisation.droidloom = {
-    enable = lib.mkEnableOption "Droidloom Android application runtime";
+  options.programs.droidloom = {
+    enable = lib.mkEnableOption "Droidloom, Android applications in native Wayland windows";
     gapps = lib.mkEnableOption "the optional Google apps add-on for Droidloom";
-    package = lib.mkOption {
-      type = lib.types.package;
-      default = pkgs.droidloom;
-      description = "Droidloom package with matching Android partitions.";
+    package = lib.mkPackageOption pkgs "droidloom" {
+      extraDescription = "Matching Android partitions are built into the package.";
     };
     user = lib.mkOption {
-      type = lib.types.str;
-      description = "Desktop account that can start and stop the Droidloom system service.";
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Desktop account allowed to start and stop the Droidloom system service.
+        When null, no polkit rule is installed.
+      '';
     };
     gappsDirectory = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
@@ -35,8 +38,9 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = cfg.user != "root" && (config.users.users.${cfg.user}.isNormalUser or false);
-        message = "Droidloom needs a normal desktop user in virtualisation.droidloom.user.";
+        assertion =
+          cfg.user == null || (cfg.user != "root" && (config.users.users.${cfg.user}.isNormalUser or false));
+        message = "Droidloom needs a normal desktop user in programs.droidloom.user.";
       }
     ];
 
@@ -58,20 +62,48 @@ in
         categories = [ "System" ];
       })
     ];
-    environment.etc."droidloom/nix-gapps.json" = lib.mkIf cfg.gapps {
-      text = builtins.toJSON (
+
+    environment.etc = lib.mkIf cfg.gapps {
+      "droidloom/nix-gapps.json".text = builtins.toJSON (
         if cfg.gappsDirectory != null then
           toString cfg.gappsDirectory
         else
           toString (cfg.package.mkDefaultDroidloomGapps pkgs.stdenv.hostPlatform.system cfg.package)
       );
     };
+
     systemd.packages = [ cfg.package ];
-    systemd.services.droidloomd.serviceConfig.IPAccounting = false;
+    services.udev.packages = [ cfg.package ];
+
+    # An update applies at Droidloom's next start; restarting would kill the
+    # running Android instance.
+    systemd.services.droidloomd = {
+      restartIfChanged = false;
+      serviceConfig.IPAccounting = false;
+    };
+    # The greeter's session must not start the user service too; the desktop
+    # user's first start enables it.
+    systemd.user.services.droidloom = {
+      enableDefaultPath = false;
+      restartIfChanged = false;
+    };
+
+    systemd.services.droidloom-dma-heap =
+      lib.mkIf (lib.elem "nvidia" config.services.xserver.videoDrivers)
+        {
+          description = "Buffers NVIDIA GPUs share with Android";
+          wantedBy = [ "droidloomd.service" ];
+          before = [ "droidloomd.service" ];
+          unitConfig.ConditionPathExists = "!/dev/dma_heap/system";
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "${pkgs.kmod}/bin/insmod ${dmaHeap}/droidloom_dma_heap.ko";
+          };
+        };
 
     security.polkit.enable = true;
     security.polkit.enablePkexecWrapper = true;
-    security.polkit.extraConfig = ''
+    security.polkit.extraConfig = lib.mkIf (cfg.user != null) ''
       polkit.addRule(function(action, subject) {
         if (action.id === "org.freedesktop.systemd1.manage-units" &&
             subject.user === ${builtins.toJSON cfg.user} &&
@@ -81,5 +113,7 @@ in
         }
       });
     '';
+
+    services.pipewire.enable = lib.mkDefault true;
   };
 }
