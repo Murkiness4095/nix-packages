@@ -322,6 +322,7 @@ let
     inherit version src;
     patches = [
       ./files-refresh.patch
+      ./time-labels.patch
       ./tray.patch
       ./window-show.patch
     ];
