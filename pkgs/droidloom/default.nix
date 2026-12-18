@@ -190,7 +190,9 @@ in
           --replace-fail /etc/polkit-1/rules.d/49-droidloom.rules /etc/droidloom/49-droidloom.rules
         substituteInPlace runtime/droidloom-supervisor/src/adb_tests.rs \
           --replace-fail '#!/bin/sh' '#!${pkgs.runtimeShell}'
-        for dbusTests in graphics/droidloom-wayland/src/{notifications,media}/tests.rs; do
+        for dbusTests in \
+          graphics/droidloom-wayland/src/{notifications,media}/tests.rs \
+          graphics/droidloom-wayland/src/push/mod.rs; do
           # The media suite was added after release 51.
           [[ -f "$dbusTests" ]] || continue
           substituteInPlace "$dbusTests" \
