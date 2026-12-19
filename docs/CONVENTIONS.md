@@ -15,9 +15,9 @@
 
 1. 每个应用从 `pkgs/<name>/default.nix` 导出。默认使用调用方传入的 `pkgs`；如果确实需要定制包集，说明原因，闭源依赖优先用精确的 `allowUnfreePredicate`。简单包可在入口定义；需要独立调用、复用或测试时，再拆出 `package.nix` 用 `callPackage` 接入。
 2. 声明确实支持的平台，不为凑数导出占位包。应用的 `meta` 至少有 `description`、`homepage`、`license`、`mainProgram` 和 `sourceProvenance`；数据产物不需要 `mainProgram`，但同样要声明 `sourceProvenance`。源码用 `fromSource`，二进制用 `binaryNativeCode`，混合来源列出全部。包文件不得声明 `meta.platforms`：`pkgs/default.nix` 只认 `pkgs/metadata.nix`，并会移除上游 builder 注入的值。
-3. **源码**：选用对应生态的 Nix 构建器；固定源码和依赖，不在普通构建阶段联网。运行适用的上游测试。编译工具放 `nativeBuildInputs`，运行目标所需库放 `buildInputs`。参考 [`droidloom`](../pkgs/droidloom/default.nix) 的 Rust 构建。
+3. **源码**：选用对应生态的 Nix 构建器；固定源码和依赖，不在普通构建阶段联网。运行适用的上游测试。编译工具放 `nativeBuildInputs`，运行目标所需库放 `buildInputs`。参考 [`honk-core`](../pkgs/honk-core/package.nix) 的 Rust 构建。
 4. **二进制**：用上游官方资产和固定 SHA-256，普通发布包把版本与哈希放在 `sources.json`。不同平台可以有各自的版本；不能把缺失资产的平台标为支持。标明 `meta.sourceProvenance`，用对应的 DEB、AppImage 或 DMG 工具，并检查安装后的命令、版本或 bundle。参考 [`hyprism`](../pkgs/hyprism/default.nix)。
-5. **混合**：分别固定源码和预编译资产，元数据标明实际来源；校验版本匹配及安装后的关键产物。参考 [`droidloom`](../pkgs/droidloom/default.nix)。`dontFixup`、跳过测试或关闭应用沙盒等例外需说明原因和验证方式。
+5. **混合**：分别固定源码和预编译资产，元数据标明实际来源；校验版本匹配及安装后的关键产物。参考 [`kephal`](../pkgs/kephal/default.nix)。`dontFixup`、跳过测试或关闭应用沙盒等例外需说明原因和验证方式。
 
 ## 包格式约束
 
@@ -39,8 +39,8 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 - 平台适配优先级为 `x86_64-linux`、`aarch64-linux`、`aarch64-darwin`：新增或扩展包时按此顺序尽量覆盖，上游不支持的平台不声明。
 - Linux 专用软件（如 `dae`、`honk-core`、`doona-web`）不得导出到 `aarch64-darwin`；只有确实支持 macOS 的包才列入 darwin。
 - 默认使用传入的 `pkgs`。只有确实需要不同包集配置时才 `import inputs.nixpkgs`，并在导入处注释说明原因（如 unfree 或 broken 依赖）。
-- 常量放在顶层 `let` 中。`default.nix` 只做入口和装配；需要被 `callPackage`、被其他包复用或单独构建测试时拆出 `package.nix`（参考 `flclash`）；同一包的多产物用 `<用途>.nix`（参考 `droidloom/gapps.nix`）。
-- 需要跨系统复用的函数放进返回值的 `lib`，需要附着在某个产物上的函数放进该 derivation 的 `passthru`（参考 `droidloom` 的 GApps 助手）。
+- 常量放在顶层 `let` 中。`default.nix` 只做入口和装配；需要被 `callPackage`、被其他包复用或单独构建测试时拆出 `package.nix`（参考 `flclash`）；同一包的多产物用 `<用途>.nix`（参考 `droidloom/dma-heap.nix`）。
+- 需要跨系统复用的函数放进返回值的 `lib`，需要附着在某个产物上的函数放进该 derivation 的 `passthru`（参考 `kephal`）。
 - 版本与哈希只保留一份：通用二进制发布放 `sources.json`；自定义更新器维护它负责的文件（多数是 `default.nix`，`flclash` 是 `package.nix`，`dengshell` 是 `sources.json`）；依赖锁定的哈希放对应数据文件（`git-hashes.json`、`missing-hashes.json`、`pubspec.lock.json`）。不要在多个文件重复同一版本或哈希。
 - 辅助文件与包同目录，使用描述性的 kebab-case 名称：`sources.json`、`*.patch`、`*.nix` 和更新器数据。上游补丁序列用 `0001-<description>.patch`，本地维护的补丁用短名（如 `tray.patch`）。
 - 跨包共享的构建辅助放 `pkgs/lib/`（如 `mk-binary-release.nix` 统一解析二进制发布平台、资产名与哈希）；仅单个包使用的辅助仍与包同目录。

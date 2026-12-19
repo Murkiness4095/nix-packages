@@ -134,17 +134,55 @@ class UpdateTests(unittest.TestCase):
             self.assertNotEqual(json.loads(path.read_text())["hashes"], old_hashes)
             update("hyprism", path, probe=True)
 
-    def test_incomplete_droidloom_release_keeps_current_source(self):
+    def test_incomplete_droidloom_release_keeps_current_pin(self):
         update = updater["droidloom"]
-        assets = [{"name": "droidloom-source-9.0.0-1.tar.gz"}] + [
-            {"name": f"droidloom-{kind}-9.0.0-1-{arch}.pkg.tar.zst"}
+        assets = [
+            {"name": f"droidloom-{kind}-9.0.0-1-x86_64.pkg.tar.zst"}
             for kind in ("image", "runtime")
-            for arch in ("x86_64", "aarch64")
         ]
         with patch.dict(update.__globals__, github=lambda _: {"assets": assets}):
             with self.assertRaisesRegex(updater["UpdateDeferred"], "complete release"):
-                update("current source", probe=True)
-            self.assertEqual(update("current source"), "current source")
+                update("current", probe=True)
+            self.assertEqual(update("current"), "current")
+
+    def test_droidloom_updates_binary_assets(self):
+        update = updater["droidloom"]
+        assets = [
+            {"name": f"droidloom-{kind}-9.0.0-1-x86_64.pkg.tar.zst", "digest": "sha256:" + "11" * 32}
+            for kind in ("runtime", "image")
+        ] + [
+            {"name": "droidloom-base-9.0.0-2-x86_64.pkg.tar.zst", "digest": "sha256:" + "22" * 32},
+            {"name": "droidloom-gapps-4.9.20260709-2-x86_64.pkg.tar.zst", "digest": "sha256:" + "33" * 32},
+        ]
+        original = """  version = "0.1.0";
+  release = "67";
+  baseRelease = "49";
+  gappsVersion = "4.9.20260513";
+  gappsRelease = "49";
+  assets = {
+    x86_64-linux = {
+      arch = "x86_64";
+      runtime = "aa";
+      image = "bb";
+      base = "cc";
+      gapps = "dd";
+    };
+  };
+"""
+        with patch.dict(update.__globals__, github=lambda _: {"assets": assets}):
+            updated = update(original)
+        for expected in (
+            'version = "9.0.0"',
+            'release = "1"',
+            'baseRelease = "2"',
+            'gappsVersion = "4.9.20260709"',
+            'gappsRelease = "2"',
+            f'runtime = "{"11" * 32}"',
+            f'image = "{"11" * 32}"',
+            f'base = "{"22" * 32}"',
+            f'gapps = "{"33" * 32}"',
+        ):
+            self.assertIn(expected, updated)
 
     def test_probe_summary_keeps_deferred_releases_out_of_matrix(self):
         probe = updater["probe_package"]

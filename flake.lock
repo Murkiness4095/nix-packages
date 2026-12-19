@@ -56,19 +56,6 @@
         "type": "github"
       }
     },
-    "droidloom-source": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797500305,
-        "narHash": "sha256-/ApOcFsVbsLAwZqwa0PSZLqZhnYQxbTzXC4lOo1dtB0=",
-        "type": "tarball",
-        "url": "https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-67.tar.gz"
-      },
-      "original": {
-        "type": "tarball",
-        "url": "https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-67.tar.gz"
-      }
-    },
     "flake-parts": {
       "inputs": {
         "nixpkgs-lib": [
@@ -223,7 +210,6 @@
     "root": {
       "inputs": {
         "denial": "denial",
-        "droidloom-source": "droidloom-source",
         "flake-parts": "flake-parts",
         "nixpak": "nixpak",
         "nixpkgs": "nixpkgs_2",
