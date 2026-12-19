@@ -228,14 +228,7 @@
       "aarch64-linux"
       "aarch64-darwin"
     ];
-    updates = {
-      github = "martinkoutecky/tine";
-      assets = {
-        x86_64-linux = "Tine_{version}_amd64.AppImage";
-        aarch64-linux = "Tine_{version}_aarch64.AppImage";
-        aarch64-darwin = "Tine_{version}_universal.dmg";
-      };
-    };
+    updates = "custom";
     checkLauncher = true;
     linuxDesktop = "Tine";
   };

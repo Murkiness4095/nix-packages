@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 import runpy
 import tempfile
 import unittest
@@ -346,6 +347,67 @@ class UpdateTests(unittest.TestCase):
             self.assertIn('hash = "sha256-src"', text)
             self.assertIn('hash = "sha256-1"', text)
             self.assertIn('cargoHash = "sha256-2"', text)
+
+    def test_tine_refreshes_source_lock_and_hashes(self):
+        update = updater["tine"]
+        original = """  {
+    packages.tine =
+      let
+        version = "0.9.3";
+        srcHash = "sha256-old-src";
+        npmDepsHash = "sha256-old-npm";
+      in
+      pkgs.rustPlatform.buildRustPackage (finalAttrs: {
+        cargoLock = {
+          lockFile = ./Cargo.lock;
+          outputHashes = {
+            "lsdoc-0.5.11" = "sha256-old-lsdoc";
+          };
+        };
+      });
+  }
+"""
+        lock = (
+            '[[package]]\nname = "lsdoc"\nversion = "0.6.0"\n'
+            'source = "git+https://github.com/martinkoutecky/lsdoc?tag=v0.6.0#0123456789abcdef"\n'
+        )
+
+        def fake_run(*args):
+            if args[0] == "curl":
+                return lock.rstrip("\n")
+            if args[:2] == ("nix", "eval"):
+                return "/nix/store/lsdoc-checkout"
+            if args[:3] == ("nix", "hash", "path"):
+                return "sha256-new-lsdoc"
+            raise AssertionError(args)
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            update.__globals__,
+            latest=lambda repo: {"tag_name": "v0.10.0"},
+            prefetched=lambda url, unpack=False: {"hash": "sha256-new-src"},
+            fake_hash_build=lambda attr: "sha256-new-npm",
+            run=fake_run,
+        ):
+            path = Path(directory) / "pkgs/tine/default.nix"
+            path.parent.mkdir(parents=True)
+            path.write_text(original)
+            lock_path = path.parent / "Cargo.lock"
+            lock_path.write_text("old lock\n")
+            cwd = Path.cwd()
+            os.chdir(directory)
+            try:
+                with self.assertRaises(updater["UpdateAvailable"]):
+                    update(original, probe=True)
+                self.assertEqual(path.read_text(), original)
+                self.assertEqual(lock_path.read_text(), "old lock\n")
+                text = update(original)
+            finally:
+                os.chdir(cwd)
+            self.assertIn('version = "0.10.0"', text)
+            self.assertIn('srcHash = "sha256-new-src"', text)
+            self.assertIn('npmDepsHash = "sha256-new-npm"', text)
+            self.assertIn('"lsdoc-0.6.0" = "sha256-new-lsdoc"', text)
+            self.assertEqual(lock_path.read_text(), lock)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,574 @@
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index 158c07d..cca4b44 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -1230,6 +1230,8 @@ pub fn run() {
+             close_graph_window,
+             tine_open_devtools,
+             tray::tray_apply,
++            tray::tray_close_to_tray,
++            tray::tray_cancel_quit,
+             git_settings::git_autocommit_status,
+             git_setup::git_clone_graph,
+             git_setup::git_init_graph,
+diff --git a/src-tauri/src/tray.rs b/src-tauri/src/tray.rs
+index 3ae2595..570b0b9 100644
+--- a/src-tauri/src/tray.rs
++++ b/src-tauri/src/tray.rs
+@@ -27,6 +27,8 @@
+ //! `desktop` only.
+ 
+ use serde::Serialize;
++#[cfg(desktop)]
++use tauri::Manager as _;
+ 
+ /// Device-settings keys (tine-settings.json), read natively at startup and by
+ /// the Settings controls through `get_app_bool` / `set_app_bool`.
+@@ -36,6 +38,8 @@ pub(crate) const SHOW_KEY: &str = "tray_show";
+ pub(crate) const MINIMIZE_KEY: &str = "tray_minimize";
+ #[cfg(any(desktop, test))]
+ pub(crate) const START_MINIMIZED_KEY: &str = "tray_start_minimized";
++#[cfg(any(desktop, test))]
++pub(crate) const CLOSE_KEY: &str = "tray_close_to_tray";
+ 
+ #[cfg(desktop)]
+ const TRAY_ID: &str = "tine-tray";
+@@ -67,6 +71,7 @@ pub(crate) struct Prefs {
+     pub(crate) show: bool,
+     pub(crate) minimize: bool,
+     pub(crate) start_minimized: bool,
++    pub(crate) close_to_tray: bool,
+ }
+ 
+ /// What the tray settings mean for this run.
+@@ -75,6 +80,7 @@ pub(crate) struct Prefs {
+ pub(crate) struct Behaviour {
+     pub(crate) minimize_to_tray: bool,
+     pub(crate) start_hidden: bool,
++    pub(crate) close_to_tray: bool,
+ }
+ 
+ /// The one answerer. `tray_present` is "an icon exists right now", not "the
+@@ -86,6 +92,7 @@ pub(crate) fn behaviour(prefs: Prefs, tray_present: bool) -> Behaviour {
+     Behaviour {
+         minimize_to_tray: live && prefs.minimize,
+         start_hidden: live && prefs.start_minimized,
++        close_to_tray: live && prefs.close_to_tray,
+     }
+ }
+ 
+@@ -170,6 +177,7 @@ pub(crate) fn read_prefs(app: &tauri::AppHandle) -> Prefs {
+         show: crate::settings::device_bool(app, SHOW_KEY, false),
+         minimize: crate::settings::device_bool(app, MINIMIZE_KEY, false),
+         start_minimized: crate::settings::device_bool(app, START_MINIMIZED_KEY, false),
++        close_to_tray: crate::settings::device_bool(app, CLOSE_KEY, false),
+     }
+ }
+ 
+@@ -188,6 +196,39 @@ pub(crate) async fn tray_apply(app: tauri::AppHandle) -> Result<TrayStatus, Stri
+     }
+ }
+ 
++/// Whether closing `main` hides it instead of quitting (GH #1103). False
++/// while a tray Quit is in progress, so the frontend still flushes and closes
++/// the graph windows for that.
++#[tauri::command]
++pub(crate) async fn tray_close_to_tray(app: tauri::AppHandle) -> bool {
++    #[cfg(desktop)]
++    {
++        let Some(tray) = app.try_state::<TrayState>() else {
++            return false;
++        };
++        !tray.quitting() && tray.behaviour().close_to_tray && desktop::tray_present(&app)
++    }
++    #[cfg(not(desktop))]
++    {
++        let _ = app;
++        false
++    }
++}
++
++/// The frontend could not finish closing (the user cancelled a discard
++/// prompt): allow close-to-tray to hide `main` again.
++#[tauri::command]
++pub(crate) async fn tray_cancel_quit(app: tauri::AppHandle) {
++    #[cfg(desktop)]
++    if let Some(tray) = app.try_state::<TrayState>() {
++        tray.cancel_quit();
++    }
++    #[cfg(not(desktop))]
++    {
++        let _ = app;
++    }
++}
++
+ /// Where the Linux tray icon file must be written for the desktop's
+ /// StatusNotifier host to read it. tray-icon writes the PNG to disk and hands
+ /// the PATH to libayatana-appindicator, so the host (outside any sandbox) opens
+@@ -231,14 +272,23 @@ mod desktop {
+         /// and has not been shown since: only then does a second launch
+         /// reveal it.
+         hidden_by_tray: AtomicBool,
++        /// A tray Quit is in progress: close requests must not be turned into
++        /// another hide.
++        quitting: AtomicBool,
+         main_blurred_at: Mutex<Option<Instant>>,
+         problem: Mutex<Option<String>>,
+     }
+ 
+     impl TrayState {
+-        fn behaviour(&self) -> Behaviour {
++        pub(crate) fn behaviour(&self) -> Behaviour {
+             *self.behaviour.lock().unwrap_or_else(|e| e.into_inner())
+         }
++        pub(crate) fn quitting(&self) -> bool {
++            self.quitting.load(Ordering::SeqCst)
++        }
++        pub(crate) fn cancel_quit(&self) {
++            self.quitting.store(false, Ordering::SeqCst);
++        }
+         fn set_behaviour(&self, value: Behaviour) {
+             *self.behaviour.lock().unwrap_or_else(|e| e.into_inner()) = value;
+         }
+@@ -527,6 +577,7 @@ mod desktop {
+     /// a moment.
+     pub(crate) fn quit(app: &AppHandle) {
+         crate::debug::diag("tray-quit");
++        state(app).quitting.store(true, Ordering::SeqCst);
+         for (label, window) in app.webview_windows() {
+             if label == "main" || label.starts_with("graph-") {
+                 let _ = window.close();
+@@ -647,6 +698,17 @@ mod desktop {
+             return;
+         };
+         match event {
++            tauri::WindowEvent::CloseRequested { api, .. } => {
++                let tray = state(app);
++                if !tray.quitting.load(Ordering::SeqCst)
++                    && tray.behaviour().close_to_tray
++                    && tray_present(app)
++                {
++                    crate::debug::diag("tray-close-to-tray");
++                    api.prevent_close();
++                    hide_main(app);
++                }
++            }
+             tauri::WindowEvent::Focused(true) => {
+                 // Any path that shows and focuses main (a second launch, a
+                 // link, the tray) leaves it presented.
+@@ -821,6 +883,7 @@ mod tests {
+         show: true,
+         minimize: true,
+         start_minimized: true,
++        close_to_tray: true,
+     };
+ 
+     #[test]
+@@ -830,7 +893,8 @@ mod tests {
+             Prefs {
+                 show: false,
+                 minimize: false,
+-                start_minimized: false
++                start_minimized: false,
++                close_to_tray: false
+             }
+         );
+         assert_eq!(behaviour(Prefs::default(), false), Behaviour::default());
+@@ -845,7 +909,8 @@ mod tests {
+             behaviour(ALL, true),
+             Behaviour {
+                 minimize_to_tray: true,
+-                start_hidden: true
++                start_hidden: true,
++                close_to_tray: true
+             }
+         );
+         assert_eq!(
+@@ -858,7 +923,8 @@ mod tests {
+             ),
+             Behaviour {
+                 minimize_to_tray: true,
+-                start_hidden: false
++                start_hidden: false,
++                close_to_tray: true
+             }
+         );
+         assert_eq!(
+@@ -871,11 +937,29 @@ mod tests {
+             ),
+             Behaviour {
+                 minimize_to_tray: false,
+-                start_hidden: true
++                start_hidden: true,
++                close_to_tray: true
+             }
+         );
+     }
+ 
++    /// Closing hides main only when the user asked for it AND the icon exists:
++    /// without an icon the only way back would be gone.
++    #[test]
++    fn close_to_tray_needs_the_icon_setting() {
++        assert!(behaviour(ALL, true).close_to_tray);
++        assert!(!behaviour(ALL, false).close_to_tray);
++        assert!(!behaviour(
++            Prefs {
++                close_to_tray: false,
++                ..ALL
++            },
++            true
++        )
++        .close_to_tray);
++        assert!(!behaviour(Prefs { show: false, ..ALL }, true).close_to_tray);
++    }
++
+     /// Never an invisible app: when the icon could not be created, every
+     /// request leaves the window visible and minimize behaves as today.
+     #[test]
+@@ -918,6 +1002,7 @@ mod tests {
+         assert_eq!(SHOW_KEY, "tray_show");
+         assert_eq!(MINIMIZE_KEY, "tray_minimize");
+         assert_eq!(START_MINIMIZED_KEY, "tray_start_minimized");
++        assert_eq!(CLOSE_KEY, "tray_close_to_tray");
+         // The English labels are the contract; other locales translate them.
+         for (id, label) in [
+             ("shell-tray-open", "Open Tine"),
+diff --git a/src/App.tsx b/src/App.tsx
+index 7055a4a..6cdab1e 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -912,8 +912,16 @@ export function App(): JSX.Element {
+         if (allowClose) return; // second pass (from close() below) — let it through
+         e.preventDefault();
+         if (closeInProgress) return;
++        // GH #1103: with "close to tray" on, closing main only hides it (the
++        // native side already did). Quit stays on the tray menu, whose close
++        // requests report false here and take the flush path below.
++        if (w.label === "main" && (await backend().trayCloseToTray().catch(() => false))) return;
+         closeInProgress = true;
+-        if ((await safeClose.prepare()) !== "accepted") { closeInProgress = false; return; }
++        if ((await safeClose.prepare()) !== "accepted") {
++          closeInProgress = false;
++          await backend().trayCancelQuit().catch(() => {});
++          return;
++        }
+         allowClose = true;
+         // The session (saved by prepare) lists the open workspace windows; close them now.
+         closeAllWorkspaceWindows("quit");
+@@ -936,6 +944,7 @@ export function App(): JSX.Element {
+             allowClose = false;
+             safeClose.reset();
+             closeInProgress = false;
++            void backend().trayCancelQuit().catch(() => {});
+           }
+         }
+       });
+diff --git a/src/backend.ts b/src/backend.ts
+index cba56b0..0489bba 100644
+--- a/src/backend.ts
++++ b/src/backend.ts
+@@ -296,6 +296,12 @@ class TauriBackend implements Backend {
+   trayApply() {
+     return this.call<TrayStatus>("tray_apply");
+   }
++  trayCloseToTray() {
++    return this.call<boolean>("tray_close_to_tray");
++  }
++  trayCancelQuit() {
++    return this.call<void>("tray_cancel_quit");
++  }
+   openDevtools() {
+     return this.call<void>("tine_open_devtools");
+   }
+diff --git a/src/backendInterface.ts b/src/backendInterface.ts
+index 324ea7b..83f2f1e 100644
+--- a/src/backendInterface.ts
++++ b/src/backendInterface.ts
+@@ -103,6 +103,10 @@ export interface Backend {
+   closeGraphWindow(): Promise<void>;
+   /** Desktop tray (GH #625, src/tray.ts): sync the icon to the `tray_*` device settings. */
+   trayApply(): Promise<TrayStatus>;
++  /** Whether closing the main window hides it to the tray (GH #1103). */
++  trayCloseToTray(): Promise<boolean>;
++  /** A tray Quit was cancelled: let close-to-tray hide the window again. */
++  trayCancelQuit(): Promise<void>;
+   /** Toggle the WebView developer tools (WebKit Web Inspector) for theme/CSS
+    *  debugging. No-op on a build without devtools compiled in. */
+   openDevtools(): Promise<void>;
+diff --git a/src/components/TraySettings.test.tsx b/src/components/TraySettings.test.tsx
+index 0263ed3..15d8633 100644
+--- a/src/components/TraySettings.test.tsx
++++ b/src/components/TraySettings.test.tsx
+@@ -35,10 +35,11 @@ it("is all off by default and the dependent controls are disabled until the icon
+   expect(toggle("Show Tine in the system tray").getAttribute("aria-checked")).toBe("false");
+   expect(toggle("Minimize to tray").disabled).toBe(true);
+   expect(toggle("Start minimized to tray").disabled).toBe(true);
++  expect(toggle("Close to tray").disabled).toBe(true);
+   dispose();
+ });
+ 
+-it("turning the icon on saves the key, asks native to create it, and enables the other two", async () => {
++it("turning the icon on saves the key, asks native to create it, and enables the other three", async () => {
+   const apply = vi.spyOn(backend(), "trayApply").mockResolvedValue({ ...supported, active: true });
+   vi.spyOn(backend(), "getAppBool").mockResolvedValue(false);
+   const set = vi.spyOn(backend(), "setAppBool").mockResolvedValue();
+@@ -50,10 +51,13 @@ it("turning the icon on saves the key, asks native to create it, and enables the
+   await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+   expect(toggle("Minimize to tray").disabled).toBe(false);
+   expect(toggle("Start minimized to tray").disabled).toBe(false);
++  expect(toggle("Close to tray").disabled).toBe(false);
+   toggle("Minimize to tray").click();
+   await vi.waitFor(() => expect(set).toHaveBeenCalledWith("tray_minimize", true));
+   toggle("Start minimized to tray").click();
+   await vi.waitFor(() => expect(set).toHaveBeenCalledWith("tray_start_minimized", true));
++  toggle("Close to tray").click();
++  await vi.waitFor(() => expect(set).toHaveBeenCalledWith("tray_close_to_tray", true));
+   dispose();
+ });
+ 
+diff --git a/src/components/TraySettings.tsx b/src/components/TraySettings.tsx
+index 62ee191..3cd2e9b 100644
+--- a/src/components/TraySettings.tsx
++++ b/src/components/TraySettings.tsx
+@@ -5,6 +5,7 @@ import { pushToast } from "../toasts";
+ import type { TrayStatus } from "../backendTypes";
+ import { writePreference, loadPreference } from "../preferenceWrites";
+ import {
++  KEY_TRAY_CLOSE_TO_TRAY,
+   KEY_TRAY_MINIMIZE,
+   KEY_TRAY_SHOW,
+   KEY_TRAY_START_MINIMIZED,
+@@ -23,6 +24,7 @@ export function TraySettings(): JSX.Element {
+   const [show, setShow] = createSignal(false);
+   const [minimize, setMinimize] = createSignal(false);
+   const [start, setStart] = createSignal(false);
++  const [closeToTray, setCloseToTray] = createSignal(false);
+   let alive = true;
+   onCleanup(() => { alive = false; });
+ 
+@@ -33,6 +35,7 @@ export function TraySettings(): JSX.Element {
+     toggleShow = bind(show, setShow, KEY_TRAY_SHOW, "tray icon preference");
+     toggleMinimize = bind(minimize, setMinimize, KEY_TRAY_MINIMIZE, "minimize-to-tray preference");
+     toggleStart = bind(start, setStart, KEY_TRAY_START_MINIMIZED, "start-minimized preference");
++    toggleClose = bind(closeToTray, setCloseToTray, KEY_TRAY_CLOSE_TO_TRAY, "close-to-tray preference");
+   };
+   const publish = (next: TrayStatus | void) => {
+     if (!alive || !next) return;
+@@ -46,6 +49,7 @@ export function TraySettings(): JSX.Element {
+   let toggleShow = () => {};
+   let toggleMinimize = () => {};
+   let toggleStart = () => {};
++  let toggleClose = () => {};
+   onMount(() => {
+     applyTray().then(publish).catch(() => { if (alive) pushToast(msg("settings-could-not-read-the-system-tray-state"), "error"); });
+   });
+@@ -70,6 +74,12 @@ export function TraySettings(): JSX.Element {
+       >
+         <Toggle on={start()} disabled={!show()} onClick={() => toggleStart()} />
+       </Field>
++      <Field
++        label={t("settings-prose-close-to-tray")}
++        hint={t("settings-prose-closing-the-main-window-hides-it-instead-of-quitting")}
++      >
++        <Toggle on={closeToTray()} disabled={!show()} onClick={() => toggleClose()} />
++      </Field>
+       <Show when={trayNote(show(), status())}>
+         {(note) => <div class="settings-hint settings-field-hint" role="status" data-tray-note>{note()}</div>}
+       </Show>
+diff --git a/src/i18n/locales/en/settings-search.ftl b/src/i18n/locales/en/settings-search.ftl
+index c83106e..aa43d1a 100644
+--- a/src/i18n/locales/en/settings-search.ftl
++++ b/src/i18n/locales/en/settings-search.ftl
+@@ -55,6 +55,8 @@ settings-search-minimize-to-tray = Minimize to tray
+ settings-search-hide-taskbar-dock-minimize-system-tray = hide taskbar dock minimize system tray
+ settings-search-start-minimized-to-tray = Start minimized to tray
+ settings-search-launch-hidden-startup-autostart-system-tray = launch hidden startup autostart system tray
++settings-search-close-to-tray = Close to tray
++settings-search-close-window-hide-quit-system-tray = close window hide quit system tray
+ settings-search-file-format = File format
+ settings-search-new-pages-markdown-org = new pages Markdown Org
+ settings-search-logical-outdenting = Logical outdenting
+diff --git a/src/i18n/locales/en/settings.ftl b/src/i18n/locales/en/settings.ftl
+index 3082d8c..f564520 100644
+--- a/src/i18n/locales/en/settings.ftl
++++ b/src/i18n/locales/en/settings.ftl
+@@ -496,11 +496,13 @@ settings-prose-always-ask-before-applying-an-external-change = Always ask before
+ settings-prose-when-a-page-you-are-not-editing-changes-on-disk = When a page you are not editing changes on disk, keep what you are reading and offer Keep mine / Use disk version instead of updating it. Changes that conflict or arrive mid-edit are always handled safely either way.
+ settings-prose-re-reads-every-file-in-the-open-graph-and-rebuilds = Re-reads every file in the open graph and rebuilds Tine's view of it.
+ settings-prose-show-tine-in-the-system-tray = Show Tine in the system tray
+-settings-prose-adds-a-tray-notification-area-macos-menu-bar-icon-click = Adds a tray / notification-area (macOS: menu-bar) icon. Click it to show or hide the main window; its menu has Open Tine, Quick Capture and Quit. Closing the window still quits Tine. Off by default.
++settings-prose-adds-a-tray-notification-area-macos-menu-bar-icon-click = Adds a tray / notification-area (macOS: menu-bar) icon. Click it to show or hide the main window; its menu has Open Tine, Quick Capture and Quit. Closing the window quits Tine unless “Close to tray” is on. Off by default.
+ settings-prose-minimize-to-tray = Minimize to tray
+ settings-prose-minimizing-the-main-window-hides-the-window-instead-of-leaving = Minimizing the main window hides the window instead of leaving it in the taskbar; restore it from the tray icon. Needs “Show Tine in the system tray”.
+ settings-prose-start-minimized-to-tray = Start minimized to tray
+ settings-prose-launch-with-the-main-window-hidden-open-it-from-the = Launch with the main window hidden; open it from the tray icon. Launching Tine again, or opening a graph or link, always shows it. Needs “Show Tine in the system tray”.
++settings-prose-close-to-tray = Close to tray
++settings-prose-closing-the-main-window-hides-it-instead-of-quitting = Closing the main window hides it to the tray instead of quitting; quit from the tray menu. Needs “Show Tine in the system tray”.
+ 
+ settings-prose-last-rescan = Last rescan finished at { $time }.
+ settings-prose-file-size = { $value } { $unit }
+diff --git a/src/i18n/locales/zh-CN/.source-hashes.json b/src/i18n/locales/zh-CN/.source-hashes.json
+index d188436..61ea047 100644
+--- a/src/i18n/locales/zh-CN/.source-hashes.json
++++ b/src/i18n/locales/zh-CN/.source-hashes.json
+@@ -2478,8 +2478,10 @@
+   "settings-pinyin-label": "d5646a4d466fea9c",
+   "settings-pinyin-reset": "abbabee7478d8a4b",
+   "settings-priority-a-c": "df0f01dabdf10424",
+-  "settings-prose-adds-a-tray-notification-area-macos-menu-bar-icon-click": "8864774d1b3ced75",
++  "settings-prose-adds-a-tray-notification-area-macos-menu-bar-icon-click": "cd6cdd0d556c80d8",
+   "settings-prose-always-ask-before-applying-an-external-change": "b2f682dd8fb0b8a6",
++  "settings-prose-close-to-tray": "89921f8af75c8625",
++  "settings-prose-closing-the-main-window-hides-it-instead-of-quitting": "8c14b2838d7088de",
+   "settings-prose-file-size": "8328d0ec88dc194a",
+   "settings-prose-last-rescan": "2f7cda4eca06edb8",
+   "settings-prose-launch-with-the-main-window-hidden-open-it-from-the": "afca91f89f026d01",
+@@ -2516,6 +2518,8 @@
+   "settings-search-click-a-block-reference-to-zoom-in": "089723af9caee13f",
+   "settings-search-clipboard-properties": "de7d4cef8ff3773f",
+   "settings-search-clipboard-subtree": "98d360b80d694e5b",
++  "settings-search-close-to-tray": "10bd625305187158",
++  "settings-search-close-window-hide-quit-system-tray": "d80ed4364deb7967",
+   "settings-search-closers-selections-backspace": "1bb80106354e2507",
+   "settings-search-code-blocks-line-wrapping-long-lines": "31323187f962f4cc",
+   "settings-search-color-scheme": "3a927ecf8e9228ea",
+diff --git a/src/i18n/locales/zh-CN/settings-search.ftl b/src/i18n/locales/zh-CN/settings-search.ftl
+index 8fdb7eb..d7cfb64 100644
+--- a/src/i18n/locales/zh-CN/settings-search.ftl
++++ b/src/i18n/locales/zh-CN/settings-search.ftl
+@@ -108,6 +108,10 @@ settings-search-start-minimized-to-tray = 启动时最小化到托盘
+ 
+ settings-search-launch-hidden-startup-autostart-system-tray = 启动 隐藏 自动启动 系统托盘
+ 
++settings-search-close-to-tray = 关闭到托盘
++
++settings-search-close-window-hide-quit-system-tray = 关闭 窗口 隐藏 退出 系统托盘
++
+ settings-search-file-format = 文件格式
+ 
+ settings-search-new-pages-markdown-org = 新页面 Markdown Org
+diff --git a/src/i18n/locales/zh-CN/settings.ftl b/src/i18n/locales/zh-CN/settings.ftl
+index cc88b3e..983f3ec 100644
+--- a/src/i18n/locales/zh-CN/settings.ftl
++++ b/src/i18n/locales/zh-CN/settings.ftl
+@@ -752,11 +752,13 @@ settings-prose-always-ask-before-applying-an-external-change = 应用外部更
+ settings-prose-when-a-page-you-are-not-editing-changes-on-disk = 当你未在编辑的页面在磁盘上发生更改时，保留当前阅读的内容，并提供“保留我的版本”和“使用磁盘版本”选项。发生冲突或编辑过程中到来的更改始终会得到安全处理。
+ settings-prose-re-reads-every-file-in-the-open-graph-and-rebuilds = 重新读取当前图谱中的每个文件，并重建 Tine 中的视图。
+ settings-prose-show-tine-in-the-system-tray = 在系统托盘中显示 Tine
+-settings-prose-adds-a-tray-notification-area-macos-menu-bar-icon-click = 添加系统托盘或通知区域图标（macOS 上为菜单栏图标）。点击图标可显示或隐藏主窗口，菜单包含“打开 Tine”“快速记录”和“退出”。关闭窗口仍会退出 Tine。默认关闭。
++settings-prose-adds-a-tray-notification-area-macos-menu-bar-icon-click = 添加系统托盘或通知区域图标（macOS 上为菜单栏图标）。点击图标可显示或隐藏主窗口，菜单包含“打开 Tine”“快速记录”和“退出”。关闭窗口会退出 Tine，除非开启“关闭到托盘”。默认关闭。
+ settings-prose-minimize-to-tray = 最小化到托盘
+ settings-prose-minimizing-the-main-window-hides-the-window-instead-of-leaving = 最小化主窗口时将其隐藏，可通过托盘图标恢复。需要启用“在系统托盘中显示 Tine”。
+ settings-prose-start-minimized-to-tray = 启动时最小化到托盘
+ settings-prose-launch-with-the-main-window-hidden-open-it-from-the = 启动时隐藏主窗口，可通过托盘图标打开。再次启动 Tine 或打开图谱或链接时始终会显示窗口。需要启用“在系统托盘中显示 Tine”。
++settings-prose-close-to-tray = 关闭到托盘
++settings-prose-closing-the-main-window-hides-it-instead-of-quitting = 关闭主窗口时隐藏到托盘而不是退出；请从托盘菜单退出。需要启用“在系统托盘中显示 Tine”。
+ 
+ settings-prose-last-rescan = 上次重新扫描完成于 { $time }。
+ settings-prose-file-size = { $value } { $unit }
+diff --git a/src/i18n/messages.gen.ts b/src/i18n/messages.gen.ts
+index 9106254..169f052 100644
+--- a/src/i18n/messages.gen.ts
++++ b/src/i18n/messages.gen.ts
+@@ -2483,6 +2483,8 @@ export interface MessageArgs {
+   "settings-priority-a-c": {};
+   "settings-prose-adds-a-tray-notification-area-macos-menu-bar-icon-click": {};
+   "settings-prose-always-ask-before-applying-an-external-change": {};
++  "settings-prose-close-to-tray": {};
++  "settings-prose-closing-the-main-window-hides-it-instead-of-quitting": {};
+   "settings-prose-file-size": { "unit": string | number; "value": string | number };
+   "settings-prose-last-rescan": { "time": string | number };
+   "settings-prose-launch-with-the-main-window-hidden-open-it-from-the": {};
+@@ -2519,6 +2521,8 @@ export interface MessageArgs {
+   "settings-search-click-a-block-reference-to-zoom-in": {};
+   "settings-search-clipboard-properties": {};
+   "settings-search-clipboard-subtree": {};
++  "settings-search-close-to-tray": {};
++  "settings-search-close-window-hide-quit-system-tray": {};
+   "settings-search-closers-selections-backspace": {};
+   "settings-search-code-blocks-line-wrapping-long-lines": {};
+   "settings-search-color-scheme": {};
+diff --git a/src/lateLanding.guard.test.ts b/src/lateLanding.guard.test.ts
+index ca0db30..db5b5da 100644
+--- a/src/lateLanding.guard.test.ts
++++ b/src/lateLanding.guard.test.ts
+@@ -150,7 +150,7 @@ const NON_DURABLE_BACKEND_METHODS = new Set([
+   "graphBindingGeneration", "inspectGraphAccess", "loadGraph", "openGraphWindow", "startupGraphPath",
+   "captureTarget", "bindCaptureGraph", "captureReceipt", "listKnownGraphs", "revealKnownGraph", "appPlatform", "listInstalledPlugins",
+   "readPluginEntry", "verifyPluginRegistry", "loadPluginRegistryCache", "defaultGraphParent", "suggestGraphName",
+-  "closeGraphWindow", "trayApply", "openDevtools", "pageInventory", "pageModified", "pageBacklinkCounts", "journalFeedPage", "journalContentDays",
++  "closeGraphWindow", "trayApply", "trayCloseToTray", "trayCancelQuit", "openDevtools", "pageInventory", "pageModified", "pageBacklinkCounts", "journalFeedPage", "journalContentDays",
+   "getPage", "resolvePage", "pageAliasGroup",
+   // The page host's reads and controls: opening a page takes custody and writes
+   // nothing; the mail and graph-open events, the publication barrier and debt
+diff --git a/src/mock.ts b/src/mock.ts
+index 6ac31ba..9c52c21 100644
+--- a/src/mock.ts
++++ b/src/mock.ts
+@@ -819,6 +819,10 @@ export function mockBackend(extraPages: PageDto[] = conflictDemoBodies().map((bl
+     async trayApply() {
+       return { supported: false, active: false, problem: null };
+     },
++    async trayCloseToTray(): Promise<boolean> {
++      return false;
++    },
++    async trayCancelQuit(): Promise<void> {},
+     async openDevtools(): Promise<void> {
+       // No-op in the mock/screenshot harness — no native WebView inspector.
+     },
+diff --git a/src/publishedBackend.ts b/src/publishedBackend.ts
+index df00aa6..a917962 100644
+--- a/src/publishedBackend.ts
++++ b/src/publishedBackend.ts
+@@ -861,6 +861,10 @@ export function publishedBackend(load: () => Promise<PublishedSnapshot> = loadPu
+     async trayApply() {
+       return { supported: false, active: false, problem: null };
+     },
++    async trayCloseToTray() {
++      return false;
++    },
++    async trayCancelQuit() {},
+     async openDevtools() {},
+     async captureTarget() {
+       return "main";
+@@ -1066,6 +1070,8 @@ export const PUBLISHED_CONSTANT_METHODS = [
+   "setSystemBarAppearance",
+   "closeGraphWindow",
+   "trayApply",
++  "trayCloseToTray",
++  "trayCancelQuit",
+   "openDevtools",
+   "captureTarget",
+   "bindCaptureGraph",
+diff --git a/src/tray.test.ts b/src/tray.test.ts
+index e9cf197..2d320f1 100644
+--- a/src/tray.test.ts
++++ b/src/tray.test.ts
+@@ -2,6 +2,7 @@ import fs from "node:fs";
+ import path from "node:path";
+ import { describe, expect, it } from "vitest";
+ import {
++  KEY_TRAY_CLOSE_TO_TRAY,
+   KEY_TRAY_MINIMIZE,
+   KEY_TRAY_SHOW,
+   KEY_TRAY_START_MINIMIZED,
+@@ -26,6 +27,7 @@ describe("system tray settings (GH #625)", () => {
+       ["SHOW_KEY", KEY_TRAY_SHOW],
+       ["MINIMIZE_KEY", KEY_TRAY_MINIMIZE],
+       ["START_MINIMIZED_KEY", KEY_TRAY_START_MINIMIZED],
++      ["CLOSE_KEY", KEY_TRAY_CLOSE_TO_TRAY],
+     ]) {
+       expect(rust, `${name} must equal the frontend key`).toContain(`pub(crate) const ${name}: &str = "${key}";`);
+     }
+diff --git a/src/tray.ts b/src/tray.ts
+index f80e113..87abb91 100644
+--- a/src/tray.ts
++++ b/src/tray.ts
+@@ -13,6 +13,7 @@ import type { TrayStatus } from "./backendTypes";
+ export const KEY_TRAY_SHOW = "tray_show";
+ export const KEY_TRAY_MINIMIZE = "tray_minimize";
+ export const KEY_TRAY_START_MINIMIZED = "tray_start_minimized";
++export const KEY_TRAY_CLOSE_TO_TRAY = "tray_close_to_tray";
+ 
+ /** The one-line Settings note: shown only when the icon was requested and the
+  *  desktop could not show it. O(1). */

@@ -525,4 +525,56 @@ def honk(path, text, probe=False):
         raise
 
 
-PACKAGE_SOURCE_UPDATES = {"droidloom": droidloom, "dingtalk-unwrapped": dingtalk}
+def tine(text, probe=False):
+    repo = "martinkoutecky/tine"
+    release = latest(repo)
+    version = release_version(release)
+    if version_key(version) <= version_key(read_field(text, "version")):
+        return text
+    if release_on_hold("tine", version, probe=probe):
+        return text
+    require_update(probe)
+    lock_path = Path("pkgs/tine/Cargo.lock")
+    original, old_lock = text, lock_path.read_text()
+    try:
+        text = field(text, "version", version)
+        text = field(
+            text,
+            "srcHash",
+            prefetched(f"https://github.com/{repo}/archive/refs/tags/v{version}.tar.gz", unpack=True)["hash"],
+        )
+        lock = run(
+            "curl", "-fsSL", f"https://raw.githubusercontent.com/{repo}/v{version}/Cargo.lock"
+        ) + "\n"
+        match = re.search(
+            r'name = "lsdoc"\nversion = "([^"]+)"\nsource = "git\+([^?]+)\?[^#]*#([0-9a-f]+)"', lock
+        )
+        if not match:
+            raise ValueError("tine Cargo.lock has no pinned lsdoc git dependency")
+        crate_version, url, rev = match.groups()
+        checkout = run(
+            "nix", "eval", "--raw", "--impure", "--expr",
+            f'(builtins.fetchGit {{ url = "{url}"; rev = "{rev}"; }}).outPath',
+        )
+        lsdoc_hash = run("nix", "hash", "path", checkout)
+        text, count = re.subn(
+            r'"lsdoc-[^"]+" = "[^"]+"',
+            f'"lsdoc-{crate_version}" = "{lsdoc_hash}"',
+            text,
+        )
+        if count != 1:
+            raise ValueError("Expected one lsdoc outputHash in tine/default.nix")
+        lock_path.write_text(lock)
+        pattern = r'(npmDepsHash = ")[^"]+(")'
+        text = replace(text, pattern, "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+        Path("pkgs/tine/default.nix").write_text(text)
+        text = replace(text, pattern, fake_hash_build(".#tine.npmDeps"))
+        Path("pkgs/tine/default.nix").write_text(text)
+    except BaseException:
+        lock_path.write_text(old_lock)
+        Path("pkgs/tine/default.nix").write_text(original)
+        raise
+    return text
+
+
+PACKAGE_SOURCE_UPDATES = {"droidloom": droidloom, "dingtalk-unwrapped": dingtalk, "tine": tine}

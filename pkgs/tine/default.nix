@@ -5,84 +5,99 @@
   ...
 }:
 let
-  homepage = "https://tine.page";
-  release = import ../lib/mk-binary-release.nix {
-    inherit lib pkgs system;
-    pname = "tine";
-    sourcesFile = ./sources.json;
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-      "aarch64-darwin"
-    ];
-    meta = {
-      description = "Fast, local-first Logseq-compatible outliner";
-      inherit homepage;
-      license = lib.licenses.agpl3Only;
-      mainProgram = "tine";
-    };
-  };
-  inherit (release)
-    pname
-    version
-    src
-    meta
-    ;
+  inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux;
 in
-lib.optionalAttrs release.enabled {
-  packages.${pname} =
-    if pkgs.stdenv.hostPlatform.isDarwin then
-      pkgs.stdenv.mkDerivation {
-        inherit
-          pname
-          version
-          src
-          meta
-          ;
+lib.optionalAttrs
+  (builtins.elem system [
+    "x86_64-linux"
+    "aarch64-linux"
+    "aarch64-darwin"
+  ])
+  {
+    packages.tine =
+      let
+        version = "0.9.3";
+        srcHash = "sha256-d9MapqjCmiDL2gKcSUo+LLCyPGHvkuZyR61df7qXfSY=";
+        npmDepsHash = "sha256-LhRtpv8ZDXbsbUhDh6PqgUDy3VFaBa9OdcWLx0yL580=";
+      in
+      pkgs.rustPlatform.buildRustPackage (finalAttrs: {
+        pname = "tine";
+        inherit version;
 
-        sourceRoot = ".";
+        src = pkgs.fetchFromGitHub {
+          owner = "martinkoutecky";
+          repo = "tine";
+          rev = "v${version}";
+          hash = srcHash;
+        };
+
+        cargoLock = {
+          lockFile = ./Cargo.lock;
+          outputHashes = {
+            "lsdoc-0.5.11" = "sha256-/inGbs4Jd25wE9to2bz04t8hc4JHUDmQmdO5q4DL5wQ=";
+          };
+        };
+
+        # Close to tray: https://github.com/martinkoutecky/tine/issues/1103
+        patches = [ ./close-to-tray.patch ];
+
+        npmDeps = pkgs.fetchNpmDeps {
+          inherit (finalAttrs) src;
+          hash = npmDepsHash;
+        };
 
         nativeBuildInputs = [
-          pkgs.undmg
-          pkgs.makeWrapper
+          pkgs.cargo-tauri.hook
+          pkgs.nodejs
+          pkgs.npmHooks.npmConfigHook
+          pkgs.pkg-config
+          pkgs.emscripten
+        ]
+        ++ lib.optionals isLinux [ pkgs.wrapGAppsHook3 ]
+        ++ lib.optionals isDarwin [ pkgs.darwin.autoSignDarwinBinariesHook ];
+
+        buildInputs = lib.optionals isLinux [
+          pkgs.dbus
+          pkgs.glib-networking
+          pkgs.gtk3
+          pkgs.libayatana-appindicator
+          pkgs.libgit2
+          pkgs.librsvg
+          pkgs.libsoup_3
+          pkgs.openssl
+          pkgs.webkitgtk_4_1
+          pkgs.zlib
+          pkgs.zstd
+        ]
+        ++ lib.optionals isDarwin [
+          pkgs.apple-sdk
+          pkgs.openssl
         ];
 
-        # fixup 会破坏 .app 的代码签名
-        dontFixup = true;
+        # The frontend build compiles the OpenJPEG wasm decoder with the
+        # packager's Emscripten (upstream supports any >= 3.1.69).
+        env.TINE_PDFJS_EMCC = "${pkgs.emscripten}/bin/emcc";
 
-        installPhase = ''
-          runHook preInstall
+        # Nix owns updates: do not create or sign updater artifacts.
+        tauriBuildFlags = [
+          "--config"
+          "{\"bundle\":{\"createUpdaterArtifacts\":false}}"
+        ];
 
-          app=$(find . -maxdepth 3 -type d -name 'Tine.app' | head -n 1)
-          test -n "$app"
-          mkdir -p $out/Applications
-          mv "$app" $out/Applications/
+        # The upstream suite needs a browser, a live session and network.
+        doCheck = false;
 
-          makeWrapper $out/Applications/Tine.app/Contents/MacOS/${pname} $out/bin/${pname}
-
-          runHook postInstall
+        postInstall = lib.optionalString isDarwin ''
+          mkdir -p $out/bin
+          ln -s $out/Applications/Tine.app/Contents/MacOS/tine $out/bin/tine
         '';
-      }
-    else
-      let
-        appimageContents = pkgs.appimageTools.extract {
-          inherit pname version src;
+
+        meta = {
+          description = "Fast, local-first Logseq-compatible outliner";
+          homepage = "https://tine.page";
+          license = lib.licenses.agpl3Only;
+          mainProgram = "tine";
+          sourceProvenance = [ lib.sourceTypes.fromSource ];
         };
-      in
-      pkgs.appimageTools.wrapAppImage {
-        inherit
-          pname
-          version
-          meta
-          ;
-
-        contents = appimageContents;
-
-        extraInstallCommands = ''
-          install -m 444 -D ${appimageContents}/usr/share/applications/Tine.desktop \
-            $out/share/applications/Tine.desktop
-          install -m 444 -D ${appimageContents}/Tine.png \
-            $out/share/icons/hicolor/256x256/apps/tine.png
-        '';
-      };
-}
+      });
+  }
