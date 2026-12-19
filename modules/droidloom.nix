@@ -12,9 +12,12 @@ in
 {
   options.programs.droidloom = {
     enable = lib.mkEnableOption "Droidloom, Android applications in native Wayland windows";
-    gapps = lib.mkEnableOption "the optional Google apps add-on for Droidloom";
-    package = lib.mkPackageOption pkgs "droidloom" {
-      extraDescription = "Matching Android partitions are built into the package.";
+    gapps = lib.mkEnableOption "Google apps, chosen before Android first starts";
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = if cfg.gapps then pkgs.droidloom-gapps else pkgs.droidloom;
+      defaultText = lib.literalMD "`pkgs.droidloom`, or `pkgs.droidloom-gapps` when `gapps` is enabled";
+      description = "Droidloom package to use.";
     };
     user = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
@@ -22,15 +25,6 @@ in
       description = ''
         Desktop account allowed to start and stop the Droidloom system service.
         When null, no polkit rule is installed.
-      '';
-    };
-    gappsDirectory = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      default = null;
-      example = "/var/lib/droidloom/gapps";
-      description = ''
-        Optional override for the repository-provided GApps add-on.
-        The add-on must match this package's Android images.
       '';
     };
   };
@@ -63,17 +57,32 @@ in
       })
     ];
 
-    environment.etc = lib.mkIf cfg.gapps {
-      "droidloom/nix-gapps.json".text = builtins.toJSON (
-        if cfg.gappsDirectory != null then
-          toString cfg.gappsDirectory
-        else
-          toString (cfg.package.mkDefaultDroidloomGapps pkgs.stdenv.hostPlatform.system cfg.package)
-      );
-    };
-
     systemd.packages = [ cfg.package ];
     services.udev.packages = [ cfg.package ];
+
+    # The released binaries expect the upstream Arch layout under /usr.
+    systemd.mounts = [
+      {
+        what = "${cfg.package}/lib/droidloom";
+        where = "/usr/lib/droidloom";
+        type = "none";
+        options = "bind,ro";
+        wantedBy = [ "local-fs.target" ];
+        # A running Android keeps the files it started with.
+        mountConfig.LazyUnmount = true;
+      }
+    ];
+    systemd.tmpfiles.rules = [
+      "L+ /usr/share/droidloom - - - - ${cfg.package}/share/droidloom"
+      "d /usr/lib/systemd/user 0755 root root -"
+      "L+ /usr/lib/systemd/user/droidloom.service - - - - ${cfg.package}/lib/systemd/user/droidloom.service"
+    ]
+    ++ map (name: "L+ /usr/bin/${name} - - - - ${cfg.package}/bin/${name}") [
+      "droidloom-applications"
+      "droidloom-supervisor"
+      "droidloom-wayland"
+      "droidloomctl"
+    ];
 
     # An update applies at Droidloom's next start; restarting would kill the
     # running Android instance.
