@@ -1,0 +1,222 @@
+diff --git a/daemon/src/providers/providers.zig b/daemon/src/providers/providers.zig
+index b131017..97f23e6 100644
+--- a/daemon/src/providers/providers.zig
++++ b/daemon/src/providers/providers.zig
+@@ -338,10 +338,19 @@ pub fn translateChatSseLineToResponsesAlloc(a: Allocator, sse_json: []const u8)
+     return null;
+ }
+ 
++/// Builds the OpenCode routing header for a bridge request. OpenCode expects
++/// `ses_<id>` and uses it for session affinity; the buffer owns the value.
++fn openCodeSessionHeader(buf: []u8, hint: []const u8) ?http.HeaderKV {
++    if (hint.len == 0 or hint.len + 4 > buf.len) return null;
++    const value = std.fmt.bufPrint(buf, "ses_{s}", .{hint}) catch return null;
++    return .{ .name = "x-opencode-session", .value = value };
++}
++
+ pub const ProviderConfig = struct {
+     id: []u8,
+     base_url: []u8,
+     api_key: []u8,
++    session_hint: []u8,
+ };
+ 
+ pub const ProviderProxy = struct {
+@@ -381,6 +390,7 @@ pub const ProviderProxy = struct {
+             self.allocator.free(p.id);
+             self.allocator.free(p.base_url);
+             self.allocator.free(p.api_key);
++            self.allocator.free(p.session_hint);
+         }
+         self.providers.deinit(self.allocator);
+         self.allocator.free(self.home_dir);
+@@ -392,7 +402,7 @@ pub const ProviderProxy = struct {
+         return std.fmt.allocPrint(a, "http://127.0.0.1:{d}", .{port});
+     }
+ 
+-    pub fn registerProvider(self: *ProviderProxy, id: []const u8, base_url: []const u8, api_key: []const u8) !void {
++    pub fn registerProvider(self: *ProviderProxy, id: []const u8, base_url: []const u8, api_key: []const u8, session_hint: []const u8) !void {
+         const io = std.Io.Threaded.global_single_threaded.io();
+         self.mu.lockUncancelable(io);
+         defer self.mu.unlock(io);
+@@ -400,13 +410,17 @@ pub const ProviderProxy = struct {
+             self.allocator.free(old.value.id);
+             self.allocator.free(old.value.base_url);
+             self.allocator.free(old.value.api_key);
++            self.allocator.free(old.value.session_hint);
+         }
+         const id_c = try self.allocator.dupe(u8, id);
+         errdefer self.allocator.free(id_c);
+         const url_c = try self.allocator.dupe(u8, base_url);
+         errdefer self.allocator.free(url_c);
+         const key_c = try self.allocator.dupe(u8, api_key);
+-        try self.providers.put(self.allocator, id_c, .{ .id = id_c, .base_url = url_c, .api_key = key_c });
++        errdefer self.allocator.free(key_c);
++        const hint_c = try self.allocator.dupe(u8, session_hint);
++        errdefer self.allocator.free(hint_c);
++        try self.providers.put(self.allocator, id_c, .{ .id = id_c, .base_url = url_c, .api_key = key_c, .session_hint = hint_c });
+     }
+ 
+     fn extractRequestToken(req: http.HttpRequest) []const u8 {
+@@ -474,10 +488,13 @@ pub const ProviderProxy = struct {
+             const slash = std.mem.indexOfScalar(u8, rest, '/') orelse rest.len;
+             const pid = rest[0..slash];
+             const io = std.Io.Threaded.global_single_threaded.io();
++            var session_buf: [256]u8 = undefined;
++            var session_hdr: ?http.HeaderKV = null;
+             self.mu.lockUncancelable(io);
+             const prov = self.providers.get(pid);
+             const up_url = if (prov) |p| std.fmt.allocPrint(a, "{s}/chat/completions", .{std.mem.trimEnd(u8, p.base_url, "/")}) catch null else null;
+             const up_key = if (prov) |p| a.dupe(u8, p.api_key) catch null else null;
++            if (prov) |p| session_hdr = openCodeSessionHeader(&session_buf, p.session_hint);
+             self.mu.unlock(io);
+             defer if (up_url) |u| a.free(u);
+             defer if (up_key) |k| a.free(k);
+@@ -490,7 +507,7 @@ pub const ProviderProxy = struct {
+                 return;
+             };
+             defer a.free(translated);
+-            var req_hdrs: [2]http.HeaderKV = undefined;
++            var req_hdrs: [3]http.HeaderKV = undefined;
+             var hdr_n: usize = 0;
+             req_hdrs[hdr_n] = .{ .name = "Content-Type", .value = "application/json" };
+             hdr_n += 1;
+@@ -500,6 +517,10 @@ pub const ProviderProxy = struct {
+                 req_hdrs[hdr_n] = .{ .name = "Authorization", .value = ah };
+                 hdr_n += 1;
+             }
++            if (session_hdr) |h| {
++                req_hdrs[hdr_n] = h;
++                hdr_n += 1;
++            }
+             if (std.mem.indexOf(u8, translated, "\"stream\":true") != null) {
+                 relayChatToAnthropicStream(a, cfd, up_url.?, req_hdrs[0..hdr_n], translated, &self.stopping);
+                 return;
+@@ -592,10 +613,13 @@ pub const ProviderProxy = struct {
+             const slash = std.mem.indexOfScalar(u8, rest, '/') orelse rest.len;
+             const pid = rest[0..slash];
+             const io = std.Io.Threaded.global_single_threaded.io();
++            var session_buf: [256]u8 = undefined;
++            var session_hdr: ?http.HeaderKV = null;
+             self.mu.lockUncancelable(io);
+             const prov = self.providers.get(pid);
+             const up_url = if (prov) |p| std.fmt.allocPrint(a, "{s}/chat/completions", .{std.mem.trimEnd(u8, p.base_url, "/")}) catch null else null;
+             const up_key = if (prov) |p| a.dupe(u8, p.api_key) catch null else null;
++            if (prov) |p| session_hdr = openCodeSessionHeader(&session_buf, p.session_hint);
+             self.mu.unlock(io);
+             defer if (up_url) |u| a.free(u);
+             defer if (up_key) |k| a.free(k);
+@@ -608,7 +632,7 @@ pub const ProviderProxy = struct {
+                 return;
+             };
+             defer a.free(translated);
+-            var req_hdrs: [2]http.HeaderKV = undefined;
++            var req_hdrs: [3]http.HeaderKV = undefined;
+             var hdr_n: usize = 0;
+             req_hdrs[hdr_n] = .{ .name = "Content-Type", .value = "application/json" };
+             hdr_n += 1;
+@@ -618,6 +642,10 @@ pub const ProviderProxy = struct {
+                 req_hdrs[hdr_n] = .{ .name = "Authorization", .value = ah };
+                 hdr_n += 1;
+             }
++            if (session_hdr) |h| {
++                req_hdrs[hdr_n] = h;
++                hdr_n += 1;
++            }
+             // Codex asks for a stream; answer with Responses API events as
+             // upstream chunks arrive.
+             if (std.mem.indexOf(u8, translated, "\"stream\":true") != null) {
+@@ -2777,7 +2805,7 @@ pub fn codexRouteAlloc(
+         } else continue;
+ 
+         const proxy = try sharedProxy(data_dir);
+-        try proxy.registerProvider(pid, upstream_url, resolved_key);
++        try proxy.registerProvider(pid, upstream_url, resolved_key, "");
+         const base = try proxy.baseUrlAlloc(a);
+         defer a.free(base);
+         const proxy_route = if (is_anthropic) "codex-anthropic" else "codex-chat";
+@@ -2839,6 +2867,7 @@ pub fn claudeRouteAlloc(
+     data_dir: []const u8,
+     settings_json: []const u8,
+     model: []const u8,
++    session_hint: []const u8,
+     child_env: ?*const std.process.Environ.Map,
+ ) !?ClaudeRoute {
+     if (model.len == 0) return null;
+@@ -2989,7 +3018,7 @@ pub fn claudeRouteAlloc(
+                 break :blk bridge_owned.?;
+             } else base_url;
+             const proxy = try sharedProxy(data_dir);
+-            try proxy.registerProvider(pid, bridge_url, resolved_key);
++            try proxy.registerProvider(pid, bridge_url, resolved_key, session_hint);
+             const base = try proxy.baseUrlAlloc(a);
+             defer a.free(base);
+             try env_vars.append(a, .{ .key = try a.dupe(u8, "ANTHROPIC_BASE_URL"), .value = try std.fmt.allocPrint(a, "{s}/_kephal/anthropic-openai/{s}", .{ base, pid }) });
+@@ -3841,8 +3870,12 @@ test "provider proxy streams Responses events before upstream finishes" {
+     const Upstream = struct {
+         released: std.atomic.Value(bool) = .init(false),
+         timed_out: std.atomic.Value(bool) = .init(false),
+-        fn handle(ctx: *anyopaque, _: http.HttpRequest, cfd: std.c.fd_t) void {
++        saw_session: std.atomic.Value(bool) = .init(false),
++        fn handle(ctx: *anyopaque, req: http.HttpRequest, cfd: std.c.fd_t) void {
+             const self: *@This() = @ptrCast(@alignCast(ctx));
++            if (req.header("x-opencode-session")) |v| {
++                if (std.mem.eql(u8, v, "ses_thread-1")) self.saw_session.store(true, .release);
++            }
+             send(cfd, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+             send(cfd, "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n");
+             var waited: u32 = 0;
+@@ -3891,7 +3924,7 @@ test "provider proxy streams Responses events before upstream finishes" {
+ 
+     const proxy = try ProviderProxy.start(a, "/tmp");
+     defer proxy.stop();
+-    try proxy.registerProvider("deep", up_base, "sk-test");
++    try proxy.registerProvider("deep", up_base, "sk-test", "thread-1");
+     const base = try proxy.baseUrlAlloc(a);
+     defer a.free(base);
+     const url = try std.fmt.allocPrint(a, "{s}/_kephal/codex-chat/deep/responses", .{base});
+@@ -3910,6 +3943,7 @@ test "provider proxy streams Responses events before upstream finishes" {
+         .timeout_ms = 10_000,
+     }, .{ .ctx = &client, .on_chunk = Client.onChunk });
+     try std.testing.expectEqual(@as(u16, 200), status);
++    try std.testing.expect(up.saw_session.load(.acquire));
+     // The first event reached the client while upstream still held the rest.
+     try std.testing.expect(client.first_before_release);
+     try std.testing.expect(!up.timed_out.load(.acquire));
+@@ -3992,7 +4026,7 @@ test "provider proxy serves a second request during a long stream and completes
+ 
+     const proxy = try ProviderProxy.start(a, "/tmp");
+     defer proxy.stop();
+-    try proxy.registerProvider("deep", up_base, "sk-test");
++    try proxy.registerProvider("deep", up_base, "sk-test", "");
+     const base = try proxy.baseUrlAlloc(a);
+     defer a.free(base);
+     const url = try std.fmt.allocPrint(a, "{s}/_kephal/codex-chat/deep/responses", .{base});
+@@ -4390,11 +4424,11 @@ test "provider policy: codexRouteAlloc and claudeRouteAlloc support all protocol
+     try std.testing.expect(std.mem.indexOf(u8, c_gem_joined, "/_kephal/codex-chat/gem") != null);
+ 
+     // Claude can route multi-protocol DeepSeek natively via /anthropic and Google via /_kephal/anthropic-openai.
+-    const cl_ds = (try claudeRouteAlloc(a, ":memory:", settings, "ds/deepseek-chat", &env)) orelse return error.ExpectedRoute;
++    const cl_ds = (try claudeRouteAlloc(a, ":memory:", settings, "ds/deepseek-chat", "", &env)) orelse return error.ExpectedRoute;
+     defer cl_ds.deinit(a);
+     try std.testing.expectEqualStrings("https://api.deepseek.com/anthropic", cl_ds.env_vars[0].value);
+ 
+-    const cl_gem = (try claudeRouteAlloc(a, ":memory:", settings, "gem/gemini-2.5-pro", &env)) orelse return error.ExpectedRoute;
++    const cl_gem = (try claudeRouteAlloc(a, ":memory:", settings, "gem/gemini-2.5-pro", "thread-1", &env)) orelse return error.ExpectedRoute;
+     defer cl_gem.deinit(a);
+     try std.testing.expect(std.mem.indexOf(u8, cl_gem.env_vars[0].value, "/_kephal/anthropic-openai/gem") != null);
+ 
+diff --git a/daemon/src/runtime/executor.zig b/daemon/src/runtime/executor.zig
+index ffdef2e..f713c3e 100644
+--- a/daemon/src/runtime/executor.zig
++++ b/daemon/src/runtime/executor.zig
+@@ -4405,7 +4405,8 @@ fn runClaudeLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe:
+     defer a.free(settings_snap);
+     var probe_env = try buildChildEnv(a);
+     defer probe_env.deinit();
+-    const claude_route = try providers.claudeRouteAlloc(a, daemon.data_dir, settings_snap, spec.model, &probe_env);
++    const session_hint = if (spec.thread_id.len > 0) spec.thread_id else spec.run_id;
++    const claude_route = try providers.claudeRouteAlloc(a, daemon.data_dir, settings_snap, spec.model, session_hint, &probe_env);
+     defer if (claude_route) |r| r.deinit(a);
+     const route_fp: u64 = if (claude_route) |r| r.fingerprint else 0;
+     const eff_model: []const u8 = if (claude_route) |r| r.upstream_model else spec.model;

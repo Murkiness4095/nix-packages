@@ -254,6 +254,9 @@ let
   daemon = pkgs.stdenv.mkDerivation {
     pname = "kephal-daemon";
     inherit version src;
+    # OpenCode Go rejects bridge requests that omit x-opencode-session, which
+    # Claude Code surfaces as "the selected model may not exist".
+    patches = [ ./opencode-session-header.patch ];
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
