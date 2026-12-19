@@ -88,9 +88,24 @@ let
   sourceEngine = enginePackages.callPackage (src + "/nix/flutter-engine-source.nix") {
     inherit flutterNixpkgs;
   };
+  # From Flutter 3.50, dart2js is compiled from a generated entry point in the
+  # build directory, named relative to the source root through
+  # org-dartlang-gnroot. The build output is outside the source root, so the
+  # URI climbs above it; Dart cannot go above the root and drops those leading
+  # ".." components, ending up at <source>/src/nix/store/... . Link that path
+  # back to the store. The aggregate only symlinks its runtime builds, so patch
+  # the release build itself and hand it to the Flutter SDK directly.
+  releaseEngine = sourceEngine.release.overrideAttrs (old: {
+    postUnpack = (old.postUnpack or "") + ''
+      ln --symbolic /nix ${old.src.name}/src/nix
+    '';
+    passthru = (old.passthru or { }) // {
+      sourceLockSha256 = builtins.hashFile "sha256" (src + "/prebuilt/flutter-engine/SOURCE_LOCK.json");
+    };
+  });
   denialFlutter = enginePackages.callPackage (src + "/nix/flutter-engine.nix") {
     inherit flutterNixpkgs;
-    releaseEngineOverride = sourceEngine;
+    releaseEngineOverride = releaseEngine;
   };
 
   denialPackagesWithEngine = denialPackages.extend (_: _: { inherit denialFlutter; });
