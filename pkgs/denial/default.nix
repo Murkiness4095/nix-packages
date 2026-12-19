@@ -44,6 +44,24 @@ let
       && name != "libflutter_engine.so";
   };
 
+  # package.nix installs the text-prediction dictionaries and their
+  # attribution, but its packageSrc root list omits them. Patch the expression
+  # before evaluating it while still reading files from the filtered origin.
+  patchedSrc = pkgs.applyPatches {
+    name = "denial-source";
+    src = cleanSrc;
+    postPatch = ''
+        substituteInPlace nix/package.nix \
+          --replace-fail '    "docs/man"' '    "compositor/text-prediction/data"
+      "docs/man"'
+    '';
+  };
+
+  packageInput = patchedSrc // {
+    _isLibCleanSourceWith = true;
+    inherit (cleanSrc) origSrc filter;
+  };
+
   upstreamOverlay = import (src + "/nix/overlay.nix") {
     inherit
       src
@@ -138,8 +156,8 @@ let
     }
   );
 
-  denial = denialPackagesWithEngine.callPackage (src + "/nix/package.nix") {
-    src = cleanSrc;
+  denial = denialPackagesWithEngine.callPackage (packageInput + "/nix/package.nix") {
+    src = packageInput;
     inherit version buildIdentity;
     sourceRevision = rev;
     taskbarSrc = denialInput.inputs.denialPlugins + "/plugins/denial_taskbar";
