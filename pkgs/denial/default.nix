@@ -115,7 +115,28 @@ let
     releaseEngineOverride = releaseEngine;
   };
 
-  denialPackagesWithEngine = denialPackages.extend (_: _: { inherit denialFlutter; });
+  # nixpkgs' Dart workspace hook records workspace members with the absolute
+  # build directory, but the SDK is consumed later from the store. Repoint
+  # those entries at the immutable Flutter source checkout.
+  denialSdk = pkgs.symlinkJoin {
+    name = "denial-flutter-sdk";
+    paths = [ denialFlutter.sdk ];
+    postBuild = ''
+      config="$out/packages/flutter_tools/.dart_tool/package_config.json"
+      resolved="$(readlink --canonicalize "$config")"
+      rm --force "$config"
+      sed "s|/build/${denialFlutter.flutterSource.name}|${denialFlutter.flutterSource}|g" \
+        "$resolved" > "$config"
+    '';
+  };
+
+  denialPackagesWithEngine = denialPackages.extend (
+    _: _: {
+      denialFlutter = denialFlutter // {
+        sdk = denialSdk;
+      };
+    }
+  );
 
   denial = denialPackagesWithEngine.callPackage (src + "/nix/package.nix") {
     src = cleanSrc;
