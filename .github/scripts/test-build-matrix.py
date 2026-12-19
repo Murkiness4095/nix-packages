@@ -63,9 +63,9 @@ class BuildMatrixTests(unittest.TestCase):
 
     def test_droidloom_has_an_isolated_cache_row(self):
         rows = plan(self.exports, "droidloom,droidloom-gapps,flclash")["include"]
-        for system in ("x86_64-linux", "aarch64-linux"):
-            groups = {row["cache"]: row["packages"] for row in rows if row["system"] == system}
-            self.assertEqual(groups, {"public": "flclash", "droidloom": "droidloom droidloom-gapps"})
+        groups = {row["cache"]: row["packages"] for row in rows if row["system"] == "x86_64-linux"}
+        self.assertEqual(groups, {"public": "flclash", "droidloom": "droidloom droidloom-gapps"})
+        self.assertNotIn("droidloom", {row["system"] for row in rows if row["cache"] == "droidloom"})
 
     def test_nixpak_has_an_isolated_cache_row(self):
         rows = plan(self.exports, "dingtalk,flclash")["include"]

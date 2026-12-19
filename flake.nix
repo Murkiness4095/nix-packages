@@ -13,7 +13,7 @@
       url = "github:denialwm/denial";
     };
     droidloom-source = {
-      url = "tarball+https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-63.tar.gz";
+      url = "tarball+https://github.com/denialwm/droidloom/releases/download/packages/droidloom-source-0.1.0-67.tar.gz";
       flake = false;
     };
     flake-parts = {
