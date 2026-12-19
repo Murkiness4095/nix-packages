@@ -44,24 +44,6 @@ let
       && name != "libflutter_engine.so";
   };
 
-  # package.nix installs the text-prediction dictionaries and their
-  # attribution, but its packageSrc root list omits them. Patch the expression
-  # before evaluating it while still reading files from the filtered origin.
-  patchedSrc = pkgs.applyPatches {
-    name = "denial-source";
-    src = cleanSrc;
-    postPatch = ''
-        substituteInPlace nix/package.nix \
-          --replace-fail '    "docs/man"' '    "compositor/text-prediction/data"
-      "docs/man"'
-    '';
-  };
-
-  packageInput = patchedSrc // {
-    _isLibCleanSourceWith = true;
-    inherit (cleanSrc) origSrc filter;
-  };
-
   upstreamOverlay = import (src + "/nix/overlay.nix") {
     inherit
       src
@@ -156,8 +138,8 @@ let
     }
   );
 
-  denial = denialPackagesWithEngine.callPackage (packageInput + "/nix/package.nix") {
-    src = packageInput;
+  denial = denialPackagesWithEngine.callPackage (src + "/nix/package.nix") {
+    src = cleanSrc;
     inherit version buildIdentity;
     sourceRevision = rev;
     taskbarSrc = denialInput.inputs.denialPlugins + "/plugins/denial_taskbar";
@@ -167,6 +149,18 @@ let
 in
 lib.optionalAttrs (system == "x86_64-linux") {
   packages.denial = denial.overrideAttrs (previous: {
+    # package.nix installs the text-prediction dictionaries and their
+    # attribution, but its packageSrc root list omits them. Provide the data
+    # from the unfiltered checkout and redirect those install commands.
+    installPhase =
+      builtins.replaceStrings
+        [ "${previous.src}/compositor/text-prediction/data" ]
+        [
+          "${pkgs.runCommand "denial-dictionary-data" { } ''
+            cp --recursive ${src}/compositor/text-prediction/data $out
+          ''}"
+        ]
+        previous.installPhase;
     meta = (previous.meta or { }) // {
       sourceProvenance = [ lib.sourceTypes.fromSource ];
     };
