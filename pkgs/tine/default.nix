@@ -53,7 +53,10 @@ lib.optionalAttrs
           pkgs.pkg-config
           pkgs.emscripten
         ]
-        ++ lib.optionals isLinux [ pkgs.wrapGAppsHook3 ]
+        ++ lib.optionals isLinux [
+          pkgs.autoPatchelfHook
+          pkgs.wrapGAppsHook3
+        ]
         ++ lib.optionals isDarwin [ pkgs.darwin.autoSignDarwinBinariesHook ];
 
         buildInputs =
