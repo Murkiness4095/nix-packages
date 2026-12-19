@@ -59,20 +59,21 @@ let
 
   denialPackages = pkgs.extend upstreamOverlay;
 
-  # Flutter's GN configuration links with --unwindlib=libunwind, while the
-  # nixpkgs clang substituted for Flutter's bundled clang defaults to
-  # --rtlib=libgcc. Keep the default clang but select compiler-rt at link time.
+  # Flutter's GN configuration links with --unwindlib=libunwind, but the
+  # nixpkgs clang substituted for Flutter's bundled clang has no libunwind in
+  # its link path and defaults to --rtlib=libgcc. Keep the default clang and
+  # force the matching libgcc unwinder instead.
   enginePackages = denialPackages.extend (
     final: previous: {
       clang = previous.symlinkJoin {
-        name = "clang-compiler-rt-default";
+        name = "clang-libgcc-unwinder";
         paths = [ previous.clang ];
         postBuild = ''
           for compiler in clang clang++; do
             rm -f "$out/bin/$compiler"
             printf '%s\n' \
               '#!${previous.runtimeShell}' \
-              'export NIX_CFLAGS_LINK_x86_64_unknown_linux_gnu="''${NIX_CFLAGS_LINK_x86_64_unknown_linux_gnu:-} --rtlib=compiler-rt"' \
+              'export NIX_CFLAGS_LINK_x86_64_unknown_linux_gnu="''${NIX_CFLAGS_LINK_x86_64_unknown_linux_gnu:-} --unwindlib=libgcc"' \
               'exec ${previous.clang}/bin/'"$compiler"' "$@"' \
               > "$out/bin/$compiler"
             chmod +x "$out/bin/$compiler"
