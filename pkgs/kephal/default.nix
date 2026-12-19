@@ -7,8 +7,8 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-18";
-  rev = "65c8a7bff3df4509d844cef7a55a00427702156e";
+  version = "0-unstable-2026-12-19";
+  rev = "69ea21ea70ed27130c88062422aa99277e151c18";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-hoEraMWr97k3KbbwA1GSx+7TP8pT820VG+waUdJFfFg=";
+    hash = "sha256-1R6NANuUJSZFNBoMOaqbEFuvnxFmvpx6X1URVri//EY=";
   };
 
   # Match the CEF 158 runtime bundled by upstream's Linux release package.
@@ -254,7 +254,6 @@ let
   daemon = pkgs.stdenv.mkDerivation {
     pname = "kephal-daemon";
     inherit version src;
-    patches = [ ./shell-detect.patch ];
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
@@ -320,12 +319,7 @@ let
   gui = pkgs.stdenv.mkDerivation {
     pname = "kephal-gui";
     inherit version src;
-    patches = [
-      ./files-refresh.patch
-      ./time-labels.patch
-      ./tray.patch
-      ./window-show.patch
-    ];
+    patches = [ ./time-labels.patch ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = guiBuildInputs;
@@ -369,52 +363,6 @@ let
     };
   };
 
-  # GTK owns the StatusNotifier icon and menu in a child process, so the
-  # Vulkan GUI never links GTK. The GUI drives it over stdin/stdout.
-  trayHelper = lib.optionalAttrs isLinux (
-    pkgs.stdenv.mkDerivation {
-      pname = "kephal-tray";
-      inherit version;
-
-      dontUnpack = true;
-      nativeBuildInputs = [
-        pkgs.pkg-config
-        pkgs.wrapGAppsHook3
-        pkgs.autoPatchelfHook
-      ];
-      buildInputs = [
-        pkgs.gtk3
-        pkgs.libayatana-appindicator
-      ];
-
-      buildPhase = ''
-        runHook preBuild
-        $CC -O2 -Wall -Wextra -o kephal-tray ${./tray.c} \
-          $(pkg-config --cflags --libs gtk+-3.0 ayatana-appindicator3-0.1)
-        runHook postBuild
-      '';
-      installPhase = ''
-        runHook preInstall
-        install -Dm755 kephal-tray "$out/bin/kephal-tray"
-        # Badge the brand mark so the tray icon is distinguishable from the
-        # application icon in the StatusNotifier host.
-        mkdir -p "$out/share/icons/hicolor/scalable/apps"
-        sed 's|</svg>|<circle cx="84" cy="36" r="13" fill="#101418"/><path d="M79 30h10L79 42h10" fill="none" stroke="#7EE0D3" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>|' \
-          ${src}/assets/brand/mark-small-color-ondark.svg \
-          > "$out/share/icons/hicolor/scalable/apps/kephal-tray.svg"
-        runHook postInstall
-      '';
-
-      meta = {
-        description = "StatusNotifier tray helper for the Kephal desktop";
-        homepage = "https://github.com/Viking602/Kephal";
-        license = lib.licenses.mit;
-        mainProgram = "kephal-tray";
-        platforms = lib.platforms.linux;
-      };
-    }
-  );
-
   kephal = pkgs.stdenv.mkDerivation {
     pname = "kephal";
     inherit version;
@@ -446,7 +394,6 @@ let
       makeWrapper "$out/bin/kephal-unwrapped" "$out/bin/kephal" \
         --prefix PATH : ${lib.makeBinPath runtimeTools} \
         --set KEPHAL_GHOSTTY_VT_LIB ${ghosttyVtLib}/lib/${ghosttyVt.file} \
-        ${lib.optionalString isLinux "--set KEPHAL_TRAY_HELPER ${trayHelper}/bin/kephal-tray"} \
         ${lib.optionalString isLinux ''--set-default CEF_PATH "$out/bin/Kephal Browser Engine"''} \
         ${lib.optionalString isLinux "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}"}
 
@@ -466,8 +413,7 @@ let
         cefRuntime
         ;
       runtimeLibraries = runtimeLibraries;
-    }
-    // lib.optionalAttrs isLinux { inherit trayHelper; };
+    };
 
     meta = {
       description = "Kephal multi-agent workbench with a Vulkan GUI";
