@@ -56,23 +56,24 @@ lib.optionalAttrs
         ++ lib.optionals isLinux [ pkgs.wrapGAppsHook3 ]
         ++ lib.optionals isDarwin [ pkgs.darwin.autoSignDarwinBinariesHook ];
 
-        buildInputs = lib.optionals isLinux [
-          pkgs.dbus
-          pkgs.glib-networking
-          pkgs.gtk3
-          pkgs.libayatana-appindicator
-          pkgs.libgit2
-          pkgs.librsvg
-          pkgs.libsoup_3
-          pkgs.openssl
-          pkgs.webkitgtk_4_1
-          pkgs.zlib
-          pkgs.zstd
-        ]
-        ++ lib.optionals isDarwin [
-          pkgs.apple-sdk
-          pkgs.openssl
-        ];
+        buildInputs =
+          lib.optionals isLinux [
+            pkgs.dbus
+            pkgs.glib-networking
+            pkgs.gtk3
+            pkgs.libayatana-appindicator
+            pkgs.libgit2
+            pkgs.librsvg
+            pkgs.libsoup_3
+            pkgs.openssl
+            pkgs.webkitgtk_4_1
+            pkgs.zlib
+            pkgs.zstd
+          ]
+          ++ lib.optionals isDarwin [
+            pkgs.apple-sdk
+            pkgs.openssl
+          ];
 
         # The frontend build compiles the OpenJPEG wasm decoder with the
         # packager's Emscripten (upstream supports any >= 3.1.69).
