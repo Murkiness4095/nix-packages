@@ -308,10 +308,10 @@ index 0be7305..6769a1e 100644
          if (!ctx.threads) {
              const line = std.mem.trim(u8, run.result, " \t\r\n");
 diff --git a/gui/src/views/workbench/bot.zig b/gui/src/views/workbench/bot.zig
-index 2fa7486..89f1ce8 100644
+index cdfa9f7..f7d1314 100644
 --- a/gui/src/views/workbench/bot.zig
 +++ b/gui/src/views/workbench/bot.zig
-@@ -340,6 +340,11 @@ fn detailRow(c: *b.C, i: usize, area: b.R) !void {
+@@ -343,6 +343,11 @@ fn detailRow(c: *b.C, i: usize, area: b.R) !void {
          const hit = try c.control(b.keyId(b.id("bot.source"), thread.id), tile, true);
          if (hit.hovered or hit.focused) try c.box(tile, 9, p.surface_hover);
          if (hit.clicked) try f.emit(.{ .select_thread = .{ .project = thread.project_id, .thread = thread.id } });
@@ -324,7 +324,7 @@ index 2fa7486..89f1ce8 100644
          const a = f.bot_activity[i];
          const intent = if (a.start.routine_name.len != 0) a.start.routine_name else try summaryText(c.temp(), a.start.content);
 diff --git a/gui/src/views/workbench/chat.zig b/gui/src/views/workbench/chat.zig
-index 9b90c95..f83388a 100644
+index d2c270d..e46945b 100644
 --- a/gui/src/views/workbench/chat.zig
 +++ b/gui/src/views/workbench/chat.zig
 @@ -1,5 +1,6 @@
@@ -334,7 +334,35 @@ index 9b90c95..f83388a 100644
  const stream = @import("stream_pacer.zig");
  const md = b.rich.markdown;
  const render = @import("markdown_view.zig");
-@@ -4137,11 +4138,7 @@ fn botDate(f: *b.Frame, seconds: i64) ![]const u8 {
+@@ -1372,6 +1373,14 @@ fn userBubble(f: *b.Frame, key: u64, r: b.R, entry: b.p.Entry, delegated: bool)
+         try data.layout.emitGlyphs(c.scene, body.x * c.scale, body.y * c.scale, if (f.s.bot_active) b.ui.theme.hex(0xffffff) else p.text);
+         try w.paintProjectedTokenIcons(c, data.layout, data.proj, body.x * c.scale, body.y * c.scale, 1);
+     }
++    const stamp = try time_label.format(c.temp(), entry.StartedAt, f.s.now_unix);
++    if (stamp.len > 0) {
++        const stamp_w = try b.tnumWidth(c, stamp, 10.5, .regular);
++        if (bubble.x - r.x >= stamp_w + 10) {
++            const ink = if (f.s.bot_active) b.ui.theme.withAlpha(b.ui.theme.hex(0xffffff), 0.72) else p.text_subtle;
++            try b.composer.drawTnumLabel(c, rect(bubble.x - stamp_w - 8, bubble.bottom() - 15, stamp_w, 15), stamp, 10.5, .regular, false, ink);
++        }
++    }
+     if (!delegated) _ = paintLaunch(f, key, entry, bubble, first, clip);
+     if (bytes.len == 0) return bubble.h;
+ 
+@@ -2771,7 +2780,11 @@ fn turnLine(f: *b.Frame, g: Segment, r: b.R, rt: []const u8, seconds: ?i64, prog
+         const available = try subagentChip(f, b.keyId(g.key, "subagents"), rect(r.x, r.y, right_edge - r.x, 26), g.subagents, seg_run);
+         right_edge = available.right();
+     }
+-    const bar = rect(r.x, r.y, @max(0, right_edge - r.x - 18), 26);
++    const started_at = if (g.start < f.store.timeline.len) f.store.timeline[g.start].StartedAt else "";
++    const stamp = try time_label.formatDated(c.temp(), started_at, f.s.now_unix);
++    const stamp_w: f32 = if (stamp.len > 0) try b.tnumWidth(c, stamp, 10.5, .regular) else 0;
++    if (stamp.len > 0) try b.composer.drawTnumLabel(c, rect(right_edge - stamp_w, r.y + 5, stamp_w, 16), stamp, 10.5, .regular, false, p.text_subtle);
++    const bar = rect(r.x, r.y, @max(0, right_edge - r.x - 18 - (if (stamp.len > 0) stamp_w + 10 else 0)), 26);
+     const width = @min(@max(0, bar.w - 28), 2 + try b.tnumWidth(c, label, 12, b.weight(540)));
+     const lead = rect(r.x + 28, r.y, width, 26);
+     if (g.live) try b.live_shimmer.paintShimmerLabel(f, lead, label, 12, b.weight(540), p.text_muted, p.run_accent, b.isAnimatingRun(f, f.run)) else try b.composer.drawTnumLabel(c, lead, label, 12, b.weight(540), false, p.text_muted);
+@@ -4471,11 +4484,7 @@ fn botDate(f: *b.Frame, seconds: i64) ![]const u8 {
  }
  
  pub fn botTime(f: *b.Frame, raw: []const u8) ![]const u8 {
@@ -347,7 +375,7 @@ index 9b90c95..f83388a 100644
  }
  
  fn formatLocalHHMM(a: std.mem.Allocator, raw: []const u8) ![]const u8 {
-@@ -5446,10 +5443,10 @@ fn row(c: *b.C, index: usize, row_rect: b.R) !void {
+@@ -5787,10 +5796,10 @@ fn row(c: *b.C, index: usize, row_rect: b.R) !void {
              h = if (q_idx == 0) try paintQueuedSummary(f, r) else try paintQueueCollapseToggle(f, r, false);
          } else if (q_idx < s.queued_runs.items.len) {
              const run = runs[s.queued_runs.items[q_idx]];
@@ -417,7 +445,7 @@ index b8318b0..6bd2576 100644
              try c.label(rect(pop.x + 11, pop.y + 48, pop.w - 22, 20), m.preview, 11.5, c.palette.text_muted, false);
          }
 diff --git a/gui/src/views/workbench/sidebar.zig b/gui/src/views/workbench/sidebar.zig
-index 1e92193..087c056 100644
+index 8766a05..f7c75c6 100644
 --- a/gui/src/views/workbench/sidebar.zig
 +++ b/gui/src/views/workbench/sidebar.zig
 @@ -289,34 +289,6 @@ fn parseIsoUnix(raw: []const u8) ?i64 {
@@ -467,7 +495,7 @@ index 1e92193..087c056 100644
              var trail_layout = try c.text.layoutLines(c.temp(), trail_text, .{ .px = 11 * c.scale, .weight = trail_weight, .tnum = true }, 0, .none, false);
              defer trail_layout.deinit();
 diff --git a/gui/src/views/workspace/mod.zig b/gui/src/views/workspace/mod.zig
-index c6dce8a..6aec7a0 100644
+index 13d96e7..294d2c5 100644
 --- a/gui/src/views/workspace/mod.zig
 +++ b/gui/src/views/workspace/mod.zig
 @@ -11,6 +11,7 @@ pub fn tr(lang: Language, en: []const u8, zh: []const u8) []const u8 {
@@ -478,7 +506,7 @@ index c6dce8a..6aec7a0 100644
  pub const markdown_preview = @import("markdown_preview.zig");
  pub const files_diff = @import("files_diff.zig");
  pub const git_github = @import("git_github.zig");
-@@ -856,61 +857,6 @@ fn taskStageIndex(state_name: []const u8) i32 {
+@@ -865,61 +866,6 @@ fn taskStageIndex(state_name: []const u8) i32 {
      return -1;
  }
  
@@ -540,7 +568,7 @@ index c6dce8a..6aec7a0 100644
  test "subagents panel tab has unique dock ID, appears in Add Panel launcher, and invokes host renderer" {
      const t = std.testing;
      // Ensure .subagents tab ID never collides with Issues or any other dock tab.
-@@ -1014,10 +960,11 @@ fn paintRunsPanel(c: *w.UiContext, r: w.Rect, state: *WorkspaceState) !void {
+@@ -1023,10 +969,11 @@ fn paintRunsPanel(c: *w.UiContext, r: w.Rect, state: *WorkspaceState) !void {
              const name = if (std.mem.eql(u8, run.Kind, "check")) tr(lang, "Verification command", "验证命令") else if (std.mem.eql(u8, run.Kind, "browser")) tr(lang, "Browser check", "浏览器检查") else if (std.mem.eql(u8, run.Kind, "review")) tr(lang, "Claude review", "Claude 审查") else tr(lang, "Agent turn", "智能体回合");
              const icon = w.rect(card.x + 12, card.y + 12, 14, 14);
              if (std.mem.eql(u8, run.Kind, "check")) try c.icon(.terminal, icon, p.icon_muted) else if (std.mem.eql(u8, run.Kind, "browser")) try c.runtimeBrand("chrome", icon, null) else if (std.mem.eql(u8, run.Kind, "review")) try c.runtimeBrand("claude", icon, null) else if (state.run_runtime.len > 0) try c.runtimeBrand(state.run_runtime, icon, null) else try c.icon(.bot, icon, p.icon_muted);
