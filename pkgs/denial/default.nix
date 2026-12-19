@@ -98,6 +98,13 @@ let
   releaseEngine = sourceEngine.release.overrideAttrs (old: {
     postUnpack = (old.postUnpack or "") + ''
       ln --symbolic /nix ${old.src.name}/src/nix
+      # Pango 1.58 provides the PangoContext autoptr cleanup itself, so the
+      # unguarded definition in Flutter's accessibility code is a redefinition.
+      substituteInPlace ${old.src.name}/src/flutter/shell/platform/linux/fl_accessible_text_field.cc \
+        --replace-fail 'G_DEFINE_AUTOPTR_CLEANUP_FUNC(PangoContext, g_object_unref)' \
+        '#if !PANGO_VERSION_CHECK(1, 58, 0)
+      G_DEFINE_AUTOPTR_CLEANUP_FUNC(PangoContext, g_object_unref)
+      #endif'
     '';
     passthru = (old.passthru or { }) // {
       sourceLockSha256 = builtins.hashFile "sha256" (src + "/prebuilt/flutter-engine/SOURCE_LOCK.json");
