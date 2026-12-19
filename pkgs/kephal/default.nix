@@ -47,13 +47,22 @@ let
     else
       null;
 
-  # gui/build.zig.zon pins this release. Zig's package manager reads the
-  # archive from its global cache, so Nix provides it without network access.
+  # gui/build.zig.zon pins this release.
   zuiSrc = pkgs.fetchurl {
     url = "https://github.com/bintis/zui/releases/download/v0.1.2/zui-0.1.2.tar.gz";
     hash = "sha256-FbU71BueriMC8pHZHjN4ggMaVQBl/0N7hMRnPVIyFyc=";
   };
-  zuiCacheName = "zui-0.1.2-lz4cWg_xBgDAeL_AJpaTCToS5zYT9FDR2eWo7lykMZAq.tar.gz";
+  # zui converts the GPU timestamp delta to u64 without a range check. The
+  # Vulkan timestamp counter wraps when timestampValidBits is below 64, and
+  # ReleaseSafe turns the wrapped value into an integerPartOutOfBounds panic
+  # that kills the GUI. Apply the fix as a path dependency so Zig's package
+  # hash does not have to be recomputed.
+  zui = pkgs.runCommand "zui-0.1.2-patched" { nativeBuildInputs = [ pkgs.patch ]; } ''
+    mkdir -p $out
+    tar -xzf ${zuiSrc} -C $out --strip-components=1
+    chmod -R u+w $out
+    patch -p1 -d $out < ${./zui-timestamp-wrap.patch}
+  '';
 
   # gui/src/rich/terminal_vt.zig dlopens libghostty-vt. Upstream pins the build
   # (scripts/ghostty-vt.pin) because the Zig ABI changes between Ghostty
@@ -322,7 +331,10 @@ let
   gui = pkgs.stdenv.mkDerivation {
     pname = "kephal-gui";
     inherit version src;
-    patches = [ ./time-labels.patch ];
+    patches = [
+      ./time-labels.patch
+      ./zui-path.patch
+    ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = guiBuildInputs;
@@ -331,8 +343,7 @@ let
     buildPhase = ''
       runHook preBuild
       ${zigCache}
-      mkdir -p "$ZIG_GLOBAL_CACHE_DIR/p"
-      cp ${zuiSrc} "$ZIG_GLOBAL_CACHE_DIR/p/${zuiCacheName}"
+      cp --recursive ${zui} gui/third_party/zui
       export ZUI_VULKAN_INCLUDE="${pkgs.vulkan-headers}/include"
       ${lib.optionalString isDarwin ''
         export SDKROOT="${pkgs.apple-sdk.sdkroot}"

@@ -1,0 +1,15 @@
+--- a/src/gpu/target.zig
++++ b/src/gpu/target.zig
+@@ -883,4 +883,11 @@
+         slot.timed = false;
++        // The timestamp counter wraps when timestampValidBits is less than 64,
++        // and a wrapped delta becomes a huge float that traps the u64
++        // conversion in ReleaseSafe builds. Drop the sample instead of
++        // aborting the GUI.
++        if (stamps[1] < stamps[0]) return;
+         const ticks: f64 = @floatFromInt(stamps[1] -% stamps[0]);
+-        self.gpu_ns += @intFromFloat(ticks * self.device.tick);
++        const ns = ticks * self.device.tick;
++        if (!(ns < 18_446_744_073_709_551_616.0)) return;
++        self.gpu_ns +%= @intFromFloat(ns);
+     }
