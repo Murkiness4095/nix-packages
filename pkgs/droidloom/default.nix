@@ -7,16 +7,16 @@
 let
   version = "0.1.0";
   release = "67";
-  baseRelease = "49";
+  baseRelease = "65";
   gappsVersion = "4.9.20260513";
-  gappsRelease = "49";
+  gappsRelease = "65";
   assets = {
     x86_64-linux = {
       arch = "x86_64";
       runtime = "6f5beb352218845b07c6febf22c43c83b4f9d80df9610e300f1c34fe72a93f72";
       image = "f48b57cf11e9cea4f52e07cd0b3bc971de42b184c7e60600c6892342c7f1f3bc";
-      base = "aa313d072f8935c6c56732a7440a2d7bab8eb797540e30e07411ca91b95f726e";
-      gapps = "30b55b14072543d28e40e8468b92e73ba8265674924ea7954b5b3c24be7b4b85";
+      base = "13704ff26555a9daa4243bcbb6c53e55b6059d8e82b7a7d6b34a4b6e2d4f666e";
+      gapps = "572a254f3612720e8029edf804fc5b8296c873bdcce4a226b19d7e4a0418d8df";
     };
   };
 in
