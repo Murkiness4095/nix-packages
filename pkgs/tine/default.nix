@@ -75,6 +75,10 @@ lib.optionalAttrs
             pkgs.openssl
           ];
 
+        # libappindicator-sys dlopens the tray library, so it never shows up
+        # as a NEEDED entry; keep it in the closure and on the RPATH.
+        runtimeDependencies = lib.optionals isLinux [ pkgs.libayatana-appindicator ];
+
         # The frontend build compiles the OpenJPEG wasm decoder with the
         # packager's Emscripten (upstream supports any >= 3.1.69).
         env.TINE_PDFJS_EMCC = "${pkgs.emscripten}/bin/emcc";
