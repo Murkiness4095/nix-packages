@@ -1,0 +1,70 @@
+diff --git a/daemon/src/core/actor.zig b/daemon/src/core/actor.zig
+index 8d08c5c..8cae06c 100644
+--- a/daemon/src/core/actor.zig
++++ b/daemon/src/core/actor.zig
+@@ -1192,6 +1192,29 @@ pub const Daemon = struct {
+         return .{ .raw = raw, .seq = try self.store.emitEvent("RunQueued", runtime, thread_id, run_id, 0, null) };
+     }
+ 
++    /// A queued run that cannot start must never sit in `queued` with no
++    /// worker: persist a visible failure and wake the GUI instead.
++    fn failQueuedRunLocked(
++        self: *Daemon,
++        thread_id: []const u8,
++        run_id: []const u8,
++        parsed: *std.json.Parsed(std.json.Value),
++        reason: []const u8,
++    ) !void {
++        const a = self.allocator;
++        const ar = parsed.arena.allocator();
++        try parsed.value.object.put(ar, "State", .{ .string = "failed" });
++        try parsed.value.object.put(ar, "Detail", .{ .string = reason });
++        try parsed.value.object.put(ar, "Error", .{ .string = reason });
++        try parsed.value.object.put(ar, "FinishedAt", .{ .string = try executor.formatIsoNowAlloc(ar) });
++        const raw = try std.json.Stringify.valueAlloc(a, parsed.value, .{});
++        defer a.free(raw);
++        try self.store.updateRunJson(run_id, "failed", raw);
++        const seq = try self.store.emitEvent("RunFinished", jsonGetStr(parsed.value.object, "Runtime"), thread_id, run_id, 0, null);
++        self.event_cv.broadcast(std.Io.Threaded.global_single_threaded.io());
++        self.broadcastDelta(seq, .{ .runs = true, .threads = true }, thread_id, .run_upsert, raw);
++    }
++
+     fn startRunImmediateLocked(
+         self: *Daemon,
+         thread_id: []const u8,
+@@ -1424,8 +1447,11 @@ pub const Daemon = struct {
+             const q_atts: []rt_core.OwnedAttachment = parseAttachmentsFromJsonValueAlloc(a, obj.get("Attachments")) catch &.{};
+             defer freeOwnedAttachments(a, q_atts);
+             const started_json = self.startRunImmediateLocked(thread_id, q_id, q_input, q_atts, q_created, obj) catch |err| {
+-                if (bot_id.len == 0) return;
+-                bot_dispatch.failLocked(self, thread_id, q_id, &parsed, @errorName(err)) catch return;
++                if (bot_id.len != 0) {
++                    bot_dispatch.failLocked(self, thread_id, q_id, &parsed, @errorName(err)) catch return;
++                } else {
++                    self.failQueuedRunLocked(thread_id, q_id, &parsed, @errorName(err)) catch return;
++                }
+                 continue;
+             };
+             a.free(started_json);
+diff --git a/daemon/src/runtime/executor.zig b/daemon/src/runtime/executor.zig
+index ffdef2e..b2aa7f2 100644
+--- a/daemon/src/runtime/executor.zig
++++ b/daemon/src/runtime/executor.zig
+@@ -5008,6 +5008,9 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
+         sink.deinit();
+     }
+ 
++    var lease_finalized = false;
++    defer if (!lease_finalized) daemon.finishThreadLeaseAndDrain(spec.thread_id, spec.run_id, spec.epoch);
++
+     const rt = if (spec.runtime.len > 0) spec.runtime else "codex";
+ 
+     // Acquire cross-process thread + session lock BEFORE spawning any runtime subprocess.
+@@ -5252,6 +5255,7 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
+     if (lock_guard) |*g| g.release();
+     lock_guard = null;
+     daemon.finishThreadLeaseAndDrain(spec.thread_id, spec.run_id, spec.epoch);
++    lease_finalized = true;
+ }
+ 
+ /// Legacy single-command subprocess turn helper (retained for unit tests).

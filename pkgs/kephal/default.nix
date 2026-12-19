@@ -264,8 +264,12 @@ let
     pname = "kephal-daemon";
     inherit version src;
     # OpenCode Go rejects bridge requests that omit x-opencode-session, which
-    # Claude Code surfaces as "the selected model may not exist".
-    patches = [ ./opencode-session-header.patch ];
+    # Claude Code surfaces as "the selected model may not exist". The queue
+    # patch keeps a thread from wedging when a queued run cannot start.
+    patches = [
+      ./opencode-session-header.patch
+      ./queue-recovery.patch
+    ];
 
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
