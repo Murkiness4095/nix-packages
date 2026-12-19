@@ -12,7 +12,7 @@ index 158c07d..cca4b44 100644
              git_setup::git_clone_graph,
              git_setup::git_init_graph,
 diff --git a/src-tauri/src/tray.rs b/src-tauri/src/tray.rs
-index 3ae2595..570b0b9 100644
+index 3ae2595..13090dd 100644
 --- a/src-tauri/src/tray.rs
 +++ b/src-tauri/src/tray.rs
 @@ -27,6 +27,8 @@
@@ -130,7 +130,15 @@ index 3ae2595..570b0b9 100644
          fn set_behaviour(&self, value: Behaviour) {
              *self.behaviour.lock().unwrap_or_else(|e| e.into_inner()) = value;
          }
-@@ -527,6 +577,7 @@ mod desktop {
+@@ -278,6 +328,7 @@ mod desktop {
+             Behaviour {
+                 minimize_to_tray: false,
+                 start_hidden: true,
++                close_to_tray: false,
+             }
+         } else {
+             behaviour(prefs, tray_present(handle))
+@@ -527,6 +578,7 @@ mod desktop {
      /// a moment.
      pub(crate) fn quit(app: &AppHandle) {
          crate::debug::diag("tray-quit");
@@ -138,7 +146,7 @@ index 3ae2595..570b0b9 100644
          for (label, window) in app.webview_windows() {
              if label == "main" || label.starts_with("graph-") {
                  let _ = window.close();
-@@ -647,6 +698,17 @@ mod desktop {
+@@ -647,6 +699,17 @@ mod desktop {
              return;
          };
          match event {
@@ -156,7 +164,7 @@ index 3ae2595..570b0b9 100644
              tauri::WindowEvent::Focused(true) => {
                  // Any path that shows and focuses main (a second launch, a
                  // link, the tray) leaves it presented.
-@@ -821,6 +883,7 @@ mod tests {
+@@ -821,6 +884,7 @@ mod tests {
          show: true,
          minimize: true,
          start_minimized: true,
@@ -164,7 +172,7 @@ index 3ae2595..570b0b9 100644
      };
  
      #[test]
-@@ -830,7 +893,8 @@ mod tests {
+@@ -830,7 +894,8 @@ mod tests {
              Prefs {
                  show: false,
                  minimize: false,
@@ -174,7 +182,7 @@ index 3ae2595..570b0b9 100644
              }
          );
          assert_eq!(behaviour(Prefs::default(), false), Behaviour::default());
-@@ -845,7 +909,8 @@ mod tests {
+@@ -845,7 +910,8 @@ mod tests {
              behaviour(ALL, true),
              Behaviour {
                  minimize_to_tray: true,
@@ -184,7 +192,7 @@ index 3ae2595..570b0b9 100644
              }
          );
          assert_eq!(
-@@ -858,7 +923,8 @@ mod tests {
+@@ -858,7 +924,8 @@ mod tests {
              ),
              Behaviour {
                  minimize_to_tray: true,
@@ -194,7 +202,7 @@ index 3ae2595..570b0b9 100644
              }
          );
          assert_eq!(
-@@ -871,11 +937,29 @@ mod tests {
+@@ -871,11 +938,29 @@ mod tests {
              ),
              Behaviour {
                  minimize_to_tray: false,
@@ -225,7 +233,7 @@ index 3ae2595..570b0b9 100644
      /// Never an invisible app: when the icon could not be created, every
      /// request leaves the window visible and minimize behaves as today.
      #[test]
-@@ -918,6 +1002,7 @@ mod tests {
+@@ -918,6 +1003,7 @@ mod tests {
          assert_eq!(SHOW_KEY, "tray_show");
          assert_eq!(MINIMIZE_KEY, "tray_minimize");
          assert_eq!(START_MINIMIZED_KEY, "tray_start_minimized");
