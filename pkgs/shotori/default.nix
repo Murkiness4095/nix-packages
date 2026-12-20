@@ -36,7 +36,9 @@ let
     nativeBuildInputs = [ pkgs.autoPatchelfHook ];
 
     # ELF NEEDED: libstdc++ / libgcc_s / libxcb / libxkbcommon /
-    #             libxkbcommon-x11 / libfreetype / libm / libc
+    #             libxkbcommon-x11 / libfreetype / libgtk-4 / libgraphene-1.0 /
+    #             libpangocairo / libpango / libcairo / libglib / libgio /
+    #             libgobject / libm / libc
     # 运行时还会 dlopen Wayland、EGL 与 Vulkan，autoPatchelfHook 只处理
     # NEEDED 项，所以这三者单独放进 runtimeDependencies 写进 RPATH。
     runtimeDependencies = [
@@ -46,9 +48,14 @@ let
     ];
 
     buildInputs = [
+      pkgs.cairo
+      pkgs.glib
+      pkgs.graphene
+      pkgs.gtk4
       pkgs.libxcb
       pkgs.libxkbcommon
       pkgs.freetype
+      pkgs.pango
       pkgs.stdenv.cc.cc.lib
     ];
 
