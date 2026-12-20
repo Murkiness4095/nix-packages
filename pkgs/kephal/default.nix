@@ -280,7 +280,8 @@ let
       ${zigCache}
       (
         cd daemon
-        zig build -Doptimize=ReleaseFast --search-prefix ${pkgs.curl}
+        zig build -Doptimize=ReleaseFast -Dcpu=baseline \
+          --search-prefix ${pkgs.curl}
       )
       runHook postBuild
     '';
@@ -311,7 +312,7 @@ let
       ${zigCache}
       (
         cd browser-engine
-        zig build -Doptimize=ReleaseFast
+        zig build -Doptimize=ReleaseFast -Dcpu=baseline
       )
       runHook postBuild
     '';
@@ -357,7 +358,7 @@ let
       ''}
       (
         cd gui
-        zig build gui -Doptimize=ReleaseSafe \
+        zig build gui -Doptimize=ReleaseSafe -Dcpu=baseline \
           -Dfreetype-prefix=${lib.getDev pkgs.freetype} \
           -Dharfbuzz-prefix=${lib.getDev pkgs.harfbuzz} \
           ${guiSearchFlags}
