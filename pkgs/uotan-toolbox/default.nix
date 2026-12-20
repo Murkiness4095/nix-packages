@@ -7,24 +7,22 @@
   ...
 }:
 let
-  version = "3.7.2";
   pname = "uotan-toolbox";
+  sources = lib.importJSON ./sources.json;
+  inherit (sources) version;
 
   assets = {
     x86_64-linux = {
       asset = "UotanToolbox_Linux_x64_${version}.AppImage";
-      url = "https://github.com/Uotan-Dev/UotanToolboxNT/releases/download/${version}/UotanToolbox_Linux_x64_${version}.AppImage";
-      hash = "sha256-NkH0crzwjpdPhbfd7oGvm/O/MyVoCf9WOIfLgGC2mRQ=";
+      hash = sources.hashes.x86_64-linux;
     };
     aarch64-linux = {
       asset = "UotanToolbox_Linux_arm64_${version}.AppImage";
-      url = "https://github.com/Uotan-Dev/UotanToolboxNT/releases/download/${version}/UotanToolbox_Linux_arm64_${version}.AppImage";
-      hash = "sha256-HUrAz5Mrc5GPuuPjMY5JAH/JloI76AHES9CWmm0RMdc=";
+      hash = sources.hashes.aarch64-linux;
     };
     aarch64-darwin = {
       asset = "UotanToolbox_macOS_arm64_${version}.zip";
-      url = "https://github.com/Uotan-Dev/UotanToolboxNT/releases/download/${version}/UotanToolbox_macOS_arm64_${version}.zip";
-      hash = "sha256-9tbVxLlYQLSzppIKWdLWK5Qzm3qAaZlpcg5fhWeOyNA=";
+      hash = sources.hashes.aarch64-darwin;
     };
   };
 
@@ -37,8 +35,8 @@ let
   };
 
   src = pkgs.fetchurl {
-    url = assets.${system}.url;
-    hash = assets.${system}.hash;
+    url = "https://github.com/Uotan-Dev/UotanToolboxNT/releases/download/${version}/${assets.${system}.asset}";
+    inherit (assets.${system}) hash;
     name = assets.${system}.asset;
   };
 
