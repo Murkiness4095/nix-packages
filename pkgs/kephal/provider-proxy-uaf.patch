@@ -1,0 +1,26 @@
+diff --git a/daemon/src/net/http.zig b/daemon/src/net/http.zig
+index ea89f21..6fa0c6c 100644
+--- a/daemon/src/net/http.zig
++++ b/daemon/src/net/http.zig
+@@ -1222,10 +1222,18 @@ pub const LoopbackServer = struct {
+             buf.appendSlice(a, tmp[0..n]) catch return;
+         }
+         const body = if (buf.items.len >= body_start) buf.items[body_start..@min(buf.items.len, body_start + content_len)] else "";
++        // Reading the body may reallocate buf, which invalidates the slices
++        // above. Rebuild every slice the handler receives from the final buffer.
++        const head_final = buf.items[0..hend];
++        const req_line_final = head_final[0..first_crlf];
++        var parts_final = std.mem.splitScalar(u8, req_line_final, ' ');
++        const method_final = parts_final.next() orelse return;
++        const target_final = parts_final.next() orelse return;
++        const headers_raw_final = if (first_crlf + 2 <= hend) head_final[first_crlf + 2 ..] else "";
+         handler(ctx, .{
+-            .method = method,
+-            .target = target,
+-            .headers_raw = headers_raw,
++            .method = method_final,
++            .target = target_final,
++            .headers_raw = headers_raw_final,
+             .body = body,
+         }, stream.socket.handle);
+     }
