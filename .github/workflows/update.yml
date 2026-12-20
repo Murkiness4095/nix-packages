@@ -145,7 +145,7 @@ jobs:
           while IFS= read -r -d '' path; do
             case "$PACKAGE:$path" in
               "$PACKAGE:pkgs/$PACKAGE/"*) ;;
-              nixpkgs:flake.lock|nixpak:flake.nix|nixpak:flake.lock|steam-aarch64:flake.nix|steam-aarch64:flake.lock|droidloom:flake.nix|droidloom:flake.lock) ;;
+              nixpkgs:flake.lock|nixpak:flake.nix|nixpak:flake.lock|steam-aarch64:flake.nix|steam-aarch64:flake.lock|droidloom:flake.nix|droidloom:flake.lock|denial:flake.nix|denial:flake.lock) ;;
               *)
                 echo "::error::Candidate changed a file outside its allowed paths: $path"
                 exit 1

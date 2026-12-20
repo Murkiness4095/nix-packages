@@ -1,1 +1,5 @@
-{}
+{
+  "flclash": {
+    "*": "packaging is pinned to the pre-Concord core; 0.9.6+ needs a rework"
+  }
+}

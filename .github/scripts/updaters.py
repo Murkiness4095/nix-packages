@@ -473,7 +473,10 @@ def update_thorium(path, probe=False):
         return
     require_update(probe)
     path.write_text(
-        json.dumps({"version": version, "tag": tag, "asset": asset["name"], "hash": hash}, indent=2)
+        json.dumps(
+            {"version": version, "repo": repo, "tag": tag, "asset": asset["name"], "hash": hash},
+            indent=2,
+        )
         + "\n"
     )
 

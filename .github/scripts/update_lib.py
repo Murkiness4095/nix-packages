@@ -86,7 +86,8 @@ def pin_input(name, url):
 def release_on_hold(package, identity, *, probe=False):
     path = Path(".github/update-holds.json")
     holds = json.loads(path.read_text()) if path.exists() else {}
-    reason = holds.get(package, {}).get(identity)
+    entries = holds.get(package, {})
+    reason = entries.get(identity, entries.get("*"))
     if reason:
         wait_for_assets(probe, f"Holding {package} {identity}: {reason}")
     return bool(reason)
@@ -98,9 +99,10 @@ def version_key(version):
 
 def release_version(release):
     tag = release["tag_name"]
-    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+    match = re.fullmatch(r"v?(\d+\.\d+\.\d+)", tag)
+    if not match:
         raise ValueError(f"Unexpected release tag: {tag}")
-    return tag[1:]
+    return match[1]
 
 
 def prerelease_key(version):

@@ -12,6 +12,13 @@ updater = runpy.run_path(Path(__file__).with_name("update-packages.py"))
 
 
 class UpdateTests(unittest.TestCase):
+    def test_release_version_accepts_bare_and_prefixed_tags(self):
+        release_version = updater["release_version"]
+        self.assertEqual(release_version({"tag_name": "v1.2.3"}), "1.2.3")
+        self.assertEqual(release_version({"tag_name": "3.7.2"}), "3.7.2")
+        with self.assertRaises(ValueError):
+            release_version({"tag_name": "nightly"})
+
     def test_librewolf_tracks_stable_codeberg_release_and_published_checksums(self):
         update = updater["update_librewolf"]
         releases = [
@@ -212,7 +219,8 @@ class UpdateTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch.dict(
             update.__globals__, latest=lambda _: {"tag_name": "v99.0.0"},
-            fake_hash_build=build, run=lambda *args: next(outputs)
+            fake_hash_build=build, run=lambda *args: next(outputs),
+            release_on_hold=lambda *args, **kwargs: False
         ):
             path = Path(directory) / "package.nix"
             path.write_text(original)
