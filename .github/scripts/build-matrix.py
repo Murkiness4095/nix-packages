@@ -27,8 +27,11 @@ PUBLIC_EXCLUSIONS = {name for name, data in PACKAGES.items() if not data.get("pu
     "dingtalk", "feishu", "qq", "wechat", "wechat-uos",
 }
 
-DROIDLOOM_BUILDS = {"droidloom", *PACKAGES["droidloom"]["dataOutputs"]}
 NIXPAK_BUILDS = set(NIXPAK)
+# Large source builds use the per-repository GitHub Actions cache instead of
+# the shared Cachix quota. OneKey stays source-built because it handles crypto
+# assets.
+LARGE_CACHE_BUILDS = {"denial", "kephal", "onekey-wallet"}
 RELATED_BUILDS = {
     name: {*data.get("relatedBuilds", []), *data.get("dataOutputs", [])}
     for name, data in PACKAGES.items()
@@ -77,9 +80,9 @@ def plan(exports, requested, systems=None):
     for system in systems:
         runner = RUNNERS[system]
         names = selected.intersection(exports[system])
-        for cache, group in (("public", names - DROIDLOOM_BUILDS - NIXPAK_BUILDS),
+        for cache, group in (("public", names - NIXPAK_BUILDS - LARGE_CACHE_BUILDS),
                              ("nixpak", names & NIXPAK_BUILDS),
-                             ("droidloom", names & DROIDLOOM_BUILDS)):
+                             ("large", names & LARGE_CACHE_BUILDS)):
             if group:
                 rows.append(dict(system=system, runner=runner, packages=" ".join(sorted(group)), cache=cache))
     if not rows:

@@ -145,7 +145,7 @@ jobs:
           while IFS= read -r -d '' path; do
             case "$PACKAGE:$path" in
               "$PACKAGE:pkgs/$PACKAGE/"*) ;;
-              nixpkgs:flake.lock|nixpak:flake.nix|nixpak:flake.lock|steam-aarch64:flake.nix|steam-aarch64:flake.lock|droidloom:flake.nix|droidloom:flake.lock|denial:flake.nix|denial:flake.lock) ;;
+              nixpkgs:flake.lock|nixpak:flake.nix|nixpak:flake.lock|steam-aarch64:flake.nix|steam-aarch64:flake.lock|denial:flake.nix|denial:flake.lock) ;;
               *)
                 echo "::error::Candidate changed a file outside its allowed paths: $path"
                 exit 1
@@ -221,14 +221,7 @@ jobs:
               done <<< "$versions"
               printf '\n'
             fi
-            case "$PACKAGE" in
-              droidloom)
-                printf 'This update requires manual review after its candidate build passes. Verify the NixOS module against a downstream configuration before merging.\n'
-                ;;
-              *)
-                printf 'The bot can fast-forward main after the candidate build passes.\n'
-                ;;
-            esac
+            printf 'The bot can fast-forward main after the candidate build passes.\n'
           } > "$body"
           if [[ -z "$current_pr" ]]; then
             gh pr create --base main --head "$branch" --title "Update $PACKAGE" --body-file "$body"
@@ -263,7 +256,6 @@ jobs:
           if [[ -z "$run_id" ]]; then
             case "$PACKAGE" in
               nixpkgs) gh workflow run build.yml --ref "$branch" -f packages=all ;;
-              droidloom) gh workflow run build.yml --ref "$branch" -f packages=droidloom,droidloom-gapps ;;
               dingtalk-unwrapped) gh workflow run build.yml --ref "$branch" -f packages=dingtalk-unwrapped,dingtalk ;;
               *) gh workflow run build.yml --ref "$branch" -f "packages=$PACKAGE" ;;
             esac
@@ -321,14 +313,6 @@ jobs:
             set_candidate_status failure "Candidate build did not pass"
             exit 1
           fi
-
-          case "$PACKAGE" in
-            droidloom)
-              printf 'Module compatibility review required for [PR #%s](%s/%s/pull/%s).\n' \
-                "$current_pr" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$current_pr" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-              ;;
-          esac
 
           # Only publish the exact commit CI built, while main still points to
           # its tested parent. A concurrent main update wins the fast-forward race.

@@ -39,7 +39,7 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 - 平台适配优先级为 `x86_64-linux`、`aarch64-linux`、`aarch64-darwin`：新增或扩展包时按此顺序尽量覆盖，上游不支持的平台不声明。
 - Linux 专用软件（如 `dae`、`honk-core`、`doona-web`）不得导出到 `aarch64-darwin`；只有确实支持 macOS 的包才列入 darwin。
 - 默认使用传入的 `pkgs`。只有确实需要不同包集配置时才 `import inputs.nixpkgs`，并在导入处注释说明原因（如 unfree 或 broken 依赖）。
-- 常量放在顶层 `let` 中。`default.nix` 只做入口和装配；需要被 `callPackage`、被其他包复用或单独构建测试时拆出 `package.nix`（参考 `flclash`）；同一包的多产物用 `<用途>.nix`（参考 `droidloom/dma-heap.nix`）。
+- 常量放在顶层 `let` 中。`default.nix` 只做入口和装配；需要被 `callPackage`、被其他包复用或单独构建测试时拆出 `package.nix`（参考 `flclash`）；同一包的多产物用 `<用途>.nix`（参考 `sing-box-app/linux.nix`）。
 - 需要跨系统复用的函数放进返回值的 `lib`，需要附着在某个产物上的函数放进该 derivation 的 `passthru`（参考 `kephal`）。
 - 版本与哈希只保留一份：通用二进制发布放 `sources.json`；自定义更新器维护它负责的文件（多数是 `default.nix`，`flclash` 是 `package.nix`，`dengshell` 是 `sources.json`）；依赖锁定的哈希放对应数据文件（`git-hashes.json`、`missing-hashes.json`、`pubspec.lock.json`）。不要在多个文件重复同一版本或哈希。
 - 辅助文件与包同目录，使用描述性的 kebab-case 名称：`sources.json`、`*.patch`、`*.nix` 和更新器数据。上游补丁序列用 `0001-<description>.patch`，本地维护的补丁用短名（如 `tray.patch`）。
@@ -85,10 +85,10 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 - 先并行探测上游元数据，不下载构建资产；没变化的目标不进入更新矩阵。等待资产、待更新、探测失败和无变化的结果会写入运行摘要。探测失败的目标由更新任务再检查；`nixpkgs` 按原计划在更新阶段检查锁文件。
 - 只读作业在同一个基准提交上准备补丁。发布作业逐包把补丁应用到最新的 `main`，冲突交给下一轮重新准备。从应用后的提交创建或刷新 `updates/<package>` 候选，复用开放 PR，且仅快进发布 CI 验证过的提交。PR 的 `package-update/candidate-build` 链接构建日志；整轮若推进了 `main`，最多再启动一次公共构建。
 - DengShell 原始 DEB 由 `Archive DengShell source` 按 SHA-256 校验后归档。包优先从本仓库的哈希归档下载，未归档时使用上游固定发布 URL。也可以在 `main` 手动重跑归档。
-- 需要暂停坏版本时，在 `.github/update-holds.json` 记录包名、发布标识和原因，例如 `{"hyprism":{"v4.0.0":"启动回归，等待上游修复"}}`。Droidloom 使用 `版本-构建号`，例如 `0.1.0-56`。恢复时删除对应条目。
-- Droidloom 更新通过候选构建后仍保留 PR，需确认下游模块配置再合并。修改公开模块选项时保留兼容别名，或在同一个 PR 提供迁移说明。
-- 因取消、超时或启动失败结束的候选可自动重跑一次；普通失败不自动重跑。Droidloom 的 PipeWire 测试失败会在单次构建中重试一次。重复失败阻止发布。
-- `packages=nixpak` 在支持的 Linux 平台构建 `nixpak/` 下的封装，`nixpkgs` 更新保持全仓构建。源码构建的产物发布到公共 Cachix 缓存，`meta.sourceProvenance` 全部为二进制（如 `binaryNativeCode`）的包除外，Droidloom 和 Droidloom GApps 也不发布。Droidloom 和 Droidloom GApps 在独立的矩阵作业中使用 `cache-nix-action` 复用 GitHub Actions 的 Nix store 缓存。精确键未命中时，会尝试恢复当前分支或默认分支中同架构的旧缓存，由 Nix 选择可复用的产物。超过上传大小限制时保留构建结果，并跳过该产物的缓存发布。发布规则和大小限制见 [构建 workflow](../.github/workflows/build.yml)。
+- 需要暂停坏版本时，在 `.github/update-holds.json` 记录包名、发布标识和原因，例如 `{"hyprism":{"v4.0.0":"启动回归，等待上游修复"}}`。恢复时删除对应条目。
+- 修改公开模块选项时保留兼容别名，或在同一个 PR 提供迁移说明。
+- 因取消、超时或启动失败结束的候选可自动重跑一次；普通失败不自动重跑。重复失败阻止发布。
+- `packages=nixpak` 在支持的 Linux 平台构建 `nixpak/` 下的封装，`nixpkgs` 更新保持全仓构建。源码构建的产物发布到公共 Cachix 缓存，`meta.sourceProvenance` 全部为二进制（如 `binaryNativeCode`）的包除外。`denial`、`kephal` 和 `onekey-wallet` 是大型源码包，不发布到公共 Cachix，而在独立的矩阵作业中使用 `cache-nix-action` 复用 GitHub Actions 的 Nix store 缓存，避免挤占共享额度；`onekey-wallet` 涉及加密资产，必须保持源码构建。超过上传大小限制时保留构建结果，并跳过该产物的缓存发布。发布规则和大小限制见 [构建 workflow](../.github/workflows/build.yml)。
 
 | 二进制包 | x86_64-linux | aarch64-linux | aarch64-darwin |
 | --- | --- | --- | --- |

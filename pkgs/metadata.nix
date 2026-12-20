@@ -60,12 +60,6 @@
     mainProgram = false;
   };
 
-  droidloom = {
-    platforms = [ "x86_64-linux" ];
-    updates = "custom";
-    dataOutputs = [ "droidloom-gapps" ];
-  };
-
   flclash = {
     platforms = [
       "x86_64-linux"

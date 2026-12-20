@@ -124,29 +124,29 @@ jobs:
           name: denial
           skipPush: true
 
-      - name: Cache Droidloom Nix store
-        id: droidloom-cache
-        if: matrix.cache == 'droidloom'
+      - name: Cache large package Nix store
+        id: large-cache
+        if: matrix.cache == 'large'
         uses: nix-community/cache-nix-action@v7.0.2
         continue-on-error: true
         with:
-          primary-key: droidloom-nix-v1-${{ matrix.system }}-${{ hashFiles('flake.lock', 'flake.nix', 'flake/**', 'pkgs/droidloom/**', 'pkgs/default.nix') }}-${{ matrix.packages }}
-          restore-prefixes-first-match: droidloom-nix-v1-${{ matrix.system }}-
+          primary-key: large-nix-v1-${{ matrix.system }}-${{ hashFiles('flake.lock', 'flake.nix', 'flake/**', 'pkgs/**', 'nixpak/**', 'modules/**') }}-${{ matrix.packages }}
+          restore-prefixes-first-match: large-nix-v1-${{ matrix.system }}-
           save: ${{ github.ref == 'refs/heads/main' }}
           gc-max-store-size-linux: 8G
 
-      - name: Report Droidloom cache status
-        if: matrix.cache == 'droidloom'
+      - name: Report large package cache status
+        if: matrix.cache == 'large'
         env:
-          EXACT_HIT: ${{ steps.droidloom-cache.outputs.hit-primary-key }}
-          PREFIX_HIT: ${{ steps.droidloom-cache.outputs.hit-first-match }}
+          EXACT_HIT: ${{ steps.large-cache.outputs.hit-primary-key }}
+          PREFIX_HIT: ${{ steps.large-cache.outputs.hit-first-match }}
         run: |
           if [[ "$EXACT_HIT" == true ]]; then
-            printf 'Droidloom cache: exact hit.\n' >> "$GITHUB_STEP_SUMMARY"
+            printf 'Large package cache: exact hit.\n' >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$PREFIX_HIT" == true ]]; then
-            printf 'Droidloom cache: restored a previous store for this architecture.\n' >> "$GITHUB_STEP_SUMMARY"
+            printf 'Large package cache: restored a previous store for this architecture.\n' >> "$GITHUB_STEP_SUMMARY"
           else
-            printf 'Droidloom cache: no matching store restored.\n' >> "$GITHUB_STEP_SUMMARY"
+            printf 'Large package cache: no matching store restored.\n' >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Build public packages
@@ -201,19 +201,9 @@ jobs:
           failed=0
           for package in "${packages[@]}"; do
             if ! build_package "$package"; then
-              if [[ "$package" == droidloom || "$package" == droidloom-gapps ]] \
-                && grep -Fq 'droidloom-audio --test pipewire' "$RUNNER_TEMP/package-build.log"; then
-                echo "::warning::$package PipeWire integration test failed; retrying once."
-                if ! build_package "$package"; then
-                  printf '| %s | %s | Failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
-                  failed=1
-                  continue
-                fi
-              else
-                printf '| %s | %s | Failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
-                failed=1
-                continue
-              fi
+              printf '| %s | %s | Failed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+              continue
             fi
             if jq -e --arg package "$package" '.[$package].checkLauncher // false' \
               <<< "$(nix eval --json .#packageMetadata)" >/dev/null; then
@@ -234,18 +224,16 @@ jobs:
                 ;;
             esac
             printf '| %s | %s | Passed |\n' "$package" "$SYSTEM" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$CACHE" == large ]]; then
+              mkdir -p "$RUNNER_TEMP/large-roots"
+              while IFS= read -r output; do
+                nix-store --add-root "$RUNNER_TEMP/large-roots/${output##*/}" --realise "$output" >/dev/null
+              done < "$RUNNER_TEMP/package-outputs"
+              continue
+            fi
             if [[ "$CACHE" == nixpak ]]; then
               continue
             fi
-            case "$package:$SYSTEM" in
-              droidloom:*|droidloom-gapps:*)
-                mkdir -p "$RUNNER_TEMP/droidloom-roots"
-                while IFS= read -r output; do
-                  nix-store --add-root "$RUNNER_TEMP/droidloom-roots/${output##*/}" --realise "$output" >/dev/null
-                done < "$RUNNER_TEMP/package-outputs"
-                continue
-                ;;
-            esac
             # Only packages whose provenance is exclusively binary skip Cachix.
             provenance=$(nix eval --json ".#packages.$SYSTEM.$package.meta.sourceProvenance" 2>/dev/null || echo null)
             if jq -e 'type == "array" and length > 0 and all(.[]; .isSource == false)' <<< "$provenance" >/dev/null; then

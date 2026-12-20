@@ -37,30 +37,6 @@ let
           lib.concatStrings config.systemd.services.dae.serviceConfig.ExecStart
         );
     };
-    droidloom = {
-      system = "x86_64-linux";
-      option = [
-        "programs"
-        "droidloom"
-      ];
-      config.users.users.tester.isNormalUser = true;
-      options.user = "tester";
-      extraCheck =
-        config: evaluate:
-        let
-          gapps = evaluate {
-            enable = true;
-            user = "tester";
-            gapps = true;
-          };
-        in
-        config.systemd.services.droidloomd.serviceConfig.IPAccounting == false
-        && config.systemd.services.droidloomd.restartIfChanged == false
-        && builtins.elem config.programs.droidloom.package config.services.udev.packages
-        && gapps.programs.droidloom.package.pname == "droidloom-gapps"
-        && lib.any (mount: mount.where == "/usr/lib/droidloom") gapps.systemd.mounts
-        && lib.any (rule: lib.hasPrefix "L+ /usr/share/droidloom" rule) gapps.systemd.tmpfiles.rules;
-    };
     denial = {
       system = "x86_64-linux";
       option = [

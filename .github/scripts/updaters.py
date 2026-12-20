@@ -239,62 +239,6 @@ def update_dengshell(path, probe=False):
         path.write_text(json.dumps(source, indent=2) + "\n")
 
 
-def droidloom(text, probe=False):
-    repo = "denialwm/droidloom"
-    assets = {asset["name"]: asset for asset in github(f"{repo}/releases/tags/packages")["assets"]}
-    arch = "x86_64"
-    releases = []
-    for name in assets:
-        match = re.fullmatch(rf"droidloom-runtime-(\d+\.\d+\.\d+)-(\d+)-{arch}\.pkg\.tar\.zst", name)
-        if match and f"droidloom-image-{match[1]}-{match[2]}-{arch}.pkg.tar.zst" in assets:
-            releases.append((tuple(map(int, match[1].split("."))), int(match[2])))
-    for version_tuple, revision in sorted(releases, reverse=True):
-        version = ".".join(map(str, version_tuple))
-        if release_on_hold("droidloom", f"{version}-{revision}"):
-            continue
-        bases = [
-            int(match[1])
-            for name in assets
-            if (match := re.fullmatch(rf"droidloom-base-{re.escape(version)}-(\d+)-{arch}\.pkg\.tar\.zst", name))
-        ]
-        gapps = [
-            (match[1], int(match[2]))
-            for name in assets
-            if (match := re.fullmatch(rf"droidloom-gapps-([0-9.]+)-(\d+)-{arch}\.pkg\.tar\.zst", name))
-        ]
-        base_revision = max(bases, default=0)
-        gapps_pins = sorted(pin for pin in gapps if pin[1] == base_revision)
-        if gapps_pins:
-            gapps_version, gapps_revision = gapps_pins[-1]
-            break
-    else:
-        wait_for_assets(probe, "Waiting for a complete release")
-        return text
-    old = (
-        version_key(read_field(text, "version")),
-        int(read_field(text, "release")),
-        int(read_field(text, "baseRelease")),
-        read_field(text, "gappsVersion"),
-        int(read_field(text, "gappsRelease")),
-    )
-    if (version_tuple, revision, base_revision, gapps_version, gapps_revision) <= old:
-        return text
-    require_update(probe)
-    for kind, number in (("runtime", revision), ("image", revision), ("base", base_revision)):
-        name = f"droidloom-{kind}-{version}-{number}-{arch}.pkg.tar.zst"
-        text = replace(text, rf'({kind} = ")[^"]+(")', digest(assets, name, hex_hash=True))
-    text = replace(
-        text,
-        r'(gapps = ")[^"]+(")',
-        digest(assets, f"droidloom-gapps-{gapps_version}-{gapps_revision}-{arch}.pkg.tar.zst", hex_hash=True),
-    )
-    text = replace(text, r'(  version = ")[0-9.]+(")', version)
-    text = replace(text, r'(  gappsVersion = ")[0-9.]+(")', gapps_version)
-    for name, value in (("release", revision), ("baseRelease", base_revision), ("gappsRelease", gapps_revision)):
-        text = field(text, name, str(value))
-    return text
-
-
 def dingtalk(text, probe=False):
     platforms = {
         "x86_64-linux": ("win/d/qd=linux_amd64", r"com\.alibabainc\.dingtalk_([0-9.]+)_amd64\.deb"),
@@ -593,4 +537,4 @@ def tine(text, probe=False):
     return text
 
 
-PACKAGE_SOURCE_UPDATES = {"droidloom": droidloom, "dingtalk-unwrapped": dingtalk, "tine": tine}
+PACKAGE_SOURCE_UPDATES = {"dingtalk-unwrapped": dingtalk, "tine": tine}

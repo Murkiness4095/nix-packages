@@ -48,10 +48,8 @@ class BuildMatrixTests(unittest.TestCase):
 
     def test_package_pr_selects_related_outputs(self):
         select = matrix["targets_for_changes"]
-        self.assertEqual(select(["pkgs/droidloom/gapps.nix", "pkgs/hyprism/sources.json"]),
-                         "droidloom,droidloom-gapps,hyprism")
-        self.assertEqual(select(["pkgs/dingtalk-unwrapped/default.nix"]),
-                         "dingtalk,dingtalk-unwrapped")
+        self.assertEqual(select(["pkgs/dingtalk-unwrapped/default.nix", "pkgs/hyprism/sources.json"]),
+                         "dingtalk,dingtalk-unwrapped,hyprism")
 
     def test_shared_or_unknown_changes_keep_full_build(self):
         select = matrix["targets_for_changes"]
@@ -61,17 +59,16 @@ class BuildMatrixTests(unittest.TestCase):
                 self.assertEqual(select([path]), "all")
 
 
-    def test_droidloom_has_an_isolated_cache_row(self):
-        rows = plan(self.exports, "droidloom,droidloom-gapps,flclash")["include"]
-        groups = {row["cache"]: row["packages"] for row in rows if row["system"] == "x86_64-linux"}
-        self.assertEqual(groups, {"public": "flclash", "droidloom": "droidloom droidloom-gapps"})
-        self.assertNotIn("droidloom", {row["system"] for row in rows if row["cache"] == "droidloom"})
-
     def test_nixpak_has_an_isolated_cache_row(self):
         rows = plan(self.exports, "dingtalk,flclash")["include"]
         for system in ("x86_64-linux", "aarch64-linux"):
             groups = {row["cache"]: row["packages"] for row in rows if row["system"] == system}
             self.assertEqual(groups, {"public": "flclash", "nixpak": "dingtalk"})
+
+    def test_large_packages_have_an_isolated_cache_row(self):
+        rows = plan(self.exports, "denial,kephal,onekey-wallet,flclash")["include"]
+        groups = {row["cache"]: row["packages"] for row in rows if row["system"] == "x86_64-linux"}
+        self.assertEqual(groups, {"public": "flclash", "large": "denial kephal onekey-wallet"})
 
 
     def test_desktop_smoke_check_requires_launcher_and_icon(self):
