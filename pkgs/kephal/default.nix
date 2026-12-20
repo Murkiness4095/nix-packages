@@ -265,6 +265,7 @@ let
     inherit version src;
     patches = [
       ./provider-proxy-uaf.patch
+      ./runtime-switch-permission-mode.patch
     ];
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];

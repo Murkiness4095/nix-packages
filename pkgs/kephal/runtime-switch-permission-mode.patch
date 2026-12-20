@@ -1,0 +1,17 @@
+diff --git a/daemon/src/core/actor.zig b/daemon/src/core/actor.zig
+index fcf2f4a..3ae6206 100644
+--- a/daemon/src/core/actor.zig
++++ b/daemon/src/core/actor.zig
+@@ -3434,6 +3434,12 @@ pub const Daemon = struct {
+                     const restored = jsonGetStr(rs, next_rt);
+                     try parsed.value.object.put(arena, "ProviderID", .{ .string = try arena.dupe(u8, restored) });
+                     try parsed.value.object.put(arena, "Runtime", .{ .string = try arena.dupe(u8, next_rt) });
++                    // Permission modes are runtime-specific. Drop the previous
++                    // runtime's thread-level override so the new runtime's
++                    // configured default applies; an explicit request below wins.
++                    if (p.value.PermissionMode == null) {
++                        try parsed.value.object.put(arena, "PermissionMode", .{ .string = "" });
++                    }
+                 }
+             }
+             if (p.value.Model) |v| try parsed.value.object.put(arena, "Model", .{ .string = try arena.dupe(u8, v) });
