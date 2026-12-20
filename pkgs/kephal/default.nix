@@ -7,8 +7,8 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-19";
-  rev = "69ea21ea70ed27130c88062422aa99277e151c18";
+  version = "0-unstable-2026-12-20";
+  rev = "ec1090c2120809554a7a43edba92a5df279906e8";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-1R6NANuUJSZFNBoMOaqbEFuvnxFmvpx6X1URVri//EY=";
+    hash = "sha256-JpKMbWzK7r2eQclXkHfMjqLa41F1nKV7VjHhv/iggfE=";
   };
 
   # Match the CEF 158 runtime bundled by upstream's Linux release package.
@@ -263,14 +263,6 @@ let
   daemon = pkgs.stdenv.mkDerivation {
     pname = "kephal-daemon";
     inherit version src;
-    # OpenCode Go rejects bridge requests that omit x-opencode-session, which
-    # Claude Code surfaces as "the selected model may not exist". The queue
-    # patch keeps a thread from wedging when a queued run cannot start.
-    patches = [
-      ./opencode-session-header.patch
-      ./queue-recovery.patch
-    ];
-
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
 
@@ -336,10 +328,7 @@ let
   gui = pkgs.stdenv.mkDerivation {
     pname = "kephal-gui";
     inherit version src;
-    patches = [
-      ./time-labels.patch
-      ./zui-path.patch
-    ];
+    patches = [ ./zui-path.patch ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = guiBuildInputs;
