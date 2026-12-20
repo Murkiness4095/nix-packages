@@ -52,6 +52,7 @@ let
       pkgs.glib
       pkgs.graphene
       pkgs.gtk4
+      pkgs.gtk4-layer-shell
       pkgs.libxcb
       pkgs.libxkbcommon
       pkgs.freetype
