@@ -295,6 +295,7 @@ let
       ./cua-installer-bash.patch
       ./anthropic-bridge-protocol.patch
       ./agy-unified-oauth-token.patch
+      ./anthropic-bridge-message-id.patch
     ];
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
