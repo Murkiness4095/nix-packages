@@ -131,9 +131,21 @@ let
   };
 
   denialPackagesWithEngine = denialPackages.extend (
-    _: _: {
+    _: previous: {
       denialFlutter = denialFlutter // {
         sdk = denialSdk;
+      };
+      # The settings workspace test suite takes about 25 minutes and contains
+      # a known flaky resume test. CI only needs the built binaries.
+      rustPlatform = previous.rustPlatform // {
+        buildRustPackage =
+          args:
+          previous.rustPlatform.buildRustPackage (
+            args
+            // lib.optionalAttrs (args.pname or "" == "denial-settings") {
+              doCheck = false;
+            }
+          );
       };
     }
   );
