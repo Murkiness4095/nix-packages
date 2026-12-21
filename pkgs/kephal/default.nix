@@ -291,7 +291,10 @@ let
   daemon = pkgs.stdenv.mkDerivation {
     pname = "kephal-daemon";
     inherit version src;
-    patches = [ ./cua-installer-bash.patch ./anthropic-bridge-protocol.patch ];
+    patches = [
+      ./cua-installer-bash.patch
+      ./anthropic-bridge-protocol.patch
+    ];
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
 
@@ -357,7 +360,10 @@ let
   gui = pkgs.stdenv.mkDerivation {
     pname = "kephal-gui";
     inherit version src;
-    patches = [ ./zui-path.patch ./model-picker-group-stability.patch ];
+    patches = [
+      ./zui-path.patch
+      ./model-picker-group-stability.patch
+    ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = guiBuildInputs;
