@@ -30,25 +30,36 @@ on:
 permissions:
   contents: read
 
+# Superseded PR runs are pure waste. Main runs are kept: with change-scoped
+# builds below, an older push may still be the only run covering its packages.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   plan:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       build: ${{ steps.scope.outputs.build }}
     steps:
       - uses: actions/checkout@v4
       - id: scope
+        # PR base or the previous push tip; both let us build only what changed.
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [[ -n "$PR_BASE" ]]; then
-            git fetch --no-tags --depth=1 origin "$PR_BASE"
-            git diff --name-only -z --no-renames FETCH_HEAD HEAD -- . \
-              ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)AGENTS.md' > "$RUNNER_TEMP/pr-changes"
-            if [[ ! -s "$RUNNER_TEMP/pr-changes" ]]; then
-              echo "build=false" >> "$GITHUB_OUTPUT"
-              exit 0
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            if git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+              git diff --name-only -z --no-renames "$BASE_SHA" HEAD -- . \
+                ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)AGENTS.md' > "$RUNNER_TEMP/changes"
+              if [[ ! -s "$RUNNER_TEMP/changes" ]]; then
+                echo "build=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            else
+              echo "::warning::Could not fetch $BASE_SHA; building all targets."
             fi
           fi
           echo "build=true" >> "$GITHUB_OUTPUT"
@@ -83,8 +94,8 @@ jobs:
             *) systems=x86_64-linux,aarch64-linux ;;
           esac
           args=("$REQUESTED_PACKAGES")
-          if [[ -f "$RUNNER_TEMP/pr-changes" ]]; then
-            args+=("$RUNNER_TEMP/pr-changes")
+          if [[ -f "$RUNNER_TEMP/changes" ]]; then
+            args+=("$RUNNER_TEMP/changes")
           fi
           matrix=$(python3 .github/scripts/build-matrix.py --systems="$systems" "${args[@]}")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -92,6 +103,7 @@ jobs:
   packages:
     needs: plan
     if: needs.plan.outputs.build == 'true'
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
