@@ -64,6 +64,34 @@ let
     patch -p1 -d $out < ${./zui-timestamp-wrap.patch}
   '';
 
+  # Zig resolves non-vendored dependencies by the hashes in build.zig.zon.
+  # shared/build.zig.zon pins zoxy-io/h2, and shared/vendor/h3 pins the same
+  # zoxy-io/hpack. Pre-populate the package cache so sandboxed builds stay
+  # offline.
+  h2Hash = "h2-0.0.0--ngLt3paAwAQ-uHQ-iI5k5VsIYc3EGztzQF-c2OBj1Z_";
+  h2Src = pkgs.fetchurl {
+    url = "https://codeload.github.com/zoxy-io/h2/tar.gz/0bf1c5dae993a8cd81770606da72403395526621";
+    hash = "sha256-fjsb0ElPMoY2Hr8sEnSGPtf74QoSOqu3iZJbEk3vqo8=";
+  };
+  hpackHash = "hpack-0.0.0-rFnmJ4OjAwA-jppLCaKRg4DQCJooEkRQNjPQhOU3RG4R";
+  hpackSrc = pkgs.fetchurl {
+    url = "https://codeload.github.com/zoxy-io/hpack/tar.gz/2fd3820c199de0399f3b829eecc933f8b818d2dd";
+    hash = "sha256-Y1h5p6Cc7d9g+Ki3p4Dw/ZtsfmAAFNeX+NVz8b+NjXM=";
+  };
+  zigDeps =
+    pkgs.runCommand "kephal-zig-deps"
+      {
+        nativeBuildInputs = [
+          pkgs.gnutar
+          pkgs.gzip
+        ];
+      }
+      ''
+        mkdir -p "$out/${h2Hash}" "$out/${hpackHash}"
+        tar -xzf ${h2Src} --strip-components=1 -C "$out/${h2Hash}"
+        tar -xzf ${hpackSrc} --strip-components=1 -C "$out/${hpackHash}"
+      '';
+
   # gui/src/rich/terminal_vt.zig dlopens libghostty-vt. Upstream pins the build
   # (scripts/ghostty-vt.pin) because the Zig ABI changes between Ghostty
   # releases; nixpkgs' libghostty-vt 1.0.2 fails with IncompatibleAbi. Use the
@@ -273,7 +301,7 @@ let
       (
         cd daemon
         zig build -Doptimize=ReleaseFast -Dcpu=baseline \
-          --search-prefix ${pkgs.curl}
+          --search-prefix ${pkgs.curl} --system ${zigDeps}
       )
       runHook postBuild
     '';
@@ -304,7 +332,7 @@ let
       ${zigCache}
       (
         cd browser-engine
-        zig build -Doptimize=ReleaseFast -Dcpu=baseline
+        zig build -Doptimize=ReleaseFast -Dcpu=baseline --system ${zigDeps}
       )
       runHook postBuild
     '';
@@ -348,6 +376,7 @@ let
       (
         cd gui
         zig build gui -Doptimize=ReleaseSafe -Dcpu=baseline \
+          --system ${zigDeps} \
           -Dfreetype-prefix=${lib.getDev pkgs.freetype} \
           -Dharfbuzz-prefix=${lib.getDev pkgs.harfbuzz} \
           ${guiSearchFlags}
