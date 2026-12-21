@@ -2,6 +2,7 @@
   imports = [
     ./library.nix
     ./module-checks.nix
+    ./pre-commit.nix
     ./runtime-checks.nix
     ./systems.nix
     ./treefmt.nix
