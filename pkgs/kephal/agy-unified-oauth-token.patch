@@ -1,0 +1,53 @@
+diff --git a/daemon/src/runtime/auth.zig b/daemon/src/runtime/auth.zig
+index 66bf4eb..ae35173 100644
+--- a/daemon/src/runtime/auth.zig
++++ b/daemon/src/runtime/auth.zig
+@@ -1703,10 +1703,12 @@ fn clearAgyAuthCaches(a: Allocator, data_dir: []const u8, is_logout: bool) void
+         } else |_| {}
+     }
+     if (is_logout) {
+-        if (std.fs.path.join(a, &.{ data_dir, "runtime-profiles", "agy", "probe-home", ".gemini", "antigravity-cli", "antigravity-oauth-token" })) |p| {
+-            defer a.free(p);
+-            std.Io.Dir.cwd().deleteFile(io, p) catch {};
+-        } else |_| {}
++        for ([_][]const u8{ "antigravity-oauth-token-unified", "antigravity-oauth-token" }) |tok_name| {
++            if (std.fs.path.join(a, &.{ data_dir, "runtime-profiles", "agy", "probe-home", ".gemini", "antigravity-cli", tok_name })) |p| {
++                defer a.free(p);
++                std.Io.Dir.cwd().deleteFile(io, p) catch {};
++            } else |_| {}
++        }
+     }
+ }
+ 
+@@ -1789,12 +1791,12 @@ pub fn prepareAgyProbeHomeAlloc(a: Allocator, data_dir: []const u8, real_home: ?
+ 
+     const real_app = try std.fs.path.join(a, &.{ home, ".gemini", "antigravity-cli" });
+     defer a.free(real_app);
+-    for ([_][]const u8{ "antigravity-oauth-token", "installation_id" }) |fname| {
++    for ([_][]const u8{ "antigravity-oauth-token-unified", "antigravity-oauth-token", "installation_id" }) |fname| {
+         const src = try std.fs.path.join(a, &.{ real_app, fname });
+         defer a.free(src);
+         const dst = try std.fs.path.join(a, &.{ app_dir, fname });
+         defer a.free(dst);
+-        if (std.mem.eql(u8, fname, "antigravity-oauth-token")) {
++        if (std.mem.startsWith(u8, fname, "antigravity-oauth-token")) {
+             copyFileOrRemoveDst(a, src, dst);
+         } else {
+             copyFileIfExists(a, src, dst);
+@@ -1835,10 +1837,13 @@ pub fn prepareAgyProbeHomeAlloc(a: Allocator, data_dir: []const u8, real_home: ?
+ 
+ fn hasAgyLocalToken(a: Allocator, real_home: ?[]const u8) bool {
+     const home = real_home orelse return false;
+-    const tok_p = std.fs.path.join(a, &.{ home, ".gemini", "antigravity-cli", "antigravity-oauth-token" }) catch return false;
+-    defer a.free(tok_p);
+     const io = std.Io.Threaded.global_single_threaded.io();
+-    if (std.Io.Dir.cwd().statFile(io, tok_p, .{})) |_| return true else |_| return false;
++    for ([_][]const u8{ "antigravity-oauth-token-unified", "antigravity-oauth-token" }) |tok_name| {
++        const tok_p = std.fs.path.join(a, &.{ home, ".gemini", "antigravity-cli", tok_name }) catch continue;
++        defer a.free(tok_p);
++        if (std.Io.Dir.cwd().statFile(io, tok_p, .{})) |_| return true else |_| {}
++    }
++    return false;
+ }
+ 
+ pub fn classifyAgyCliFailureAlloc(
