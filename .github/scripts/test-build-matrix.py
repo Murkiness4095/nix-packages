@@ -65,7 +65,7 @@ class BuildMatrixTests(unittest.TestCase):
             groups = {row["cache"]: row["packages"] for row in rows if row["system"] == system}
             self.assertEqual(groups, {"public": "flclash", "nixpak": "dingtalk"})
 
-    def test_large_packages_have_an_isolated_cache_row(self):
+    def test_large_packages_have_an_isolated_ci_cache_row(self):
         rows = plan(self.exports, "denial,kephal,onekey-wallet,flclash")["include"]
         groups = {row["cache"]: row["packages"] for row in rows if row["system"] == "x86_64-linux"}
         self.assertEqual(groups, {"public": "flclash", "large": "denial kephal onekey-wallet"})

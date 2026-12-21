@@ -229,7 +229,6 @@ jobs:
               while IFS= read -r output; do
                 nix-store --add-root "$RUNNER_TEMP/large-roots/${output##*/}" --realise "$output" >/dev/null
               done < "$RUNNER_TEMP/package-outputs"
-              continue
             fi
             if [[ "$CACHE" == nixpak ]]; then
               continue
@@ -252,7 +251,7 @@ jobs:
 
       - name: Publish successful builds to Cachix
         if: >-
-          ${{ matrix.cache == 'public' && !cancelled() && (
+          ${{ matrix.cache != 'nixpak' && !cancelled() && (
             (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
             (github.event_name == 'workflow_dispatch' &&
               github.actor == 'github-actions[bot]' && startsWith(github.ref, 'refs/heads/updates/'))
