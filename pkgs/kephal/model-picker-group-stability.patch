@@ -1,0 +1,42 @@
+--- a/gui/src/views/settings/model_picker.zig
++++ b/gui/src/views/settings/model_picker.zig
+@@ -148,7 +148,7 @@
+ };
+ 
+ pub const Catalog = struct {
+-    groups: std.ArrayList(Group) = .empty,
++    groups: std.ArrayList(*Group) = .empty,
+     a: std.mem.Allocator,
+ 
+     pub fn groupKey(id: Str, custom: bool) u64 {
+@@ -157,9 +157,10 @@
+ 
+     fn ensureGroup(self: *Catalog, id: Str, custom: bool, name: Str) !*Group {
+         const key = groupKey(id, custom);
+-        for (self.groups.items) |*g| if (g.key == key) return g;
+-        const g = try self.groups.addOne(self.a);
++        for (self.groups.items) |g| if (g.key == key) return g;
++        const g = try self.a.create(Group);
+         g.* = .{ .key = key, .name = name, .provider_id = id, .custom = custom };
++        try self.groups.append(self.a, g);
+         return g;
+     }
+ 
+@@ -753,7 +754,7 @@
+ 
+ fn paintRailGroup(c: *w.UiContext, index: usize, r: Rect) !void {
+     const ctx: *MenuCtx = @ptrCast(@alignCast(c.user_data.?));
+-    const g = &ctx.catalog.groups.items[index];
++    const g = ctx.catalog.groups.items[index];
+     try railFilterButton(ctx, g.key, rect(r.x + 5, r.y + 2, 32, 32), null, g.name, g);
+ }
+ 
+@@ -1011,7 +1012,7 @@
+     var custom_runtime = m.fallback(ctx.opts.scoped_runtime orelse "", m.fallback(ctx.selected.provider, "codex"));
+     const show_provider = query.len > 0 or filter == m.id("settings.rail.favorites");
+ 
+-    for (ctx.catalog.groups.items) |*g| {
++    for (ctx.catalog.groups.items) |g| {
+         const fav_only = query.len == 0 and filter == m.id("settings.rail.favorites");
+         if (query.len == 0 and !fav_only and filter != m.id("settings.rail.all") and filter != g.key) continue;
+         if (filter == g.key and !g.custom and ctx.opts.scoped_runtime == null) custom_runtime = g.provider_id;
