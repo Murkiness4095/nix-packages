@@ -140,11 +140,19 @@ let
       rustPlatform = previous.rustPlatform // {
         buildRustPackage =
           args:
+          let
+            withoutSettingsTests =
+              attrs:
+              attrs
+              // lib.optionalAttrs (attrs.pname or "" == "denial-settings") {
+                doCheck = false;
+              };
+          in
           previous.rustPlatform.buildRustPackage (
-            args
-            // lib.optionalAttrs (args.pname or "" == "denial-settings") {
-              doCheck = false;
-            }
+            if lib.isFunction args then
+              finalAttrs: withoutSettingsTests (args finalAttrs)
+            else
+              withoutSettingsTests args
           );
       };
     }
