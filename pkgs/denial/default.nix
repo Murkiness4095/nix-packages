@@ -169,18 +169,6 @@ let
 in
 lib.optionalAttrs (system == "x86_64-linux") {
   packages.denial = denial.overrideAttrs (previous: {
-    # package.nix installs the text-prediction dictionaries and their
-    # attribution, but its packageSrc root list omits them. Provide the data
-    # from the unfiltered checkout and redirect those install commands.
-    installPhase =
-      builtins.replaceStrings
-        [ "${previous.src}/compositor/text-prediction/data" ]
-        [
-          "${pkgs.runCommand "denial-dictionary-data" { } ''
-            cp --recursive ${src}/compositor/text-prediction/data $out
-          ''}"
-        ]
-        previous.installPhase;
     meta = (previous.meta or { }) // {
       sourceProvenance = [ lib.sourceTypes.fromSource ];
     };
