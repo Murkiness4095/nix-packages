@@ -291,7 +291,7 @@ let
   daemon = pkgs.stdenv.mkDerivation {
     pname = "kephal-daemon";
     inherit version src;
-    patches = [ ./cua-installer-bash.patch ];
+    patches = [ ./cua-installer-bash.patch ./anthropic-bridge-protocol.patch ];
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
 

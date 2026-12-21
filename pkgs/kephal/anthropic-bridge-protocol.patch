@@ -1,0 +1,72 @@
+--- a/daemon/src/providers/providers.zig
++++ b/daemon/src/providers/providers.zig
+@@ -657,12 +657,16 @@
+                 return;
+             };
+             defer resp.deinit(a);
+-            const anth_body = if (resp.status >= 200 and resp.status < 300)
+-                (translateChatResponseToAnthropicAlloc(a, resp.body) catch resp.body)
+-            else
+-                resp.body;
+-            defer if (anth_body.ptr != resp.body.ptr) a.free(anth_body);
+-            http.LoopbackServer.writeResponse(a, cfd, resp.status, "application/json", anth_body);
++            if (resp.status >= 200 and resp.status < 300) {
++                const anth_body = translateChatResponseToAnthropicAlloc(a, resp.body) catch {
++                    writeAnthropicUpstreamError(a, cfd, resp.body);
++                    return;
++                };
++                defer a.free(anth_body);
++                http.LoopbackServer.writeResponse(a, cfd, 200, "application/json", anth_body);
++                return;
++            }
++            http.LoopbackServer.writeResponse(a, cfd, resp.status, "application/json", resp.body);
+             return;
+         }
+         // Codex Responses -> Anthropic Messages bridge (`/_kephal/codex-anthropic/{providerID}/...`)
+@@ -2147,14 +2151,29 @@
+     return rb.buf.toOwnedSlice(a);
+ }
+ 
++/// Surface a non-chat upstream body as a valid Anthropic error instead of
++/// relaying arbitrary JSON with a 200 status that Claude cannot parse.
++fn writeAnthropicUpstreamError(a: Allocator, cfd: std.c.fd_t, upstream_body: []const u8) void {
++    const detail = std.mem.trim(u8, upstream_body, " \t\r\n");
++    const shown = if (detail.len == 0) "upstream returned an empty response" else detail[0..@min(detail.len, 400)];
++    var rb: shared.json_raw.RawBuilder = .{};
++    defer rb.deinit(a);
++    rb.appendRaw(a, "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":") catch return;
++    rb.appendQuoted(a, shown) catch return;
++    rb.appendRaw(a, "}}") catch return;
++    http.LoopbackServer.writeResponse(a, cfd, 502, "application/json", rb.bytes());
++}
++
+ fn translateChatResponseToAnthropicAlloc(a: Allocator, chat_body: []const u8) ![]u8 {
+     const parsed = try std.json.parseFromSlice(std.json.Value, a, chat_body, .{});
+     defer parsed.deinit();
+     if (parsed.value != .object) return error.InvalidChatBody;
+     var text: []const u8 = "";
+     var tool_calls: ?[]const std.json.Value = null;
++    var saw_message = false;
+     if (parsed.value.object.get("choices")) |ch| if (ch == .array and ch.array.items.len > 0 and ch.array.items[0] == .object) {
+         if (ch.array.items[0].object.get("message")) |m| if (m == .object) {
++            saw_message = true;
+             if (m.object.get("content")) |c| if (c == .string) {
+                 text = c.string;
+             };
+@@ -2163,6 +2182,7 @@
+             };
+         };
+     };
++    if (!saw_message) return error.InvalidChatBody;
+     var rb: shared.json_raw.RawBuilder = .{};
+     errdefer rb.deinit(a);
+     try rb.appendRaw(a, "{\"id\":\"msg_kephal\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[");
+@@ -2210,7 +2230,7 @@
+ /// so interleaved tool-call argument chunks stay intact and emit as valid sequential Anthropic
+ /// `tool_use` content blocks.
+ const ChatToAnthropicSse = struct {
+-    const initial_event = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_kephal\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\n";
++    pub const initial_event = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_kephal\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\n";
+ 
+     const ToolSlot = struct {
+         slot: i64,
