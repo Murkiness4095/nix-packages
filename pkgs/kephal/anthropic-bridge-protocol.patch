@@ -23,7 +23,7 @@
              return;
          }
          // Codex Responses -> Anthropic Messages bridge (`/_kephal/codex-anthropic/{providerID}/...`)
-@@ -2160,14 +2164,29 @@
+@@ -2160,14 +2164,33 @@
      return "msg_".* ++ std.fmt.bytesToHex(bytes, .lower);
  }
  
@@ -45,15 +45,19 @@
      defer parsed.deinit();
      if (parsed.value != .object) return error.InvalidChatBody;
      var text: []const u8 = "";
++    var model: []const u8 = "kephal";
      var tool_calls: ?[]const std.json.Value = null;
 +    var saw_message = false;
++    if (parsed.value.object.get("model")) |m| {
++        if (m == .string and m.string.len > 0) model = m.string;
++    }
      if (parsed.value.object.get("choices")) |ch| if (ch == .array and ch.array.items.len > 0 and ch.array.items[0] == .object) {
          if (ch.array.items[0].object.get("message")) |m| if (m == .object) {
 +            saw_message = true;
              if (m.object.get("content")) |c| if (c == .string) {
                  text = c.string;
              };
-@@ -2176,6 +2195,7 @@
+@@ -2176,6 +2199,7 @@
              };
          };
      };
@@ -61,3 +65,38 @@
      var rb: shared.json_raw.RawBuilder = .{};
      errdefer rb.deinit(a);
      const message_id = nextAnthropicMessageId();
+@@ -2215,9 +2239,11 @@
+             has_tools = true;
+         }
+     }
+-    try rb.appendRaw(a, "],\"stop_reason\":");
++    try rb.appendRaw(a, "],\"model\":");
++    try rb.appendQuoted(a, model);
++    try rb.appendRaw(a, ",\"stop_reason\":");
+     try rb.appendQuoted(a, if (has_tools) "tool_use" else "end_turn");
+-    try rb.appendByte(a, '}');
++    try rb.appendRaw(a, ",\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}");
+     return rb.buf.toOwnedSlice(a);
+ }
+ 
+@@ -2227,9 +2253,9 @@
+ /// `tool_use` content blocks.
+ const ChatToAnthropicSse = struct {
+     const start_prefix = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"";
+-    const start_suffix = "\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\n";
++    const start_suffix = "\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"kephal\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\n";
+ 
+-    fn initialEvent() [start_prefix.len + @sizeOf(AnthropicMessageId) + start_suffix.len]u8 {
++    pub fn initialEvent() [start_prefix.len + @sizeOf(AnthropicMessageId) + start_suffix.len]u8 {
+         return start_prefix.* ++ nextAnthropicMessageId() ++ start_suffix.*;
+     }
+ 
+@@ -2380,7 +2406,7 @@
+         }
+         const stop_reason = if (self.has_tool_use) "tool_use" else "end_turn";
+         var buf: [256]u8 = undefined;
+-        const msg = try std.fmt.bufPrint(&buf, "event: message_delta\ndata: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"{s}\"}},\"usage\":{{\"output_tokens\":0}}}}\n\nevent: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n", .{stop_reason});
++        const msg = try std.fmt.bufPrint(&buf, "event: message_delta\ndata: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"{s}\",\"stop_sequence\":null}},\"usage\":{{\"output_tokens\":0}}}}\n\nevent: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n", .{stop_reason});
+         try out.appendSlice(self.a, msg);
+     }
+ };
