@@ -251,11 +251,13 @@ let
       bash
       coreutils
       curl
+      git
       glib
       libnotify
       xdg-utils
     ]
     ++ lib.optionals isLinux [
+      zenity
       wl-clipboard
       xclip
     ];
