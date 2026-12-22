@@ -1,6 +1,6 @@
 --- a/daemon/src/providers/providers.zig
 +++ b/daemon/src/providers/providers.zig
-@@ -657,12 +657,16 @@
+@@ -654,12 +654,16 @@
                  return;
              };
              defer resp.deinit(a);
@@ -23,8 +23,8 @@
              return;
          }
          // Codex Responses -> Anthropic Messages bridge (`/_kephal/codex-anthropic/{providerID}/...`)
-@@ -2147,14 +2151,29 @@
-     return rb.buf.toOwnedSlice(a);
+@@ -2160,14 +2164,29 @@
+     return "msg_".* ++ std.fmt.bytesToHex(bytes, .lower);
  }
  
 +/// Surface a non-chat upstream body as a valid Anthropic error instead of
@@ -53,20 +53,11 @@
              if (m.object.get("content")) |c| if (c == .string) {
                  text = c.string;
              };
-@@ -2163,6 +2182,7 @@
+@@ -2176,6 +2195,7 @@
              };
          };
      };
 +    if (!saw_message) return error.InvalidChatBody;
      var rb: shared.json_raw.RawBuilder = .{};
      errdefer rb.deinit(a);
-     try rb.appendRaw(a, "{\"id\":\"msg_kephal\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[");
-@@ -2210,7 +2230,7 @@
- /// so interleaved tool-call argument chunks stay intact and emit as valid sequential Anthropic
- /// `tool_use` content blocks.
- const ChatToAnthropicSse = struct {
--    const initial_event = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_kephal\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\n";
-+    pub const initial_event = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_kephal\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\n";
- 
-     const ToolSlot = struct {
-         slot: i64,
+     const message_id = nextAnthropicMessageId();

@@ -7,8 +7,8 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-21";
-  rev = "5a5bfae79dbbabdd1948413b085c4cb4626e8c5f";
+  version = "0-unstable-2026-12-22";
+  rev = "3883babea3b9edc0cff37a94980abdea78b058e4";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-MZLQ5bONMvi52gEZGSYc3WPnwlmzfnl+6oXgK6gCtOM=";
+    hash = "sha256-CHuDpkLwaj23kwe8YG//TI7haiTVCBi47Bm/SUUJteM=";
   };
 
   # Match the CEF 158 runtime bundled by upstream's Linux release package.
@@ -292,10 +292,7 @@ let
     pname = "kephal-daemon";
     inherit version src;
     patches = [
-      ./cua-installer-bash.patch
       ./anthropic-bridge-protocol.patch
-      ./agy-unified-oauth-token.patch
-      ./anthropic-bridge-message-id.patch
     ];
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
@@ -364,7 +361,6 @@ let
     inherit version src;
     patches = [
       ./zui-path.patch
-      ./model-picker-group-stability.patch
     ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
