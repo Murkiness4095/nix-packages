@@ -360,6 +360,7 @@ let
     pname = "kephal-gui";
     inherit version src;
     patches = [
+      ./steer-queued-attachments.patch
       ./zui-path.patch
     ];
 
