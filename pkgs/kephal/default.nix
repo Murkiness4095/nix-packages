@@ -295,6 +295,7 @@ let
     inherit version src;
     patches = [
       ./anthropic-bridge-protocol.patch
+      ./omp-daemon.patch
     ];
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
@@ -364,6 +365,7 @@ let
     patches = [
       ./steer-queued-attachments.patch
       ./zui-path.patch
+      ./omp-gui.patch
     ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
