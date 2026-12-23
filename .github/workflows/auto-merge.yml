@@ -1,0 +1,63 @@
+name: auto-merge
+
+# A PR whose checks are green must land by itself: the build workflow uploads
+# to Cachix only for pushes to main, so a green PR left open publishes nothing.
+# This enables the native auto-merge of every open, non-draft PR and re-arms it
+# whenever checks finish, so a later failure never leaves a stale arming behind.
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  check_suite:
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-merge
+  cancel-in-progress: false
+
+jobs:
+  enable:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Arm auto-merge on open pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          # A check suite also runs for pushes to main; only PR heads have a PR.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.check_suite.head_sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$HEAD_SHA" ]]; then
+            echo '::notice::No pull request head to look up.'
+            exit 0
+          fi
+          mapfile -t prs < <(gh pr list --repo "$REPO" --state open --limit 100 \
+            --json number,headRefOid,isDraft,mergeStateStatus,author \
+            --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number")
+          if (( ${#prs[@]} == 0 )); then
+            echo '::notice::No open pull request at this commit.'
+            exit 0
+          fi
+          for pr in "${prs[@]}"; do
+            read -r draft state < <(gh pr view "$pr" --repo "$REPO" \
+              --json isDraft,mergeStateStatus --jq '"\(.isDraft) \(.mergeStateStatus)"')
+            if [[ "$draft" == true ]]; then
+              echo "::notice::PR #$pr is a draft; skipping."
+              continue
+            fi
+            if [[ "$state" == DIRTY || "$state" == BEHIND ]]; then
+              # Auto-merge only waits on checks; a conflicting or stale head
+              # needs a new commit or an update first.
+              echo "::notice::PR #$pr is $state and needs attention."
+              continue
+            fi
+            if gh pr merge "$pr" --repo "$REPO" --auto --squash; then
+              echo "Auto-merge armed for PR #$pr."
+            else
+              echo "::notice::Could not arm auto-merge for PR #$pr (already armed or merged)."
+            fi
+          done
