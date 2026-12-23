@@ -16,12 +16,17 @@
       appId = "com.tencent.QQ";
       fonts = import ../lib/fonts.nix { inherit pkgs; };
       qq = pkgs.qq.overrideAttrs (previous: {
-        # Tencent's large signed downloads can reset mid-transfer.
+        # Tencent's CDN drops large downloads mid-transfer, which curl -f
+        # aborts on. Keep retrying and resume from the partial file.
         src = previous.src.overrideAttrs (
           source:
           lib.optionalAttrs (source ? buildCommand) {
             buildCommand =
-              builtins.replaceStrings [ "curl -fL --retry 3 " ] [ "curl -fL --retry 3 --retry-all-errors " ]
+              builtins.replaceStrings
+                [ "curl -fL --retry 3 " ]
+                [
+                  "curl -fL --retry 20 --retry-all-errors --retry-delay 5 --continue-at - "
+                ]
                 source.buildCommand;
           }
         );
