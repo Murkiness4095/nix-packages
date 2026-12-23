@@ -10,3 +10,7 @@ result-*
 
 # Ignore NixOS interactive test driver history
 **/.nixos-test-history
+
+# Ignore runtime state left behind by local daemons and scripts
+*.pid
+__pycache__/
