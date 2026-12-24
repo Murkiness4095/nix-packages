@@ -24,8 +24,22 @@ let
     };
   };
 
+  artifactPath = "libreoffice/stable/${version}/deb/${artifacts.${system}.arch}/${artifacts.${system}.file}";
   src = pkgs.fetchurl {
-    url = "https://download.documentfoundation.org/libreoffice/stable/${version}/deb/${artifacts.${system}.arch}/${artifacts.${system}.file}";
+    urls = [
+      "https://download.documentfoundation.org/${artifactPath}"
+      "https://mirror.fcix.net/tdf/${artifactPath}"
+      "https://mirror1.cs-georgetown.net/tdf/${artifactPath}"
+    ];
+    # Switch mirrors sooner when a server repeatedly drops a large transfer.
+    curlOptsList = [
+      "--retry"
+      "1"
+      "--speed-limit"
+      "1024"
+      "--speed-time"
+      "30"
+    ];
     hash = hashes.${system};
   };
 
