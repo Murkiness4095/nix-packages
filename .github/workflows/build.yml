@@ -298,7 +298,7 @@ jobs:
       - run: nix build -L --no-link --no-update-lock-file .#checks.x86_64-linux.flclash-helper
 
   gate:
-    name: Repository checks
+    name: ${{ github.event_name == 'pull_request' && 'Repository checks' || 'Build result' }}
     needs: [plan, packages, runtime]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04

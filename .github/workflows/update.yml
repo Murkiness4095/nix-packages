@@ -132,7 +132,8 @@ jobs:
     needs: [baseline, prepare]
     if: ${{ !cancelled() && needs.baseline.result == 'success' && needs.baseline.outputs.packages != '[]' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    # Build can spend 30 minutes planning and 300 minutes on the packages.
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -216,7 +217,7 @@ jobs:
               nixpkgs|nixpak) title="build(flakes): update $PACKAGE" ;;
               *) title="build(packages/$PACKAGE): update upstream release" ;;
             esac
-            # The explicit candidate build and status replace the PR-triggered run.
+            # The explicit candidate build supplies the required PR status.
             git commit --author 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' \
               -m "$title" -m '[skip ci]'
             head=$(git rev-parse HEAD)
@@ -251,45 +252,45 @@ jobs:
           printf '[Update PR #%s](%s/%s/pull/%s)\n' \
             "$current_pr" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$current_pr" >> "$GITHUB_STEP_SUMMARY"
 
-          find_run() {
-            gh run list --workflow build.yml --event workflow_dispatch --branch "$branch" \
-              --commit "$head" --limit 1 --json databaseId --jq '.[0].databaseId // ""'
-          }
-          run_id=$(find_run)
-          if [[ -n "$run_id" ]]; then
-            read -r conclusion attempt < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" \
-              --jq '[.conclusion // "-", .run_attempt] | @tsv')
-            case "$conclusion:$attempt" in
-              cancelled:1|timed_out:1|startup_failure:1)
-                gh run rerun "$run_id"
-                for _ in {1..24}; do
-                  sleep 5
-                  current_attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .run_attempt)
-                  [[ "$current_attempt" == 1 ]] || break
-                done
-                if [[ "$current_attempt" == 1 ]]; then
-                  echo "::error::Candidate build retry did not start."
-                  exit 1
-                fi
-                ;;
-            esac
-          fi
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/build.yml"
+          run_id=$(gh api --method GET "$workflow/runs" -f branch="$branch" \
+            -f head_sha="$head" -f event=workflow_dispatch -f 'actor=github-actions[bot]' \
+            -F per_page=1 --jq '.workflow_runs[0].id // ""')
           if [[ -z "$run_id" ]]; then
             case "$PACKAGE" in
-              nixpkgs) gh workflow run build.yml --ref "$branch" -f packages=all ;;
-              dingtalk-unwrapped) gh workflow run build.yml --ref "$branch" -f packages=dingtalk-unwrapped,dingtalk ;;
-              *) gh workflow run build.yml --ref "$branch" -f "packages=$PACKAGE" ;;
+              nixpkgs) build_packages=all ;;
+              dingtalk-unwrapped) build_packages=dingtalk-unwrapped,dingtalk ;;
+              *) build_packages=$PACKAGE ;;
             esac
-            for _ in {1..24}; do
-              sleep 5
-              run_id=$(find_run)
-              [[ -z "$run_id" ]] || break
-            done
+            run_id=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+              "$workflow/dispatches" -f ref="$branch" -f "inputs[packages]=$build_packages" --jq .workflow_run_id)
           fi
-          if [[ -z "$run_id" ]]; then
-            echo "::error::Candidate build did not appear after dispatch."
+          if [[ ! "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::GitHub did not return a candidate build run ID."
             exit 1
           fi
+          run_api="repos/$GITHUB_REPOSITORY/actions/runs/$run_id"
+          read -r run_head run_branch actor event path conclusion attempt <<< "$(gh api "$run_api" \
+            --jq '[.head_sha, .head_branch, .actor.login, .event, .path, .conclusion // "-", .run_attempt] | @tsv')"
+          if [[ "$run_head" != "$head" || "$run_branch" != "$branch" || "$actor" != 'github-actions[bot]' ||
+            "$event" != workflow_dispatch || "$path" != .github/workflows/build.yml ]]; then
+            echo "::error::Run $run_id does not belong to this update candidate."
+            exit 1
+          fi
+          case "$conclusion:$attempt" in
+            cancelled:1|timed_out:1|startup_failure:1)
+              gh run rerun "$run_id"
+              for _ in {1..24}; do
+                sleep 5
+                current_attempt=$(gh api "$run_api" --jq .run_attempt)
+                [[ "$current_attempt" == 1 ]] || break
+              done
+              if [[ "$current_attempt" == 1 ]]; then
+                echo "::error::Candidate build retry did not start."
+                exit 1
+              fi
+              ;;
+          esac
           printf '[Candidate build](%s/%s/actions/runs/%s)\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$run_id" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$(gh pr view "$current_pr" --json author --jq '.author.login')" == 'app/github-actions' ]]; then
@@ -320,20 +321,23 @@ jobs:
             fi
           done <<< "$old_candidates"
           set_candidate_status() {
+            # A dispatch is not a PR check suite. Publish its verified result
+            # under the context required by the main ruleset.
             gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$head" \
               -f state="$1" \
-              -f context="package-update/candidate-build" \
+              -f 'context=Repository checks' \
               -f description="$2" \
               -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id" \
               --silent
           }
-          set_candidate_status pending "Candidate build is waiting or running"
-          if gh run watch "$run_id" --exit-status --interval 30; then
-            set_candidate_status success "Candidate build passed"
-          else
-            set_candidate_status failure "Candidate build did not pass"
-            exit 1
+          if [[ "$conclusion" != success ]]; then
+            set_candidate_status pending "Candidate build is waiting or running"
+            if ! gh run watch "$run_id" --exit-status --interval 30; then
+              set_candidate_status failure "Candidate build did not pass"
+              exit 1
+            fi
           fi
+          set_candidate_status success "Candidate build passed"
 
           # Only publish the exact commit CI built, while main still points to
           # its tested parent. A concurrent main update wins the fast-forward race.
