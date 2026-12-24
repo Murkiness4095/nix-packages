@@ -72,8 +72,8 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 - 用 `nix flake check` 运行结构检查：`package-platforms`、`nixos-modules`、格式化和运行时检查。
 - 用 `nix build .#<name>` 验证改动产物；交叉平台用 `nix build .#packages.<system>.<name>`。
 - 用 `python3 .github/scripts/build-matrix.py all` 校验目录、各平台导出和应用元数据。
-- `Repository checks` 汇总规范检查和构建结果。纯文档 PR 跳过构建，仍提供汇总状态。普通包目录改动只构建对应包和关联产物。共享配置、模块、锁文件或无法识别的变更会构建全量矩阵。
-- `aarch64-darwin` 构建在每日定时任务中单独运行，不进入 push / PR 的主构建矩阵，避免容量不足的 macOS hosted runner 排队拖住 Linux 构建；手动触发时可用 `macos` 开关一并运行。
+- 普通 PR 的 `Repository checks` 汇总规范检查和构建结果。纯文档 PR 跳过构建，仍提供汇总状态。普通包目录改动只构建对应包和关联产物。共享配置、模块、锁文件或无法识别的变更会构建全量矩阵。
+- `aarch64-darwin` 的每日构建由 `build macOS` 单独运行，复用同一套构建步骤并报告自己的结果。手动触发 `build` 时可用 `macos` 开关一并运行。
 - HyPrism 与 OMP Studio 在构建时校验桌面入口或 ARM64 应用 bundle。有签名的 macOS bundle 还会在 macOS CI 上通过 `codesign` 校验。HyPrism 上游把签名放在 macOS xattr 中，Nix store 无法保留，因此只要求安装产物与官方 DMG 内容一致（忽略 7zz 解出的 `*:com.apple.cs.*` 流文件）。其他声明了 `checkLauncher` 的包统一检查主程序可执行，声明了 `linuxDesktop` 的包同时检查桌面入口与图标。
 - FlClash 的 Helper VM 检查可用构建 workflow 的 `runtime_checks` 开关运行，覆盖 socket 权限及服务停止、重新启动。
 
@@ -83,7 +83,7 @@ lib.optionalAttrs (builtins.elem system [ "x86_64-linux" ]) {
 - 新增包默认必须接入自动更新：普通 GitHub Release 在 `updates` 填仓库和资产名模板，特殊流程填 `"custom"` 并在 `.github/scripts/updaters.py` 实现更新器（通用探测与哈希工具在 `update_lib.py`，`update-packages.py` 只做编排）。只有用户明确要求不自动更新时才允许 `updates = null`，且必须在 `pkgs/<name>/.no-autoupdate` 写明理由；`package_catalog.py` 会拒绝缺少该标记的 `null`。`kephal` 是本地不稳定构建，属于现有例外。
 - 每个包的 `pkgs/metadata.nix` 条目登记支持平台、更新方式和可选安装验收。普通 GitHub Release 填仓库和资产名模板，特殊包使用 `"updates": "custom"` 并实现更新器，明确跳过的包填写 `"updates": null`。CI 会检查漏配和平台不一致。常规更新每天北京时间 04:23 检查，`nixpkgs` 只在周五检查；`denial` 另外每 15 分钟轮询上游 `main`，有新提交时复用同一候选构建流程，无变化时在安装 Nix 前退出。手动触发可用 `skip_nixpkgs` 跳过它，或用 `packages` 指定包名 JSON 数组。
 - 先并行探测上游元数据，不下载构建资产；没变化的目标不进入更新矩阵。等待资产、待更新、探测失败和无变化的结果会写入运行摘要。探测失败的目标由更新任务再检查；`nixpkgs` 按原计划在更新阶段检查锁文件。
-- 只读作业在同一个基准提交上准备补丁。发布作业逐包把补丁应用到最新的 `main`，冲突交给下一轮重新准备。从应用后的提交创建或刷新 `updates/<package>` 候选，复用开放 PR，且仅快进发布 CI 验证过的提交。PR 的 `package-update/candidate-build` 链接构建日志；整轮若推进了 `main`，最多再启动一次公共构建。
+- 只读作业在同一个基准提交上准备补丁。发布作业逐包把补丁应用到最新的 `main`，冲突交给下一轮重新准备。从应用后的提交创建或刷新 `updates/<package>` 候选，复用开放 PR。确认候选构建通过后，为该提交登记 `main` 要求的 `Repository checks` 状态并链接构建日志，再快进发布该提交。整轮若推进了 `main`，最多再启动一次公共构建。
 - DengShell 原始 DEB 由 `Archive DengShell source` 按 SHA-256 校验后归档。包优先从本仓库的哈希归档下载，未归档时使用上游固定发布 URL。也可以在 `main` 手动重跑归档。
 - 需要暂停坏版本时，在 `.github/update-holds.json` 记录包名、发布标识和原因，例如 `{"hyprism":{"v4.0.0":"启动回归，等待上游修复"}}`。恢复时删除对应条目。
 - 修改公开模块选项时保留兼容别名，或在同一个 PR 提供迁移说明。
