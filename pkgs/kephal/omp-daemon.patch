@@ -1740,7 +1740,7 @@ diff --git a/daemon/src/runtime/pi.zig b/daemon/src/runtime/pi.zig
 index dbee883..eac1a0b 100644
 --- a/daemon/src/runtime/pi.zig
 +++ b/daemon/src/runtime/pi.zig
-@@ -9,6 +9,44 @@ const Allocator = std.mem.Allocator;
+@@ -9,6 +9,45 @@ const Allocator = std.mem.Allocator;
  
  pub const runtime_id = "pi";
  
@@ -1760,7 +1760,8 @@ index dbee883..eac1a0b 100644
 +pub fn liveArgs(id: []const u8, permission_mode: []const u8) []const []const u8 {
 +    if (std.mem.eql(u8, id, "omp")) {
 +        const base = [_][]const u8{ "--mode", "rpc", "--no-title", "--approval-mode" };
-+        if (std.mem.eql(u8, permission_mode, "full-access")) return &(base ++ [_][]const u8{"yolo"});
++        // Keep a direct auto-approve override so OMP cannot fall back to profile defaults.
++        if (std.mem.eql(u8, permission_mode, "full-access")) return &(base ++ [_][]const u8{ "yolo", "--auto-approve" });
 +        if (std.mem.eql(u8, permission_mode, "auto-accept-edits")) return &(base ++ [_][]const u8{"write"});
 +        return &(base ++ [_][]const u8{"always-ask"});
 +    }
@@ -1772,7 +1773,7 @@ index dbee883..eac1a0b 100644
 +    const safe = liveArgs("omp", "approval-required");
 +    const full = liveArgs("omp", "full-access");
 +    try t.expectEqualStrings("always-ask", safe[safe.len - 1]);
-+    try t.expectEqualStrings("yolo", full[full.len - 1]);
++    try t.expectEqualStrings("--auto-approve", full[full.len - 1]);
 +    var disabled = false;
 +    for (safe) |arg| disabled = disabled or std.mem.eql(u8, arg, "--no-extensions");
 +    try t.expect(!disabled);
@@ -1841,7 +1842,7 @@ index 77b28ef..32fb43b 100644
 +        const command = p.value.object.get("command_line").?.string;
 +        const arg = try std.fmt.allocPrint(a, "--approval-mode {s}", .{case.approval});
 +        defer a.free(arg);
-+        try t.expect(std.mem.endsWith(u8, command, arg));
++        try t.expect(std.mem.indexOf(u8, command, arg) != null);
 +    }
 +}
 +
