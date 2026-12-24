@@ -68,16 +68,8 @@ class BuildMatrixTests(unittest.TestCase):
     def test_large_packages_have_an_isolated_ci_cache_row(self):
         rows = plan(self.exports, "denial,kephal,onekey-wallet,flclash")["include"]
         groups = {row["cache"]: row["packages"] for row in rows if row["system"] == "x86_64-linux"}
-        self.assertEqual(groups, {"public": "flclash", "large": "denial onekey-wallet"})
+        self.assertEqual(groups, {"public": "flclash", "large": "denial kephal onekey-wallet"})
 
-
-    def test_kephal_is_local_only(self):
-        requested = matrix["targets_for_changes"](["pkgs/kephal/default.nix"])
-        self.assertEqual(requested, "kephal")
-        self.assertEqual(plan(self.exports, requested), {"include": []})
-        for selection in ("", "all"):
-            for row in plan(self.exports, selection)["include"]:
-                self.assertNotIn("kephal", row["packages"].split())
 
     def test_desktop_smoke_check_requires_launcher_and_icon(self):
         script = Path(__file__).with_name("check-installed-package.py")

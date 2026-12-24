@@ -39,7 +39,6 @@ jobs:
     timeout-minutes: 30
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
-      has_packages: ${{ steps.plan.outputs.has_packages }}
       build: ${{ steps.scope.outputs.build }}
     steps:
       - uses: actions/checkout@v4
@@ -97,11 +96,10 @@ jobs:
           fi
           matrix=$(python3 .github/scripts/build-matrix.py --systems="$systems" "${args[@]}")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "has_packages=$(jq -r '.include | length > 0' <<< "$matrix")" >> "$GITHUB_OUTPUT"
 
   packages:
     needs: plan
-    if: needs.plan.outputs.has_packages == 'true'
+    if: needs.plan.outputs.build == 'true'
     timeout-minutes: 300
     strategy:
       fail-fast: false
@@ -303,11 +301,11 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       PLAN: ${{ needs.plan.result }}
-      HAS_PACKAGES: ${{ needs.plan.outputs.has_packages }}
+      BUILD: ${{ needs.plan.outputs.build }}
       PACKAGES: ${{ needs.packages.result }}
       RUNTIME: ${{ needs.runtime.result }}
     steps:
       - run: |
           set -e
           [[ "$RUNTIME" == success || "$RUNTIME" == skipped ]]
-          [[ "$PLAN" == success && ( "$PACKAGES" == success || ( "$HAS_PACKAGES" != true && "$PACKAGES" == skipped ) ) ]]
+          [[ "$PLAN" == success && ( "$PACKAGES" == success || ( "$BUILD" == false && "$PACKAGES" == skipped ) ) ]]
