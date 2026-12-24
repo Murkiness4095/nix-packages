@@ -35,7 +35,7 @@ index e5e4a28..eaf8768 100644
 @@ -38,6 +40,60 @@ pub fn expand(b: *files.Batch, ids: Value) !Value {
      return .{ .array = list };
  }
-
+ 
 +pub const omp_migrated_flag = "provider_agents_omp_migrated";
 +
 +fn hasAgent(agents: []const Value, id: Str) bool {
@@ -100,7 +100,7 @@ index 9c47f1c..4919c3f 100644
 @@ -69,6 +69,70 @@ test "settings v2: read-only loading, migration, shared project file, order and
      try t.expectEqualStrings(ext, raw);
  }
-
+ 
 +test "settings v2: OMP migration persists provider allowlists and preserves restricted subsets" {
 +    const a = t.allocator;
 +    var tmp = t.tmpDir(.{});
@@ -169,10 +169,23 @@ index 9c47f1c..4919c3f 100644
      const a = t.allocator;
      var tmp = t.tmpDir(.{});
 diff --git a/daemon/src/core/actor.zig b/daemon/src/core/actor.zig
-index 0f057e3..f8386d1 100644
+index 0f057e3..3870995 100644
 --- a/daemon/src/core/actor.zig
 +++ b/daemon/src/core/actor.zig
-@@ -1803,11 +1803,13 @@ pub const Daemon = struct {
+@@ -1292,7 +1292,11 @@ pub const Daemon = struct {
+         const model = jsonGetStr(t_obj, "Model");
+         const effort = try effort_levels.resolve(a, self.probe_json, rt, model, jsonGetStr(t_obj, "Effort"));
+         const bot_id = if (queued) |q| jsonGetStr(q, "BotID") else "";
+-        const saved_permission = jsonGetStr(t_obj, "PermissionMode");
++        var saved_permission = jsonGetStr(t_obj, "PermissionMode");
++        if (saved_permission.len == 0 and std.mem.eql(u8, rt, "omp")) {
++            const settings = try config_store.files.parse(t_parsed.arena.allocator(), self.settings_json);
++            saved_permission = rt_preview.configFromSettings(settings, rt).mode;
++        }
+         const perm = if (bot_id.len > 0 and !std.mem.eql(u8, saved_permission, "plan")) "approval-required" else saved_permission;
+         const tier = jsonGetStr(t_obj, "ServiceTier");
+         const prov_id = jsonGetStr(t_obj, "ProviderID");
+@@ -1803,11 +1807,13 @@ pub const Daemon = struct {
          var orig_thread_json: []u8 = &.{};
          var worktree_copy: []u8 = &.{};
          var probe_copy: []u8 = &.{};
@@ -186,7 +199,7 @@ index 0f057e3..f8386d1 100644
              if (prompt_source.len > 0) a.free(prompt_source);
              target.deinit(a);
          }
-@@ -1857,6 +1859,7 @@ pub const Daemon = struct {
+@@ -1857,6 +1863,7 @@ pub const Daemon = struct {
              }
              if (t_wt.len > 0) worktree_copy = try a.dupe(u8, t_wt);
              probe_copy = try a.dupe(u8, self.probe_json);
@@ -194,7 +207,7 @@ index 0f057e3..f8386d1 100644
          }
  
          // Phase 2: Lock-free read-only `Role: "title"` inference
-@@ -1868,7 +1871,7 @@ pub const Daemon = struct {
+@@ -1868,7 +1875,7 @@ pub const Daemon = struct {
                  return .{ .codec = .json, .body = orig_thread_json };
              }
          else if (!std.mem.eql(u8, self.data_dir, ":memory:"))
@@ -203,6 +216,234 @@ index 0f057e3..f8386d1 100644
                  return .{ .codec = .json, .body = orig_thread_json };
              }
          else
+@@ -2477,7 +2484,7 @@ pub const Daemon = struct {
+             const is_logout = std.mem.eql(u8, method, "runtime.auth.logout");
+             const exe = try self.resolveRuntimeExeForAuthAlloc(rt);
+             defer a.free(exe);
+-            const settings = if (std.mem.eql(u8, rt, "pi") or std.mem.eql(u8, rt, "codex")) try self.snapshotSettingsJsonAlloc() else null;
++            const settings = if (pi_rt.isRpcRuntime(rt) or std.mem.eql(u8, rt, "codex")) try self.snapshotSettingsJsonAlloc() else null;
+             defer if (settings) |s| a.free(s);
+             try self.auth_mgr.startAction(rt, prov, p.value.CredentialID, exe, is_logout, p.value.NoBrowser or p.value.no_browser, settings orelse "{}");
+             return .{ .codec = .json, .body = try self.auth_mgr.statusJsonAlloc(a) };
+diff --git a/daemon/src/core/rpc/board.zig b/daemon/src/core/rpc/board.zig
+index 313a54f..16a68c9 100644
+--- a/daemon/src/core/rpc/board.zig
++++ b/daemon/src/core/rpc/board.zig
+@@ -138,7 +138,7 @@ fn normalizeColumn(col: []const u8) []const u8 {
+ 
+ fn normalizeAgent(rt: []const u8) []const u8 {
+     const t = std.mem.trim(u8, rt, " \t\r\n");
+-    for ([_][]const u8{ "claude", "codex", "agy", "pi", "dim" }) |c| if (std.ascii.eqlIgnoreCase(t, c)) return c;
++    for ([_][]const u8{ "claude", "codex", "agy", "pi", "dim", "omp" }) |c| if (std.ascii.eqlIgnoreCase(t, c)) return c;
+     return "claude";
+ }
+ 
+@@ -274,7 +274,7 @@ const planner_instructions =
+     "Do not run commands, inspect files, or invoke tools.";
+ 
+ /// Runtimes the ephemeral read-only runner can drive, in Go fallback order.
+-const planner_runtimes = [_][]const u8{ "claude", "codex", "agy", "pi" };
++const planner_runtimes = [_][]const u8{ "claude", "codex", "agy", "pi", "omp" };
+ 
+ fn hexIdAlloc(a: Allocator, comptime prefix: []const u8, comptime n: usize) ![]u8 {
+     var raw: [n]u8 = undefined;
+@@ -423,6 +423,7 @@ fn generate(ctx: *const rpc.Ctx) anyerror![]u8 {
+         .timeout_ms = generate_timeout_ms,
+         .instructions = planner_instructions,
+         .data_dir = d.data_dir,
++        .settings_json = settings_json,
+     }) catch |err| {
+         std.log.warn("board.generate: planner turn on {s} failed: {s}", .{ runtime, @errorName(err) });
+         return err;
+diff --git a/daemon/src/core/rpc/thread_tests.zig b/daemon/src/core/rpc/thread_tests.zig
+index 3b701b9..e80987a 100644
+--- a/daemon/src/core/rpc/thread_tests.zig
++++ b/daemon/src/core/rpc/thread_tests.zig
+@@ -391,11 +391,11 @@ test "edit and resend runs on a new runtime session with the earlier conversatio
+ 
+ test "contextPlan: each runtime resumes only its own bound session" {
+     const P = executor.ContextPlan;
+-    for ([_][]const u8{ "claude", "codex", "pi", "opencode", "agy" }) |rt| {
++    for ([_][]const u8{ "claude", "codex", "pi", "omp", "opencode", "agy" }) |rt| {
+         try std.testing.expectEqual(P.resume_session, executor.contextPlan(rt, "sid", true));
+         try std.testing.expectEqual(P.resume_session, executor.contextPlan(rt, "sid", false));
+     }
+-    for ([_][]const u8{ "claude", "codex", "pi", "opencode" }) |rt| {
++    for ([_][]const u8{ "claude", "codex", "pi", "omp", "opencode" }) |rt| {
+         try std.testing.expectEqual(P.prompt_handoff, executor.contextPlan(rt, "", true));
+         try std.testing.expectEqual(P.fresh, executor.contextPlan(rt, "", false));
+     }
+diff --git a/daemon/src/ext/commands.zig b/daemon/src/ext/commands.zig
+index 7beccc5..87a82cd 100644
+--- a/daemon/src/ext/commands.zig
++++ b/daemon/src/ext/commands.zig
+@@ -437,6 +437,15 @@ const runtime_scans = [_]RuntimeScans{
+         .{ .kind = .skills, .sub = &.{ ".agents", "skills" }, .scope = "user" },
+         .{ .kind = .markdown, .sub = &.{ ".pi", "agent", "prompts" }, .scope = "user" },
+     } },
++    .{ .runtime = "omp", .probed_after_user = false, .project = &.{
++        .{ .kind = .skills, .sub = &.{ ".omp", "skills" }, .scope = "project" },
++        .{ .kind = .skills, .sub = &.{ ".agents", "skills" }, .scope = "project" },
++        .{ .kind = .markdown, .sub = &.{ ".omp", "prompts" }, .scope = "project" },
++    }, .user = &.{
++        .{ .kind = .skills, .sub = &.{ ".omp", "agent", "skills" }, .scope = "user" },
++        .{ .kind = .skills, .sub = &.{ ".agents", "skills" }, .scope = "user" },
++        .{ .kind = .markdown, .sub = &.{ ".omp", "agent", "prompts" }, .scope = "user" },
++    } },
+     .{ .runtime = "dim", .probed_after_user = false, .project = &.{
+         .{ .kind = .skills, .sub = &.{ ".agents", "skills" }, .scope = "project" },
+         .{ .kind = .skills, .sub = &.{ ".dimcode", "skills" }, .scope = "project" },
+diff --git a/daemon/src/ext/ext.zig b/daemon/src/ext/ext.zig
+index 86a93bf..6000360 100644
+--- a/daemon/src/ext/ext.zig
++++ b/daemon/src/ext/ext.zig
+@@ -9,7 +9,7 @@ const workspace = @import("../workspace/workspace.zig");
+ const Allocator = std.mem.Allocator;
+ 
+ const is_windows = builtin.os.tag == .windows;
+-const known_runtimes = [_][]const u8{ "codex", "claude", "agy", "pi", "dim" };
++const known_runtimes = [_][]const u8{ "codex", "claude", "agy", "pi", "dim", "omp" };
+ 
+ const max_skill_bytes: usize = 512 << 10;
+ const max_config_bytes: usize = 8 << 20;
+@@ -536,6 +536,7 @@ fn isKnownRuntime(rt: []const u8) bool {
+ 
+ fn canonicalRuntimeId(raw: []const u8) []const u8 {
+     const t = std.mem.trim(u8, raw, " \t\r\n");
++    if (eqlIgnoreCase(t, "oh-my-pi")) return "omp";
+     for (known_runtimes) |k| if (eqlIgnoreCase(k, t)) return k;
+     return "";
+ }
+@@ -545,7 +546,7 @@ fn normalizeRuntimeFilter(a: Allocator, runtimes: []const []const u8) ![]const [
+     var seen: [known_runtimes.len]bool = @splat(false);
+     var count: usize = 0;
+     for (runtimes) |raw| {
+-        const t = std.mem.trim(u8, raw, " \t\r\n");
++        const t = canonicalRuntimeId(raw);
+         for (known_runtimes, 0..) |k, i| {
+             if (eqlIgnoreCase(k, t)) {
+                 if (!seen[i]) {
+@@ -636,6 +637,7 @@ fn isolatedSourcesForRuntime(rt: []const u8) []const []const u8 {
+     if (eqlIgnoreCase(rt, "codex")) return &.{ "~/.codex/config.toml", "~/.codex/skills", "~/.codex/plugins", "~/.codex/hooks.json", "codex_apps" };
+     if (eqlIgnoreCase(rt, "agy")) return &.{ "~/.gemini/config", "~/.gemini/antigravity-cli/skills" };
+     if (eqlIgnoreCase(rt, "pi")) return &.{ "~/.pi/agent/skills", "~/.pi/agent/extensions", "~/.pi/agent/mcp.json", "~/.pi/agent/settings.json", ".pi/" };
++    if (eqlIgnoreCase(rt, "omp")) return &.{ "~/.omp/agent/skills", "~/.omp/agent/extensions", "~/.omp/agent/mcp.json", "~/.omp/agent/config.yml", ".omp/" };
+     if (eqlIgnoreCase(rt, "dim")) return &.{ "~/.dimcode/skills", "~/.dimcode/hooks.json", "~/.dimcode/mcp.json", "~/.agents/skills", ".dimcode/" };
+     return &.{};
+ }
+@@ -2066,6 +2068,7 @@ fn scanHostMcpConfigs(a: Allocator, home: []const u8) ![]MCPServerConfig {
+     try out.appendSlice(a, try parseCodexTomlMcps(a, try std.fs.path.join(a, &.{ home, ".codex", "config.toml" }), "host-codex"));
+     try out.appendSlice(a, try parseJsonMcpFile(a, try std.fs.path.join(a, &.{ home, ".gemini", "config", "mcp_config.json" }), "host-agy"));
+     try out.appendSlice(a, try parseJsonMcpFile(a, try std.fs.path.join(a, &.{ home, ".pi", "agent", "mcp.json" }), "host-pi"));
++    try out.appendSlice(a, try parseJsonMcpFile(a, try std.fs.path.join(a, &.{ home, ".omp", "agent", "mcp.json" }), "host-omp"));
+     return out.items;
+ }
+ 
+@@ -2184,6 +2187,7 @@ fn scanHostSkillsAndMcps(a: Allocator, home: []const u8, visible_skills: []const
+         .{ .parts = &.{ ".gemini", "config", "skills" }, .origin = "host-agy" },
+         .{ .parts = &.{ ".gemini", "antigravity-cli", "skills" }, .origin = "host-agy" },
+         .{ .parts = &.{ ".pi", "agent", "skills" }, .origin = "host-pi" },
++        .{ .parts = &.{ ".omp", "agent", "skills" }, .origin = "host-omp" },
+     };
+     for (skill_sources) |src| {
+         var join_parts: [4][]const u8 = undefined;
+@@ -2353,17 +2357,16 @@ fn scanHostPlugins(a: Allocator, home: []const u8, visible: []const UnpackedPlug
+         }
+     } else |_| {}
+ 
+-    // 4. Pi ~/.pi/agent/extensions/*
+-    const pi_ext_dir = try std.fs.path.join(a, &.{ home, ".pi", "agent", "extensions" });
+-    if (std.Io.Dir.cwd().openDir(io, pi_ext_dir, .{ .iterate = true })) |d_val| {
+-        var d = d_val;
+-        defer d.close(io);
+-        var it = d.iterate();
++    for ([_][]const u8{ ".pi", ".omp" }, [_][]const u8{ "host-pi", "host-omp" }) |root, origin| {
++        const dir = try std.fs.path.join(a, &.{ home, root, "agent", "extensions" });
++        var entries = std.Io.Dir.cwd().openDir(io, dir, .{ .iterate = true }) catch continue;
++        defer entries.close(io);
++        var it = entries.iterate();
+         while (try it.next(io)) |e| {
+             if (e.name.len == 0 or e.name[0] == '.') continue;
+-            try Adder.add(a, &out, &seen, &known_ids, &known_paths, try std.fs.path.join(a, &.{ pi_ext_dir, e.name }), "host-pi", "");
++            try Adder.add(a, &out, &seen, &known_ids, &known_paths, try std.fs.path.join(a, &.{ dir, e.name }), origin, "");
+         }
+-    } else |_| {}
++    }
+ 
+     std.mem.sort(HostPluginCandidate, out.items, {}, struct {
+         fn less(_: void, x: HostPluginCandidate, y: HostPluginCandidate) bool {
+@@ -3880,6 +3883,36 @@ test "ExtensionsStore scans SKILL.md frontmatter and serializes cleanly" {
+     try std.testing.expectEqualStrings("# Body", fm.body);
+ }
+ 
++test "OMP extension scope and host candidates" {
++    const t = std.testing;
++    const a = t.allocator;
++    const io = getIo();
++    var tmp = t.tmpDir(.{});
++    defer tmp.cleanup();
++    const home = try tmp.dir.realPathFileAlloc(io, ".", a);
++    defer a.free(home);
++    try tmp.dir.createDirPath(io, ".omp/agent/skills/omp-skill");
++    try tmp.dir.createDirPath(io, ".omp/agent/extensions");
++    try tmp.dir.writeFile(io, .{ .sub_path = ".omp/agent/skills/omp-skill/SKILL.md", .data = "---\nname: omp-skill\ndescription: OMP test\n---\n" });
++    try tmp.dir.writeFile(io, .{ .sub_path = ".omp/agent/extensions/omp-extension.ts", .data = "export default function () {}\n" });
++    try tmp.dir.writeFile(io, .{ .sub_path = ".omp/agent/mcp.json", .data = "{\"mcpServers\":{\"omp-test\":{\"command\":\"echo\"}}}" });
++    const config = "{\"mcp_servers\":[{\"id\":\"omp-only\",\"command\":\"printf\",\"runtimes\":[\"oh-my-pi\"]}]}";
++    const raw = try getStateJsonAlloc(a, ":memory:", config, home, "{\"include_host\":true}");
++    defer a.free(raw);
++    const parsed = try std.json.parseFromSlice(std.json.Value, a, raw, .{});
++    defer parsed.deinit();
++    const obj = parsed.value.object;
++    for ([_][]const u8{ "host_mcps", "host_skills", "host_plugins" }) |key| {
++        const found = obj.get(key).?.array.items;
++        try t.expectEqual(@as(usize, 1), found.len);
++        const item = if (std.mem.eql(u8, key, "host_mcps")) found[0].object.get("config").? else found[0];
++        try t.expectEqualStrings("host-omp", item.object.get("origin").?.string);
++    }
++    const sums = obj.get("summaries").?.object;
++    try t.expectEqual(@as(i64, 2), sums.get("omp").?.object.get("enabled_mcp_count").?.integer);
++    try t.expectEqual(@as(i64, 0), sums.get("pi").?.object.get("enabled_mcp_count").?.integer);
++}
++
+ test "getStateJsonAlloc scans shared skills, Codex TOML MCPs, Claude plugins, and computes per-runtime summaries" {
+     const a = std.testing.allocator;
+     const io = getIo();
+diff --git a/daemon/src/main.zig b/daemon/src/main.zig
+index 9d4fa25..f7fb5d4 100644
+--- a/daemon/src/main.zig
++++ b/daemon/src/main.zig
+@@ -455,6 +455,7 @@ test {
+     _ = mcp_bridge;
+     _ = mcp_external;
+     _ = cli;
++    _ = @import("config/mod.zig");
+     _ = @import("core/rpc/registry.zig");
+     _ = @import("mcp/tools/registry.zig");
+     _ = runtime.core;
+diff --git a/daemon/src/providers/magpie_sync.zig b/daemon/src/providers/magpie_sync.zig
+index 9e2ec9c..6b5833f 100644
+--- a/daemon/src/providers/magpie_sync.zig
++++ b/daemon/src/providers/magpie_sync.zig
+@@ -15,7 +15,7 @@ const magpie = @import("magpie.zig");
+ const Allocator = std.mem.Allocator;
+ 
+ /// Runtimes that run Magpie providers (Go RuntimeIDsSupportingProviderAPI(magpie)).
+-pub const magpie_agents = [_][]const u8{ "codex", "claude", "pi", "dim", "opencode" };
++pub const magpie_agents = @import("providers.zig").custom_provider_agents;
+ 
+ /// The stored model shape (gui CustomModelEntry). Used to compare and to write.
+ const StoredModel = struct {
+@@ -221,7 +221,8 @@ test "magpie sync merges models without overwriting user choices" {
+     try std.testing.expectEqualStrings("magpie-2", np.get("id").?.string);
+     try std.testing.expectEqualStrings("multi", np.get("api").?.string);
+     try std.testing.expectEqualStrings("http://127.0.0.1:3425", np.get("base_url").?.string);
+-    try std.testing.expectEqual(@as(usize, 5), np.get("agents").?.array.items.len);
++    try std.testing.expectEqual(@as(usize, 6), np.get("agents").?.array.items.len);
++    try std.testing.expect(isMagpieAgent("omp"));
+ 
+     // A failed probe changes nothing.
+     try std.testing.expect(!try apply(ar, &s3.object, .{ .running = false, .base_url = "http://127.0.0.1:3425", .models = &found }));
 diff --git a/daemon/src/providers/providers.zig b/daemon/src/providers/providers.zig
 index c4d0793..abb9cbe 100644
 --- a/daemon/src/providers/providers.zig
@@ -390,6 +631,311 @@ index c4d0793..abb9cbe 100644
      defer pi_go.deinit(a);
      const pi_models_path = try std.fs.path.join(a, &.{ pi_go.agent_dir, "models.json" });
      defer a.free(pi_models_path);
+diff --git a/daemon/src/pty/location.zig b/daemon/src/pty/location.zig
+index 1bd023d..6527c6d 100644
+--- a/daemon/src/pty/location.zig
++++ b/daemon/src/pty/location.zig
+@@ -1218,6 +1218,7 @@ fn matchAgentExeStem(stem: []const u8) []const u8 {
+     if (std.ascii.eqlIgnoreCase(stem, "codex") or std.ascii.startsWithIgnoreCase(stem, "codex-")) return "codex";
+     if (std.ascii.eqlIgnoreCase(stem, "agy") or std.ascii.eqlIgnoreCase(stem, "antigravity")) return "agy";
+     if (std.ascii.eqlIgnoreCase(stem, "pi") or std.ascii.eqlIgnoreCase(stem, "pi-launcher") or std.ascii.eqlIgnoreCase(stem, "pi-coding-agent")) return "pi";
++    if (std.ascii.eqlIgnoreCase(stem, "omp") or std.ascii.eqlIgnoreCase(stem, "oh-my-pi")) return "omp";
+     if (std.ascii.eqlIgnoreCase(stem, "dim") or std.ascii.eqlIgnoreCase(stem, "dima") or std.ascii.eqlIgnoreCase(stem, "dimcode") or std.ascii.eqlIgnoreCase(stem, "dimagent") or std.ascii.eqlIgnoreCase(stem, "dim-agent")) return "dim";
+     if (std.ascii.eqlIgnoreCase(stem, "opencode") or std.ascii.eqlIgnoreCase(stem, "opencode2") or std.ascii.eqlIgnoreCase(stem, "opencode-cli")) return "opencode";
+     if (std.ascii.eqlIgnoreCase(stem, "gemini") or std.ascii.eqlIgnoreCase(stem, "gemini-cli")) return "gemini";
+@@ -1234,9 +1235,9 @@ fn matchAgentExeStem(stem: []const u8) []const u8 {
+ 
+ fn isScriptHostStem(stem: []const u8) bool {
+     inline for (.{
+-        "node", "bun", "deno", "tsx", "npx", "pnpx", "bunx",
+-        "python", "python3", "py", "uv", "uvx",
+-        "cmd", "pwsh", "powershell", "sh", "bash", "zsh", "fish", "nu", "env",
++        "node",       "bun",     "deno", "tsx", "npx",  "pnpx", "bunx",
++        "python",     "python3", "py",   "uv",  "uvx",  "cmd",  "pwsh",
++        "powershell", "sh",      "bash", "zsh", "fish", "nu",   "env",
+     }) |host| {
+         if (std.ascii.eqlIgnoreCase(stem, host)) return true;
+     }
+@@ -1382,6 +1383,7 @@ pub fn detectAgentFromTitle(raw: []const u8) []const u8 {
+     if (titleHasWordBoundary(title, "openai codex") or std.ascii.eqlIgnoreCase(title, "codex")) return "codex";
+     if (titleHasWordBoundary(title, "antigravity") or std.ascii.eqlIgnoreCase(title, "agy")) return "agy";
+     if (titleHasWordBoundary(title, "opencode")) return "opencode";
++    if (titleHasWordBoundary(title, "oh-my-pi") or std.ascii.eqlIgnoreCase(title, "omp")) return "omp";
+     if (titleHasWordBoundary(title, "dimagent") or std.ascii.eqlIgnoreCase(title, "dim")) return "dim";
+     if (std.ascii.eqlIgnoreCase(title, "pi") or std.mem.startsWith(u8, title, "π ") or std.ascii.startsWithIgnoreCase(title, "pi ·") or std.ascii.startsWithIgnoreCase(title, "pi -")) return "pi";
+     if (titleHasWordBoundary(title, "gemini cli") or std.ascii.eqlIgnoreCase(title, "gemini")) return "gemini";
+@@ -1637,6 +1639,7 @@ test "detectAgentFromCommand and detectAgentFromTitle identify CLI agents withou
+     try t.expectEqualStrings("dim", detectAgentFromCommand("dim.exe"));
+     try t.expectEqualStrings("dim", detectAgentFromCommand("node.exe C:\\Users\\19000\\AppData\\Roaming\\npm\\node_modules\\dimcode-alpha\\bin\\dimcode.mjs"));
+     try t.expectEqualStrings("opencode", detectAgentFromCommand("opencode.exe"));
++    try t.expectEqualStrings("omp", detectAgentFromCommand("omp.exe"));
+     try t.expectEqualStrings("opencode", detectAgentFromCommand("pwsh.exe -File C:\\Users\\19000\\AppData\\Roaming\\npm\\opencode2.ps1"));
+     try t.expectEqualStrings("gemini", detectAgentFromCommand("npx @google/gemini-cli"));
+ 
+@@ -1651,6 +1654,7 @@ test "detectAgentFromCommand and detectAgentFromTitle identify CLI agents withou
+     // Title detection for remote SSH sessions & OSC 0/2 fallback.
+     try t.expectEqualStrings("claude", detectAgentFromTitle("✳ Claude Code"));
+     try t.expectEqualStrings("opencode", detectAgentFromTitle("OpenCode · Akivili"));
++    try t.expectEqualStrings("omp", detectAgentFromTitle("oh-my-pi · project"));
+     try t.expectEqualStrings("codex", detectAgentFromTitle("OpenAI Codex"));
+     try t.expectEqualStrings("agy", detectAgentFromTitle("Antigravity (AGY)"));
+     try t.expectEqualStrings("", detectAgentFromTitle("nu.exe"));
+diff --git a/daemon/src/runtime/auth.zig b/daemon/src/runtime/auth.zig
+index e98cc2b..995c916 100644
+--- a/daemon/src/runtime/auth.zig
++++ b/daemon/src/runtime/auth.zig
+@@ -2840,6 +2840,12 @@ pub fn probeRuntimeStatusAlloc(
+     allow_cli: bool,
+     cancel: command.Cancel,
+ ) !StatusProbeResult {
++    if (std.mem.eql(u8, runtime_id, "omp")) {
++        if (!allow_cli or cli_path.len == 0) return .{};
++        var env = try buildRuntimeEnvAlloc(a, base_env, settings, runtime_id, &.{});
++        defer env.deinit();
++        return .{ .account = try @import("omp_auth.zig").probe(a, cli_path, &env, @max(timeout_ms, 5000), cancel) };
++    }
+     if (std.mem.eql(u8, runtime_id, "opencode")) {
+         var env = try buildRuntimeEnvAlloc(a, base_env, settings, runtime_id, &.{});
+         defer env.deinit();
+@@ -3024,6 +3030,9 @@ pub const RuntimeAuthManager = struct {
+         output: std.ArrayList(u8) = .empty,
+         session: ?*pty_mod.PtySession = null,
+         cancelled: bool = false,
++        omp_worker: ?std.Thread = null,
++        omp_cancel: std.atomic.Value(bool) = .init(false),
++        omp_stdin: ?std.Io.File = null,
+ 
+         fn deinit(self: *LiveAuthJob, a: Allocator) void {
+             if (self.session) |s| {
+@@ -3031,6 +3040,7 @@ pub const RuntimeAuthManager = struct {
+                 s.release();
+                 self.session = null;
+             }
++            if (self.omp_worker) |worker| worker.join();
+             a.free(self.runtime);
+             if (self.provider.len > 0) a.free(self.provider);
+             if (self.pi_logout_dir.len > 0) a.free(self.pi_logout_dir);
+@@ -3059,6 +3069,7 @@ pub const RuntimeAuthManager = struct {
+         self.mu.lockUncancelable(io);
+         var it = self.jobs.valueIterator();
+         while (it.next()) |jp| {
++            jp.*.omp_cancel.store(true, .release);
+             if (jp.*.session) |s| s.stop(true);
+         }
+         var wait_i: usize = 0;
+@@ -3075,6 +3086,14 @@ pub const RuntimeAuthManager = struct {
+             io.sleep(.fromMilliseconds(10), .awake) catch {};
+             self.mu.lockUncancelable(io);
+         }
++        if (self.jobs.get("omp")) |job| {
++            if (job.omp_worker) |worker| {
++                self.mu.unlock(io);
++                worker.join();
++                self.mu.lockUncancelable(io);
++                job.omp_worker = null;
++            }
++        }
+         var it3 = self.jobs.valueIterator();
+         while (it3.next()) |jp| jp.*.deinit(self.allocator);
+         self.jobs.deinit(self.allocator);
+@@ -3099,6 +3118,10 @@ pub const RuntimeAuthManager = struct {
+ 
+     fn onPtyOutput(ctx: *anyopaque, _: []const u8, chunk: []const u8) void {
+         const job: *LiveAuthJob = @ptrCast(@alignCast(ctx));
++        onAuthOutput(job, chunk);
++    }
++
++    fn onAuthOutput(job: *LiveAuthJob, chunk: []const u8) void {
+         const mgr = job.mgr;
+         if (mgr.shutting_down.load(.acquire)) return;
+         const io = std.Io.Threaded.global_single_threaded.io();
+@@ -3110,7 +3133,7 @@ pub const RuntimeAuthManager = struct {
+             defer mgr.mu.unlock(io);
+             if (mgr.shutting_down.load(.acquire)) return;
+             // Verify job is still active for its runtime key
+-            if (mgr.jobs.get(job.runtime) != job) return;
++            if (mgr.jobs.get(job.runtime) != job or job.cancelled) return;
+             appendStrippedAnsi(mgr.allocator, &job.output, chunk, 16 * 1024) catch return;
+             const hints = parseAuthOutputHints(job.output.items);
+             if (hints.url.len > 0 and !std.mem.eql(u8, job.auth_url, hints.url)) {
+@@ -3227,6 +3250,9 @@ pub const RuntimeAuthManager = struct {
+         const a = self.allocator;
+         const io = std.Io.Threaded.global_single_threaded.io();
+         if (cli_exe.len == 0) return error.RuntimeNotFound;
++        if (std.mem.eql(u8, runtime_id, "omp")) {
++            return self.startOmpAction(cli_exe, provider_in, credential, is_logout, settings_json);
++        }
+ 
+         const is_pi = std.mem.eql(u8, runtime_id, "pi");
+         const trimmed = std.mem.trim(u8, provider_in, " \t\r\n");
+@@ -3385,12 +3411,150 @@ pub const RuntimeAuthManager = struct {
+         self.notify(runtime_id, false);
+     }
+ 
++    const OmpAction = struct {
++        job: *LiveAuthJob,
++        exe: []u8,
++        settings: []u8,
++        credential_id: ?i64,
++
++        fn run(action: OmpAction) void {
++            const job = action.job;
++            const mgr = job.mgr;
++            defer mgr.allocator.free(action.settings);
++            defer mgr.allocator.free(action.exe);
++            var scratch = std.heap.ArenaAllocator.init(mgr.allocator);
++            defer scratch.deinit();
++            const result = action.execute(scratch.allocator());
++            if (result) |_| {
++                _ = @import("warm_pool.zig").evictRuntime(job.runtime);
++            } else |_| {}
++            const io = std.Io.Threaded.global_single_threaded.io();
++            {
++                mgr.mu.lockUncancelable(io);
++                defer mgr.mu.unlock(io);
++                if (mgr.shutting_down.load(.acquire) or mgr.jobs.get(job.runtime) != job or job.cancelled) return;
++                replaceStr(mgr.allocator, &job.auth_url, "");
++                replaceStr(mgr.allocator, &job.user_code, "");
++                if (result) |remote_signed_out| {
++                    replaceStr(mgr.allocator, &job.state, if (remote_signed_out) "succeeded" else "failed");
++                    replaceStr(mgr.allocator, &job.message, if (remote_signed_out) "Authentication completed." else "Removed the OMP credential locally. The provider could not revoke the connection.");
++                    job.output.clearRetainingCapacity();
++                } else |err| {
++                    replaceStr(mgr.allocator, &job.state, "failed");
++                    if (action.credential_id != null or err != error.OmpLoginFailed or job.output.items.len == 0) {
++                        replaceStr(mgr.allocator, &job.message, if (action.credential_id != null) "OMP sign-out failed. Refresh the account list and try again." else "Could not start OMP sign-in.");
++                    }
++                }
++            }
++            mgr.notify(job.runtime, true);
++        }
++
++        fn execute(action: OmpAction, a: Allocator) !bool {
++            const job = action.job;
++            const base = try @import("discover.zig").Env.initProcess(a);
++            const settings = try std.json.parseFromSliceLeaky(std.json.Value, a, action.settings, .{});
++            var env = try buildRuntimeEnvAlloc(a, &base.map, settings, job.runtime, &.{});
++            if (action.credential_id) |id| return @import("omp_auth.zig").logout(a, action.exe, &env, job.provider, id, &job.omp_cancel);
++
++            // Pipes keep readline from echoing API keys and OAuth callbacks.
++            const argv = try @import("discover.zig").fixedCliArgv(a, action.exe, &.{ "login", job.provider }, &env);
++            const io = @import("../workspace/workspace.zig").sharedProcIo();
++            var child = try std.process.spawn(io, .{
++                .argv = argv,
++                .environ_map = &env,
++                .cwd = if (homeDirFromEnv(&env)) |home| .{ .path = home } else .inherit,
++                .stdin = .pipe,
++                .stdout = .pipe,
++                .stderr = .pipe,
++                .pgid = @import("thread_lock.zig").child_pgid,
++                .create_no_window = true,
++            });
++            var watch: command.Watch = undefined;
++            try watch.start(&child, io, 10 * 60_000, &job.omp_cancel);
++            defer watch.finish(&child);
++            {
++                job.mgr.mu.lockUncancelable(io);
++                job.omp_stdin = child.stdin;
++                job.mgr.mu.unlock(io);
++                defer {
++                    job.mgr.mu.lockUncancelable(io);
++                    job.omp_stdin = null;
++                    job.mgr.mu.unlock(io);
++                }
++                var storage: std.Io.File.MultiReader.Buffer(2) = undefined;
++                var streams: std.Io.File.MultiReader = undefined;
++                streams.init(a, io, storage.toStreams(), &.{ child.stdout.?, child.stderr.? });
++                defer streams.deinit();
++                while (streams.fill(1, .none)) |_| {
++                    for (0..2) |i| {
++                        const reader = streams.reader(i);
++                        const bytes = reader.buffered();
++                        if (bytes.len > 0) onAuthOutput(job, bytes);
++                        reader.toss(bytes.len);
++                    }
++                } else |err| if (err != error.EndOfStream) return err;
++                try streams.checkAnyError();
++            }
++            const term = try child.wait(io);
++            if (term != .exited or term.exited != 0) return error.OmpLoginFailed;
++            return true;
++        }
++    };
++
++    fn startOmpAction(self: *RuntimeAuthManager, exe: []const u8, provider: []const u8, credential: []const u8, is_logout: bool, settings_json: []const u8) !void {
++        if (provider.len == 0 or provider[0] == '-' or std.mem.indexOfScalar(u8, provider, 0) != null) return error.InvalidParams;
++        const credential_id = if (is_logout) std.fmt.parseUnsigned(i64, credential, 10) catch return error.InvalidParams else null;
++        const a = self.allocator;
++        const exe_copy = try a.dupe(u8, exe);
++        errdefer a.free(exe_copy);
++        const settings = try a.dupe(u8, settings_json);
++        errdefer a.free(settings);
++        const job = try a.create(LiveAuthJob);
++        job.* = .{ .mgr = self, .runtime = &.{} };
++        errdefer job.deinit(a);
++        job.runtime = try a.dupe(u8, "omp");
++        job.provider = try a.dupe(u8, provider);
++        job.action = try a.dupe(u8, if (is_logout) "logout" else "login");
++        job.state = try a.dupe(u8, "running");
++        job.message = try a.dupe(u8, if (is_logout) "Signing out…" else "Starting sign-in…");
++        const io = std.Io.Threaded.global_single_threaded.io();
++        const old_job = blk: {
++            self.mu.lockUncancelable(io);
++            defer self.mu.unlock(io);
++            if (self.shutting_down.load(.acquire)) return error.ShuttingDown;
++            if (self.jobs.get(job.runtime)) |active| {
++                if (std.mem.eql(u8, active.state, "running")) return error.AuthAlreadyRunning;
++            }
++            try self.jobs.ensureUnusedCapacity(a, 1);
++            job.omp_worker = try std.Thread.spawn(shared.worker_thread, OmpAction.run, .{OmpAction{
++                .job = job,
++                .exe = exe_copy,
++                .settings = settings,
++                .credential_id = credential_id,
++            }});
++            const old = self.jobs.fetchRemove(job.runtime);
++            self.jobs.putAssumeCapacity(job.runtime, job);
++            break :blk old;
++        };
++        if (old_job) |old| old.value.deinit(a);
++        self.notify("omp", false);
++    }
++
+     pub fn sendInput(self: *RuntimeAuthManager, runtime_id: []const u8, text: []const u8) !void {
+         const io = std.Io.Threaded.global_single_threaded.io();
+         const sess: ?*pty_mod.PtySession = blk: {
+             self.mu.lockUncancelable(io);
+             defer self.mu.unlock(io);
+             const job = self.jobs.get(runtime_id) orelse return error.NotFound;
++            if (std.mem.eql(u8, runtime_id, "omp")) {
++                if (job.cancelled or !std.mem.eql(u8, job.state, "running")) return error.NotFound;
++                const stdin = job.omp_stdin orelse return error.NotFound;
++                if (std.mem.indexOfAny(u8, text, "\r\n\x00") != null) return error.InvalidParams;
++                var writer = stdin.writerStreaming(io, &.{});
++                try writer.interface.writeAll(text);
++                try writer.interface.writeByte('\n');
++                return;
++            }
+             const s = job.session orelse return error.NotFound;
+             s.retain();
+             break :blk s;
+@@ -3410,6 +3574,7 @@ pub const RuntimeAuthManager = struct {
+             defer self.mu.unlock(io);
+             const job = self.jobs.get(runtime_id) orelse return false;
+             job.cancelled = true;
++            job.omp_cancel.store(true, .release);
+             replaceStr(self.allocator, &job.state, "cancelled");
+             replaceStr(self.allocator, &job.message, "Authentication cancelled.");
+             replaceStr(self.allocator, &job.auth_url, "");
+@@ -3468,7 +3633,7 @@ pub const RuntimeAuthManager = struct {
+             try rb.fieldString(a, &f, "action", job.action);
+             try rb.fieldString(a, &f, "state", job.state);
+             if (job.message.len > 0) try rb.fieldString(a, &f, "message", job.message);
+-            if (job.output.items.len > 0) try rb.fieldString(a, &f, "output", job.output.items);
++            if (!std.mem.eql(u8, job.runtime, "omp") and job.output.items.len > 0) try rb.fieldString(a, &f, "output", job.output.items);
+             if (is_running and job.auth_url.len > 0) try rb.fieldString(a, &f, "auth_url", job.auth_url);
+             if (is_running and job.user_code.len > 0) try rb.fieldString(a, &f, "user_code", job.user_code);
+             try rb.endObject(a);
 diff --git a/daemon/src/runtime/discover.zig b/daemon/src/runtime/discover.zig
 index 769a930..b28ba61 100644
 --- a/daemon/src/runtime/discover.zig
@@ -867,10 +1413,10 @@ index 769a930..b28ba61 100644
      const parsed = try std.json.parseFromSlice(std.json.Value, a, json, .{});
      defer parsed.deinit();
 diff --git a/daemon/src/runtime/executor.zig b/daemon/src/runtime/executor.zig
-index 5d7ed67..56e0d16 100644
+index 5d7ed67..46a734d 100644
 --- a/daemon/src/runtime/executor.zig
 +++ b/daemon/src/runtime/executor.zig
-@@ -4862,19 +4862,24 @@ fn runDimLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []c
+@@ -4862,19 +4862,26 @@ fn runDimLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []c
  fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []const u8, sink: *LiveSink) !void {
      const io = @import("../workspace/workspace.zig").sharedProcIo();
      const thinking = mapEffortToPiThinking(spec.effort);
@@ -894,11 +1440,19 @@ index 5d7ed67..56e0d16 100644
      const eff_model: []const u8 = if (pi_route) |r| r.upstream_model else spec.model;
  
 -    const pool_key = try std.fmt.allocPrint(a, "pi\x00{s}\x00{s}\x00{s}\x00{s}\x00{s}\x00{x}\x00{s}", .{ agent_sandbox.poolExe(spec.sandbox, exe), spec.cwd, spec.thread_id, eff_model, thinking, route_fp, probe_env.get("PI_CODING_AGENT_DIR") orelse "" });
-+    const pool_key = try std.fmt.allocPrint(a, "{s}\x00{s}\x00{s}\x00{s}\x00{s}\x00{s}\x00{x}\x00{s}", .{ spec.runtime, agent_sandbox.poolExe(spec.sandbox, exe), spec.cwd, spec.thread_id, eff_model, thinking, route_fp, probe_env.get("PI_CODING_AGENT_DIR") orelse "" });
++    // OMP sets approval at process startup, so a different policy needs a different child.
++    const permission_mode = if (is_omp) @import("preview.zig").parseMode(spec.permission_mode) orelse "" else "";
++    const pool_key = try std.fmt.allocPrint(a, "{s}\x00{s}\x00{s}\x00{s}\x00{s}\x00{s}\x00{x}\x00{s}\x00{s}", .{ spec.runtime, agent_sandbox.poolExe(spec.sandbox, exe), spec.cwd, spec.thread_id, eff_model, thinking, route_fp, probe_env.get("PI_CODING_AGENT_DIR") orelse "", permission_mode });
      defer a.free(pool_key);
  
      var reused_warm = false;
-@@ -4890,9 +4895,7 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
+@@ -4885,14 +4892,13 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
+                 break :blk warm;
+             }
+         }
++        if (is_omp) _ = warm_pool.evictRuntimeThread(spec.runtime, spec.thread_id, "");
+         var env = try probe_env.clone(a);
+         defer env.deinit();
          warm_pool.applyFastStartupEnv(&env);
          try env.put("PYTHONUTF8", "1");
          try env.put("PYTHONIOENCODING", "utf-8");
@@ -909,16 +1463,16 @@ index 5d7ed67..56e0d16 100644
  
          const launch = try warm_pool.resolvePiDirectLaunchAlloc(a, io, exe, &env);
          defer launch.deinit(a);
-@@ -4903,7 +4906,7 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
+@@ -4903,7 +4909,7 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
          if (launch.prefix_arg) |pa| try argv.append(a, pa);
          // Isolate from unmanaged host ~/.pi/agent extensions (which can fail startup when expired/broken),
          // matching Go `pi_materializer.go` clean startup flags while still using Pi's auth.json OAuth logins.
 -        try argv.appendSlice(a, &.{ "--mode", "rpc", "--no-extensions", "--no-themes", "--no-prompt-templates", "--no-approve" });
-+        try argv.appendSlice(a, reg.pi.liveArgs(spec.runtime));
++        try argv.appendSlice(a, reg.pi.liveArgs(spec.runtime, permission_mode));
          if (pi_route) |r| try argv.appendSlice(a, &.{ "--provider", r.provider_id });
          if (eff_model.len > 0) try argv.appendSlice(a, &.{ "--model", eff_model });
          if (thinking.len > 0) try argv.appendSlice(a, &.{ "--thinking", thinking });
-@@ -4969,7 +4972,7 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
+@@ -4969,7 +4975,7 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
      const stdin_f = &(entry.child.stdin orelse return error.MissingStdin);
      const stdout_f = &(entry.child.stdout orelse return error.MissingStdout);
  
@@ -927,7 +1481,7 @@ index 5d7ed67..56e0d16 100644
      const Ctx = struct {
          a: Allocator,
          io: std.Io,
-@@ -5416,7 +5419,7 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
+@@ -5416,7 +5422,7 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
                      runAgyLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
                  } else if (std.mem.eql(u8, rt, "claude")) {
                      runClaudeLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
@@ -936,7 +1490,7 @@ index 5d7ed67..56e0d16 100644
                      runPiLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
                  } else if (std.mem.eql(u8, rt, opencode.runtime_id)) {
                      runOpenCodeLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
-@@ -5669,7 +5672,7 @@ pub fn executeSubprocessTurn(
+@@ -5669,7 +5675,7 @@ pub fn executeSubprocessTurn(
                  c.runtimes.codex_rt.handleNotificationLine(line, ts, &c.codex_usage) catch {};
              } else if (std.mem.eql(u8, c.runtime_id, "claude")) {
                  c.runtimes.claude_rt.handleStreamLine(line, ts) catch {};
@@ -945,11 +1499,236 @@ index 5d7ed67..56e0d16 100644
                  c.runtimes.pi_rt.handleEventLine(line, ts) catch {};
              } else if (std.mem.eql(u8, c.runtime_id, "agy")) {
                  if (c.acp_local) |ar| ar.handleAcpLine(line, ts) catch {};
+diff --git a/daemon/src/runtime/handoff.zig b/daemon/src/runtime/handoff.zig
+index e3c760c..4fb903b 100644
+--- a/daemon/src/runtime/handoff.zig
++++ b/daemon/src/runtime/handoff.zig
+@@ -189,7 +189,7 @@ pub fn shouldAppendAfterSlash(runtime: []const u8, prompt: []const u8) bool {
+     while (end < trimmed.len and !std.ascii.isWhitespace(trimmed[end])) : (end += 1) {
+         if (trimmed[end] == '/') return false;
+     }
+-    return std.ascii.eqlIgnoreCase(runtime, "pi") or std.ascii.eqlIgnoreCase(runtime, "opencode");
++    return std.ascii.eqlIgnoreCase(runtime, "pi") or std.ascii.eqlIgnoreCase(runtime, "omp") or std.ascii.eqlIgnoreCase(runtime, "opencode");
+ }
+ 
+ /// Escape quoted `/cmd` tokens inside historical text with a UTF-8 word joiner (`/\u2060`)
+diff --git a/daemon/src/runtime/install.zig b/daemon/src/runtime/install.zig
+index 46f4b23..d7e99bf 100644
+--- a/daemon/src/runtime/install.zig
++++ b/daemon/src/runtime/install.zig
+@@ -7,7 +7,7 @@ const version = @import("version.zig");
+ const Allocator = std.mem.Allocator;
+ const Str = []const u8;
+ const native = @import("native_cli.zig");
+-const Runtime = native.Runtime;
++const Runtime = enum { codex, claude, agy, pi, dim, opencode, omp };
+ const Method = enum { official, npm };
+ const State = enum { idle, running, succeeded, failed, cancelled };
+ const Daemon = @import("../core/actor.zig").Daemon;
+@@ -180,6 +180,7 @@ fn npmPackage(rt: Runtime) ?Str {
+         .pi => "@earendil-works/pi-coding-agent@latest",
+         .dim => "dimcode-alpha@alpha",
+         .opencode => "@opencode/cli@2",
++        .omp => "@oh-my-pi/pi-coding-agent@latest",
+         .agy => null,
+     };
+ }
+@@ -314,7 +315,7 @@ fn execute(gpa: Allocator, data_dir: Str, rt: Runtime, settings_json: Str, lates
+     var probe_env = try auth.buildRuntimeEnvAlloc(a, &env.map, settings, @tagName(rt), &.{});
+     const spec = discover.findSpec(@tagName(rt)).?;
+     const pinned = std.mem.trim(u8, discover.configuredOrEnvExecutable(&env, settings, spec), " \t\r\n").len != 0;
+-    const managed = job.method == .official and !pinned and env.get("KEPHAL_TEST_RUNTIME_DIR") == null;
++    const managed = job.method == .official and !pinned and env.get("KEPHAL_TEST_RUNTIME_DIR") == null and rt != .omp;
+     if (!job.upgrade and job.method == .official and !managed) return error.CustomExecutable;
+     if (spec.profile_env) |apply| try apply(a, std.Io.Threaded.global_single_threaded.io(), data_dir, &probe_env);
+     const exe = try resolve(a, data_dir, &env, settings, rt, false);
+@@ -328,7 +329,8 @@ fn execute(gpa: Allocator, data_dir: Str, rt: Runtime, settings_json: Str, lates
+ 
+     // Automatic installs and upgrades use a private release, even if PATH points at npm.
+     if (managed) {
+-        const stage = try native.prepare(a, data_dir, rt, before, &probe_env, &job.cancel, result);
++        const native_rt = std.meta.stringToEnum(native.Runtime, @tagName(rt)) orelse return error.NoSupportedInstaller;
++        const stage = try native.prepare(a, data_dir, native_rt, before, &probe_env, &job.cancel, result);
+         errdefer stage.discard();
+         const path = try gpa.dupe(u8, stage.exe);
+         errdefer gpa.free(path);
+@@ -359,6 +361,7 @@ fn execute(gpa: Allocator, data_dir: Str, rt: Runtime, settings_json: Str, lates
+         // Reuse the version from the provider card. A second check in the CLI
+         // can time out or reset even after the daemon found the release.
+         .opencode => if (version.isNewerVersion(before, latest)) &.{ "upgrade", latest } else &.{"upgrade"},
++        .omp => &.{"update"},
+         else => &.{"update"},
+     };
+     if (rt == .dim and job.upgrade) {
+@@ -369,7 +372,7 @@ fn execute(gpa: Allocator, data_dir: Str, rt: Runtime, settings_json: Str, lates
+     if (pi_prefix) |prefix| {
+         try upgradeNpmPi(a, gpa, data_dir, prefix, cmd, before, &child_env, job, result);
+     } else {
+-        const timeout_ms: i64 = if (rt == .pi or rt == .opencode) download_timeout_ms else command_timeout_ms;
++        const timeout_ms: i64 = if (rt == .pi or rt == .opencode or rt == .omp) download_timeout_ms else command_timeout_ms;
+         const argv = try discover.fixedCliArgv(a, cmd, args, &child_env);
+         runCommand(gpa, argv, &child_env, &job.cancel, result, timeout_ms) catch |err| {
+             if (err != error.CommandFailed or npm or !job.upgrade) return err;
+diff --git a/daemon/src/runtime/omp_auth.zig b/daemon/src/runtime/omp_auth.zig
+new file mode 100644
+index 0000000..f2a4b0a
+--- /dev/null
++++ b/daemon/src/runtime/omp_auth.zig
+@@ -0,0 +1,149 @@
++//! OMP's native provider catalogue and account RPC. Credentials stay in OMP.
++const std = @import("std");
++const auth = @import("auth.zig");
++const command = @import("command_process.zig");
++const discover = @import("discover.zig");
++const Allocator = std.mem.Allocator;
++
++const Rpc = struct {
++    child: std.process.Child,
++    watchdog: command.Watch = undefined,
++    output: std.Io.File.Reader = undefined,
++
++    fn start(self: *Rpc, a: Allocator, io: std.Io, exe: []const u8, env: *std.process.Environ.Map, timeout_ms: i64, cancel: command.Cancel) !void {
++        // An explicit built-in model lets RPC start on profiles with no credentials.
++        // Account commands never submit a model prompt.
++        const argv = try discover.fixedCliArgv(a, exe, &.{
++            "--mode",  "rpc",            "--no-session", "--no-ui", "--no-skills", "--no-lsp", "--no-rules", "--offline",
++            "--model", "openai/gpt-5.2",
++        }, env);
++        self.child = try std.process.spawn(io, .{
++            .argv = argv,
++            .environ_map = env,
++            .cwd = if (auth.homeDirFromEnv(env)) |home| .{ .path = home } else .inherit,
++            .stdin = .pipe,
++            .stdout = .pipe,
++            .stderr = .ignore,
++            .pgid = @import("thread_lock.zig").child_pgid,
++            .create_no_window = true,
++        });
++        try self.watchdog.start(&self.child, io, timeout_ms, cancel);
++        errdefer self.watchdog.finish(&self.child);
++        self.output = self.child.stdout.?.readerStreaming(io, try a.alloc(u8, 1 << 20));
++    }
++
++    fn request(self: *Rpc, a: Allocator, request_body: anytype) !std.json.Value {
++        const request_json = try std.json.Stringify.valueAlloc(a, request_body, .{});
++        var writer = self.child.stdin.?.writerStreaming(self.watchdog.io, &.{});
++        try writer.interface.writeAll(request_json);
++        try writer.interface.writeByte('\n');
++        while (try self.output.interface.takeDelimiter('\n')) |line| {
++            if (std.mem.indexOf(u8, line, "\"kephal-auth\"") == null) continue;
++            const frame = try std.json.parseFromSliceLeaky(std.json.Value, a, line, .{ .allocate = .alloc_always });
++            if (frame != .object or !std.mem.eql(u8, str(frame, "id"), "kephal-auth")) continue;
++            if (!boolField(frame, "success")) return error.OmpAuthRequestFailed;
++            return frame.object.get("data") orelse return error.OmpAuthResponseInvalid;
++        }
++        return error.OmpAuthResponseMissing;
++    }
++};
++
++fn str(value: std.json.Value, key: []const u8) []const u8 {
++    if (value != .object) return "";
++    const field = value.object.get(key) orelse return "";
++    return if (field == .string) field.string else "";
++}
++
++fn boolField(value: std.json.Value, key: []const u8) bool {
++    if (value != .object) return false;
++    const field = value.object.get(key) orelse return false;
++    return field == .bool and field.bool;
++}
++
++fn array(value: std.json.Value, key: []const u8) ![]const std.json.Value {
++    if (value != .object) return error.OmpAuthResponseInvalid;
++    const field = value.object.get(key) orelse return error.OmpAuthResponseInvalid;
++    return if (field == .array) field.array.items else error.OmpAuthResponseInvalid;
++}
++
++fn appendProvider(a: Allocator, entries: *std.ArrayList(auth.OAuthProviderStatus), provider: std.json.Value, account: ?std.json.Value, live: bool) !void {
++    const id = str(provider, "id");
++    const name = str(provider, "name");
++    if (id.len == 0 or name.len == 0) return;
++    const connected = boolField(provider, "authenticated");
++    var entry: auth.OAuthProviderStatus = .{ .connected = connected };
++    errdefer entry.deinit(a);
++    entry.id = try a.dupe(u8, id);
++    entry.name = try a.dupe(u8, name);
++    if (account) |credential| {
++        if (credential != .object) return error.OmpAuthResponseInvalid;
++        const credential_id = credential.object.get("credentialId") orelse return error.OmpAuthResponseInvalid;
++        if (credential_id != .integer or credential_id.integer < 0) return error.OmpAuthResponseInvalid;
++        entry.credential_id = try std.fmt.allocPrint(a, "{d}", .{credential_id.integer});
++        entry.email = try a.dupe(u8, str(credential, "label"));
++        entry.auth_type = try a.dupe(u8, str(credential, "type"));
++    } else if (connected) {
++        entry.auth_type = try a.dupe(u8, "external");
++    }
++    if (!live) {
++        entry.status = try a.dupe(u8, "unchecked");
++    } else if (!boolField(provider, "available")) {
++        entry.status = try a.dupe(u8, "unavailable");
++    }
++    try entries.append(a, entry);
++}
++
++pub fn probe(a: Allocator, exe: []const u8, env: *std.process.Environ.Map, timeout_ms: i64, cancel: command.Cancel) !auth.AccountInfo {
++    const io = @import("../workspace/workspace.zig").sharedProcIo();
++    var arena = std.heap.ArenaAllocator.init(a);
++    defer arena.deinit();
++    const temp = arena.allocator();
++    var entries: std.ArrayList(auth.OAuthProviderStatus) = .empty;
++    errdefer {
++        for (entries.items) |*entry| entry.deinit(a);
++        entries.deinit(a);
++    }
++    var rpc: Rpc = undefined;
++    const live = blk: {
++        rpc.start(temp, io, exe, env, timeout_ms, cancel) catch break :blk false;
++        defer rpc.watchdog.finish(&rpc.child);
++        const data = rpc.request(temp, .{ .id = "kephal-auth", .type = "get_login_providers" }) catch break :blk false;
++        const providers = array(data, "providers") catch break :blk false;
++        for (providers) |provider| {
++            const id = str(provider, "id");
++            if (boolField(provider, "authenticated")) {
++                const result = rpc.request(temp, .{ .id = "kephal-auth", .type = "get_logout_accounts", .providerId = id }) catch null;
++                if (result) |value| {
++                    const accounts = array(value, "accounts") catch &.{};
++                    if (accounts.len > 0) {
++                        for (accounts) |account| try appendProvider(a, &entries, provider, account, true);
++                        continue;
++                    }
++                }
++            }
++            try appendProvider(a, &entries, provider, null, true);
++        }
++        break :blk true;
++    };
++    if (!live) {
++        // Older OMP builds can still expose the built-in login catalogue without a session.
++        var result = try auth.runCliAlloc(temp, exe, &.{ "auth-broker", "list", "--json" }, timeout_ms, env, auth.homeDirFromEnv(env), cancel);
++        defer result.deinit(temp);
++        if (result.exit_code != 0) return error.OmpAuthResponseMissing;
++        const providers = try std.json.parseFromSliceLeaky(std.json.Value, temp, result.stdout, .{});
++        if (providers != .array) return error.OmpAuthResponseInvalid;
++        for (providers.array.items) |provider| try appendProvider(a, &entries, provider, null, false);
++    }
++    var logged_in = false;
++    for (entries.items) |entry| logged_in = logged_in or entry.connected;
++    return .{ .logged_in = logged_in, .oauth_providers = try entries.toOwnedSlice(a) };
++}
++
++pub fn logout(a: Allocator, exe: []const u8, env: *std.process.Environ.Map, provider: []const u8, credential_id: i64, cancel: command.Cancel) !bool {
++    const io = @import("../workspace/workspace.zig").sharedProcIo();
++    var rpc: Rpc = undefined;
++    try rpc.start(a, io, exe, env, 30_000, cancel);
++    defer rpc.watchdog.finish(&rpc.child);
++    const data = try rpc.request(a, .{ .id = "kephal-auth", .type = "logout", .providerId = provider, .credentialId = credential_id });
++    return str(data, "signOutError").len == 0;
++}
 diff --git a/daemon/src/runtime/pi.zig b/daemon/src/runtime/pi.zig
-index dbee883..76a2a4a 100644
+index dbee883..eac1a0b 100644
 --- a/daemon/src/runtime/pi.zig
 +++ b/daemon/src/runtime/pi.zig
-@@ -9,6 +9,25 @@ const Allocator = std.mem.Allocator;
+@@ -9,6 +9,44 @@ const Allocator = std.mem.Allocator;
  
  pub const runtime_id = "pi";
  
@@ -966,17 +1745,36 @@ index dbee883..76a2a4a 100644
 +    env.* = configured;
 +}
 +
-+pub fn liveArgs(id: []const u8) []const []const u8 {
-+    if (std.mem.eql(u8, id, "omp"))
-+        return &.{ "--mode", "rpc", "--no-extensions", "--no-title", "--approval-mode", "always-ask" };
++pub fn liveArgs(id: []const u8, permission_mode: []const u8) []const []const u8 {
++    if (std.mem.eql(u8, id, "omp")) {
++        const base = [_][]const u8{ "--mode", "rpc", "--no-title", "--approval-mode" };
++        if (std.mem.eql(u8, permission_mode, "full-access")) return &(base ++ [_][]const u8{"yolo"});
++        if (std.mem.eql(u8, permission_mode, "auto-accept-edits")) return &(base ++ [_][]const u8{"write"});
++        return &(base ++ [_][]const u8{"always-ask"});
++    }
 +    return &.{ "--mode", "rpc", "--no-extensions", "--no-themes", "--no-prompt-templates", "--no-approve" };
++}
++
++test "OMP live sessions retain native extension discovery and map permissions" {
++    const t = std.testing;
++    const safe = liveArgs("omp", "approval-required");
++    const full = liveArgs("omp", "full-access");
++    try t.expectEqualStrings("always-ask", safe[safe.len - 1]);
++    try t.expectEqualStrings("yolo", full[full.len - 1]);
++    var disabled = false;
++    for (safe) |arg| disabled = disabled or std.mem.eql(u8, arg, "--no-extensions");
++    try t.expect(!disabled);
++    const pi_args = liveArgs("pi", "full-access");
++    disabled = false;
++    for (pi_args) |arg| disabled = disabled or std.mem.eql(u8, arg, "--no-extensions");
++    try t.expect(disabled);
 +}
 +
  pub const PiImageInput = struct {
      mime_type: []const u8,
      base64_data: []const u8,
 diff --git a/daemon/src/runtime/preview.zig b/daemon/src/runtime/preview.zig
-index 77b28ef..9130add 100644
+index 77b28ef..32fb43b 100644
 --- a/daemon/src/runtime/preview.zig
 +++ b/daemon/src/runtime/preview.zig
 @@ -7,6 +7,7 @@
@@ -995,7 +1793,7 @@ index 77b28ef..9130add 100644
 +    } else if (pi_rpc.isRpcRuntime(runtime_id)) {
          // executor runPiLive argv; RPC params follow Go pi Preview.
 -        try args.appendSlice(ar, &.{ "--mode", "rpc", "--no-extensions", "--no-themes", "--no-prompt-templates", "--no-approve" });
-+        try args.appendSlice(ar, pi_rpc.liveArgs(runtime_id));
++        try args.appendSlice(ar, pi_rpc.liveArgs(runtime_id, parseMode(firstNonEmpty(t.permission_mode, cfg.mode)) orelse ""));
          const thinking = piThinking(effort);
          if (model.len > 0) try args.appendSlice(ar, &.{ "--model", model });
          if (thinking.len > 0) try args.appendSlice(ar, &.{ "--thinking", thinking });
@@ -1008,6 +1806,36 @@ index 77b28ef..9130add 100644
          const thread: Thread = if (std.mem.eql(u8, rt, "codex")) .{ .model = "gpt-6.2-astra" } else .{ .effort = "persistent" };
          const other = try previewJsonAlloc(a, rt, thread, cfg, "");
          defer a.free(other);
+@@ -418,6 +419,29 @@ test "claude preview maps permission modes" {
+     try std.testing.expect(p.value.object.get("resolved_path") == null);
+ }
+ 
++test "OMP launch preview applies the selected approval policy" {
++    const t = std.testing;
++    const a = t.allocator;
++    const cases = [_]struct { thread: Thread, config: Config = .{}, approval: []const u8 }{
++        .{ .thread = .{ .permission_mode = "full-access" }, .approval = "yolo" },
++        .{ .thread = .{ .permission_mode = "approval-required" }, .config = .{ .mode = "full-access" }, .approval = "always-ask" },
++        .{ .thread = .{}, .config = .{ .mode = "full-access" }, .approval = "yolo" },
++        .{ .thread = .{ .permission_mode = "auto-accept-edits" }, .approval = "write" },
++        .{ .thread = .{ .permission_mode = "auto" }, .approval = "always-ask" },
++        .{ .thread = .{}, .approval = "always-ask" },
++    };
++    for (cases) |case| {
++        const raw = try previewJsonAlloc(a, "omp", case.thread, case.config, "");
++        defer a.free(raw);
++        const p = try std.json.parseFromSlice(std.json.Value, a, raw, .{});
++        defer p.deinit();
++        const command = p.value.object.get("command_line").?.string;
++        const arg = try std.fmt.allocPrint(a, "--approval-mode {s}", .{case.approval});
++        defer a.free(arg);
++        try t.expect(std.mem.endsWith(u8, command, arg));
++    }
++}
++
+ test "agy and pi previews carry session params" {
+     const a = std.testing.allocator;
+     const agy = try previewJsonAlloc(a, "agy", .{ .model = "gemini-3", .effort = "high", .permission_mode = "plan" }, .{}, "");
 diff --git a/daemon/src/runtime/registry.zig b/daemon/src/runtime/registry.zig
 index 2055131..8172a2a 100644
 --- a/daemon/src/runtime/registry.zig
@@ -1123,15 +1951,56 @@ index 4d72747..b7f479a 100644
  
      var child = try std.process.spawn(io, .{
          .argv = argv.items,
-diff --git a/daemon/src/main.zig b/daemon/src/main.zig
-index 9d4fa25..f7fb5d4 100644
---- a/daemon/src/main.zig
-+++ b/daemon/src/main.zig
-@@ -455,6 +455,7 @@ test {
-     _ = mcp_bridge;
-     _ = mcp_external;
-     _ = cli;
-+    _ = @import("config/mod.zig");
-     _ = @import("core/rpc/registry.zig");
-     _ = @import("mcp/tools/registry.zig");
-     _ = runtime.core;
+diff --git a/daemon/src/runtime/version.zig b/daemon/src/runtime/version.zig
+index 8c56b36..96fa990 100644
+--- a/daemon/src/runtime/version.zig
++++ b/daemon/src/runtime/version.zig
+@@ -123,7 +123,7 @@ fn comparePreRelease(a: []const u8, b: []const u8) std.math.Order {
+ // ── In-memory 15-minute version cache (zero heap allocations) ───────────────
+ 
+ const version_cache_ttl_ms: i64 = 15 * 60 * 1000;
+-const cache_keys = [_][]const u8{ "codex", "claude", "agy", "pi", "dim", "opencode" };
++const cache_keys = [_][]const u8{ "codex", "claude", "agy", "pi", "omp", "dim", "opencode" };
+ 
+ const CacheSlot = struct {
+     buf: [64]u8 = @splat(0),
+@@ -246,6 +246,9 @@ fn fetchLatestVersionAlloc(
+     if (std.mem.eql(u8, runtime_id, "pi")) {
+         return fetchJsonTagVersionAlloc(a, pi_release, opts);
+     }
++    if (std.mem.eql(u8, runtime_id, "omp")) {
++        return fetchJsonTagVersionAlloc(a, omp_release, opts);
++    }
+     if (std.mem.eql(u8, runtime_id, "dim")) {
+         return fetchGitHubReleaseArrayVersionAlloc(a, dim_releases, opts);
+     }
+@@ -263,6 +266,7 @@ fn fetchLatestVersionAlloc(
+ pub const codex_channel = "https://releases.openai.com/codex/channels/latest";
+ pub const claude_releases = "https://downloads.claude.ai/claude-code-releases";
+ pub const pi_release = "https://api.github.com/repos/earendil-works/pi/releases/latest";
++pub const omp_release = "https://api.github.com/repos/can1357/oh-my-pi/releases/latest";
+ pub const dim_releases = "https://api.github.com/repos/arcships/dim/releases?per_page=5";
+ pub const opencode_release = "https://opencode.ai/update/api/latest/cli/opencode";
+ 
+diff --git a/daemon/src/store/migrations.zig b/daemon/src/store/migrations.zig
+index 4504e21..8844d09 100644
+--- a/daemon/src/store/migrations.zig
++++ b/daemon/src/store/migrations.zig
+@@ -532,7 +532,7 @@ fn backfillHistoricalRuntimes(db: *sqlite.Db) !void {
+         \\SELECT run_id, lower(trim(source)), ''
+         \\FROM events
+         \\WHERE run_id != ''
+-        \\  AND lower(trim(source)) IN ('codex', 'agy', 'claude', 'dim', 'pi', 'opencode')
++        \\  AND lower(trim(source)) IN ('codex', 'agy', 'claude', 'dim', 'pi', 'omp', 'opencode')
+         \\GROUP BY run_id;
+         \\INSERT OR IGNORE INTO _rt_backfill(run_id, runtime, model)
+         \\SELECT r.id,
+@@ -551,7 +551,7 @@ fn backfillHistoricalRuntimes(db: *sqlite.Db) !void {
+         \\WHERE r.state != 'queued'
+         \\  AND json_valid(CAST(t.data AS TEXT))
+         \\  AND json_type(CAST(t.data AS TEXT)) = 'object'
+-        \\  AND lower(trim(COALESCE(json_extract(CAST(t.data AS TEXT), '$.Runtime'), ''))) IN ('codex', 'agy', 'claude', 'dim', 'pi', 'opencode');
++        \\  AND lower(trim(COALESCE(json_extract(CAST(t.data AS TEXT), '$.Runtime'), ''))) IN ('codex', 'agy', 'claude', 'dim', 'pi', 'omp', 'opencode');
+         \\UPDATE runs
+         \\SET data = CAST(
+         \\      CASE
