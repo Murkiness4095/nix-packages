@@ -1574,7 +1574,7 @@ new file mode 100644
 index 0000000..f2a4b0a
 --- /dev/null
 +++ b/daemon/src/runtime/omp_auth.zig
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,161 @@
 +//! OMP's native provider catalogue and account RPC. Credentials stay in OMP.
 +const std = @import("std");
 +const auth = @import("auth.zig");
@@ -1643,11 +1643,23 @@ index 0000000..f2a4b0a
 +    return if (field == .array) field.array.items else error.OmpAuthResponseInvalid;
 +}
 +
++fn showProvider(id: []const u8, connected: bool) bool {
++    // The device flow shares credentials with the browser-based Codex entry.
++    if (std.mem.eql(u8, id, "openai-codex-device")) return false;
++    if (connected) return true;
++    for (auth.pi_builtin_oauth_providers) |spec| {
++        const omp_id = if (std.mem.eql(u8, spec.id, "xai")) "xai-oauth" else if (std.mem.eql(u8, spec.id, "kimi-coding")) "kimi-code" else spec.id;
++        if (std.mem.eql(u8, id, omp_id)) return true;
++    }
++    return false;
++}
++
 +fn appendProvider(a: Allocator, entries: *std.ArrayList(auth.OAuthProviderStatus), provider: std.json.Value, account: ?std.json.Value, live: bool) !void {
 +    const id = str(provider, "id");
 +    const name = str(provider, "name");
 +    if (id.len == 0 or name.len == 0) return;
 +    const connected = boolField(provider, "authenticated");
++    if (!showProvider(id, connected)) return;
 +    var entry: auth.OAuthProviderStatus = .{ .connected = connected };
 +    errdefer entry.deinit(a);
 +    entry.id = try a.dupe(u8, id);
