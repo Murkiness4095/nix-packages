@@ -296,6 +296,7 @@ let
     patches = [
       ./anthropic-bridge-protocol.patch
       ./omp-daemon.patch
+      ./auto-effort.patch
     ];
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
@@ -365,6 +366,7 @@ let
     patches = [
       ./zui-path.patch
       ./omp-gui.patch
+      ./auto-effort.patch
     ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
