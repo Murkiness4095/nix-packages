@@ -8,10 +8,7 @@ on:
       - README.md
       - AGENTS.md
   pull_request:
-  schedule:
-    # macOS hosted runners are scarce; run the Darwin build nightly so a
-    # queued runner never blocks Linux builds on pushes or pull requests.
-    - cron: '0 18 * * *'
+  workflow_call:
   workflow_dispatch:
     inputs:
       packages:
@@ -30,10 +27,10 @@ on:
 permissions:
   contents: read
 
-# Superseded PR runs are pure waste. Main runs are kept: with change-scoped
-# builds below, an older push may still be the only run covering its packages.
+# Only superseded PR runs are interchangeable. Each push can cover different
+# packages, so it must keep its slot even when another push or a dispatch starts.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
