@@ -1,3 +1,227 @@
+diff --git a/daemon/src/core/actor.zig b/daemon/src/core/actor.zig
+index 0f057e3..f8386d1 100644
+--- a/daemon/src/core/actor.zig
++++ b/daemon/src/core/actor.zig
+@@ -1803,11 +1803,13 @@ pub const Daemon = struct {
+         var orig_thread_json: []u8 = &.{};
+         var worktree_copy: []u8 = &.{};
+         var probe_copy: []u8 = &.{};
++        var settings_copy: []u8 = &.{};
+         var prompt_source: []u8 = &.{};
+         var target: title_gen.TitleTarget = .{ .runtime = &.{}, .model = &.{} };
+         defer {
+             if (worktree_copy.len > 0) a.free(worktree_copy);
+             if (probe_copy.len > 0) a.free(probe_copy);
++            if (settings_copy.len > 0) a.free(settings_copy);
+             if (prompt_source.len > 0) a.free(prompt_source);
+             target.deinit(a);
+         }
+@@ -1857,6 +1859,7 @@ pub const Daemon = struct {
+             }
+             if (t_wt.len > 0) worktree_copy = try a.dupe(u8, t_wt);
+             probe_copy = try a.dupe(u8, self.probe_json);
++            if (std.mem.eql(u8, target.runtime, "omp")) settings_copy = try a.dupe(u8, self.settings_json);
+         }
+ 
+         // Phase 2: Lock-free read-only `Role: "title"` inference
+@@ -1868,7 +1871,7 @@ pub const Daemon = struct {
+                 return .{ .codec = .json, .body = orig_thread_json };
+             }
+         else if (!std.mem.eql(u8, self.data_dir, ":memory:"))
+-            title_gen.runEphemeralTitleTurnAlloc(a, probe_copy, target.runtime, target.model, worktree_copy, built_prompt, self.data_dir) catch {
++            title_gen.runEphemeralTitleTurnAlloc(a, probe_copy, target.runtime, target.model, worktree_copy, built_prompt, self.data_dir, settings_copy) catch {
+                 return .{ .codec = .json, .body = orig_thread_json };
+             }
+         else
+diff --git a/daemon/src/providers/providers.zig b/daemon/src/providers/providers.zig
+index c4d0793..abb9cbe 100644
+--- a/daemon/src/providers/providers.zig
++++ b/daemon/src/providers/providers.zig
+@@ -20,7 +20,7 @@ pub const default_codex_oauth_upstream = "https://chatgpt.com/backend-api";
+ pub const default_codex_api_upstream = "https://api.openai.com/v1";
+ 
+ /// Canonical agents eligible for third-party custom providers: every agent except `agy`.
+-pub const custom_provider_agents = [_][]const u8{ "codex", "claude", "dim", "pi", "opencode" };
++pub const custom_provider_agents = [_][]const u8{ "codex", "claude", "dim", "pi", "opencode", "omp" };
+ 
+ /// Agents allowed to receive shared Codex OAuth sessions (never `agy`).
+ pub const codex_oauth_shared_agents = [_][]const u8{ "pi", "dim", "opencode" };
+@@ -31,6 +31,7 @@ pub fn canonicalAgentId(raw: []const u8) []const u8 {
+     if (std.ascii.eqlIgnoreCase(s, "claude") or std.ascii.eqlIgnoreCase(s, "claude-code") or std.ascii.eqlIgnoreCase(s, "claude code")) return "claude";
+     if (std.ascii.eqlIgnoreCase(s, "dim") or std.ascii.eqlIgnoreCase(s, "dimagent")) return "dim";
+     if (std.ascii.eqlIgnoreCase(s, "pi") or std.ascii.eqlIgnoreCase(s, "pi coding agent")) return "pi";
++    if (std.ascii.eqlIgnoreCase(s, "omp") or std.ascii.eqlIgnoreCase(s, "oh-my-pi")) return "omp";
+     if (std.ascii.eqlIgnoreCase(s, "opencode") or std.ascii.eqlIgnoreCase(s, "opencode2") or std.ascii.eqlIgnoreCase(s, "oc")) return "opencode";
+     if (std.ascii.eqlIgnoreCase(s, "agy") or std.ascii.eqlIgnoreCase(s, "antigravity")) return "agy";
+     return s;
+@@ -3137,7 +3138,7 @@ pub fn claudeRouteAlloc(
+     return null;
+ }
+ 
+-/// Isolated ephemeral Pi agent dir + `--provider`/`--model` selection for either
++/// Isolated agent profile for Pi-compatible RPC with `--provider`/`--model` selection for either
+ /// a third-party custom provider or shared Codex OAuth (`bridge_codex_to_pi`).
+ pub const PiRoute = struct {
+     agent_dir: []u8,
+@@ -3145,6 +3146,15 @@ pub const PiRoute = struct {
+     upstream_model: []u8,
+     fingerprint: u64 = 0,
+ 
++    pub fn applyEnv(self: PiRoute, runtime_id: []const u8, env: *std.process.Environ.Map) !void {
++        if (std.mem.eql(u8, runtime_id, "omp")) {
++            // A named OMP profile would place models.json in a different directory.
++            _ = env.swapRemove("OMP_PROFILE");
++            _ = env.swapRemove("PI_PROFILE");
++        }
++        try env.put("PI_CODING_AGENT_DIR", self.agent_dir);
++    }
++
+     pub fn deinit(self: PiRoute, a: Allocator) void {
+         a.free(self.agent_dir);
+         a.free(self.provider_id);
+@@ -3156,29 +3166,38 @@ fn stageIsolatedPiDirAlloc(
+     a: Allocator,
+     data_dir: []const u8,
+     child_env: *const std.process.Environ.Map,
++    runtime_id: []const u8,
+     slug: []const u8,
+     models_json: []const u8,
+ ) ![]u8 {
+     const io = std.Io.Threaded.global_single_threaded.io();
+-    const dir = try std.fs.path.join(a, &.{ data_dir, "runtime-profiles", "pi", "routed", slug });
++    const dir = try std.fs.path.join(a, &.{ data_dir, "runtime-profiles", runtime_id, "routed", slug });
+     errdefer a.free(dir);
+     try std.Io.Dir.cwd().createDirPath(io, dir);
+-    // Use the same source as Pi's status and login commands. A route may
+-    // survive logout, so invalidate a stale copy even when HOME is absent.
+-    const dst_auth = try std.fs.path.join(a, &.{ dir, "auth.json" });
+-    defer a.free(dst_auth);
+-    if (try @import("../runtime/auth.zig").piAgentDirAlloc(a, child_env)) |source| {
+-        defer a.free(source);
+-        const src_auth = try std.fs.path.join(a, &.{ source, "auth.json" });
+-        defer a.free(src_auth);
+-        if (!std.mem.eql(u8, src_auth, dst_auth))
+-            try @import("../runtime/credential_files.zig").mirror(a, io, src_auth, dst_auth);
+-    } else {
+-        std.Io.Dir.cwd().deleteFile(io, dst_auth) catch |err| if (err != error.FileNotFound) return err;
++    if (std.mem.eql(u8, runtime_id, "pi")) {
++        // Use the same source as Pi's status and login commands. A route may
++        // survive logout, so invalidate a stale copy even when HOME is absent.
++        const dst_auth = try std.fs.path.join(a, &.{ dir, "auth.json" });
++        defer a.free(dst_auth);
++        if (try @import("../runtime/auth.zig").piAgentDirAlloc(a, child_env)) |source| {
++            defer a.free(source);
++            const src_auth = try std.fs.path.join(a, &.{ source, "auth.json" });
++            defer a.free(src_auth);
++            if (!std.mem.eql(u8, src_auth, dst_auth))
++                try @import("../runtime/credential_files.zig").mirror(a, io, src_auth, dst_auth);
++        } else {
++            std.Io.Dir.cwd().deleteFile(io, dst_auth) catch |err| if (err != error.FileNotFound) return err;
++        }
+     }
+     const models_path = try std.fs.path.join(a, &.{ dir, "models.json" });
+     defer a.free(models_path);
+-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = models_path, .data = models_json });
++    var tmp = try std.Io.Dir.cwd().createFileAtomic(io, models_path, .{
++        .replace = true,
++        .permissions = if (builtin.os.tag == .windows) .default_file else .fromMode(0o600),
++    });
++    defer tmp.deinit(io);
++    try tmp.file.writeStreamingAll(io, models_json);
++    try tmp.replace(io);
+     return dir;
+ }
+ 
+@@ -3186,6 +3205,7 @@ pub fn piRouteAlloc(
+     a: Allocator,
+     data_dir: []const u8,
+     settings_json: []const u8,
++    runtime_id: []const u8,
+     model: []const u8,
+     session_hint: []const u8,
+     child_env: ?*const std.process.Environ.Map,
+@@ -3201,7 +3221,8 @@ pub fn piRouteAlloc(
+         break :blk &fallback_env.?;
+     };
+ 
+-    // 1. Third-party custom providers supporting `pi`.
++    const is_omp = std.mem.eql(u8, runtime_id, "omp");
++    // Custom providers selected in Kephal's model picker.
+     if (std.json.parseFromSlice(std.json.Value, a, std.mem.trim(u8, settings_json, " \t\r\n"), .{})) |parsed_val| {
+         var parsed = parsed_val;
+         defer parsed.deinit();
+@@ -3209,7 +3230,7 @@ pub fn piRouteAlloc(
+             const root_obj = if (parsed.value.object.get("settings")) |sv| (if (sv == .object) sv.object else parsed.value.object) else parsed.value.object;
+             if (root_obj.get("model_providers")) |mp_v| if (mp_v == .array) {
+                 for (mp_v.array.items) |item| {
+-                    if (item != .object or !jsonEnabled(item.object) or !supportsAgent(item.object, "pi")) continue;
++                    if (item != .object or !jsonEnabled(item.object) or !supportsAgent(item.object, runtime_id)) continue;
+                     const pid = qJsonStr(item.object, "id");
+                     if (!safeProviderKey(pid)) continue;
+                     const api_raw = qJsonStr(item.object, "api");
+@@ -3222,10 +3243,10 @@ pub fn piRouteAlloc(
+                     var matched_obj: ?std.json.ObjectMap = null;
+                     var matched_id: []const u8 = "";
+                     for (models.array.items) |m| {
+-                        if (m != .object or !jsonEnabled(m.object) or !supportsAgent(m.object, "pi")) continue;
++                        if (m != .object or !jsonEnabled(m.object) or !supportsAgent(m.object, runtime_id)) continue;
+                         const mid = qJsonStr(m.object, "id");
+                         if (mid.len == 0) continue;
+-                        if (std.mem.eql(u8, mid, model)) {
++                        if (!is_omp and std.mem.eql(u8, mid, model)) {
+                             matched_obj = m.object;
+                             matched_id = mid;
+                             break;
+@@ -3386,7 +3407,8 @@ pub fn piRouteAlloc(
+                     const fp = std.hash.Wyhash.hash(0x9191c0de, rb.bytes());
+                     const slug = try std.fmt.allocPrint(a, "{s}-{x}", .{ pid, fp });
+                     defer a.free(slug);
+-                    const agent_dir = try stageIsolatedPiDirAlloc(a, data_dir, env_ptr, slug, rb.bytes());
++                    const agent_dir = try stageIsolatedPiDirAlloc(a, data_dir, env_ptr, runtime_id, slug, rb.bytes());
++                    errdefer a.free(agent_dir);
+                     return .{
+                         .agent_dir = agent_dir,
+                         .provider_id = pi_prov_id,
+@@ -3398,6 +3420,9 @@ pub fn piRouteAlloc(
+         }
+     } else |_| {}
+ 
++    // OMP resolves its own authenticated catalog, including its Codex login.
++    if (is_omp) return null;
++
+     // 2. Shared Codex OAuth bridge (ONLY Codex OAuth is allowed to be shared with other agents).
+     if (codexOAuthModelId(model)) |codex_mid| {
+         if (try codexOAuthProxyEndpointAlloc(a, data_dir, settings_json, env_ptr)) |ep| {
+@@ -3418,7 +3443,8 @@ pub fn piRouteAlloc(
+             const fp = std.hash.Wyhash.hash(0x91c0de0a, rb.bytes());
+             const slug = try std.fmt.allocPrint(a, "codex-oauth-{x}", .{fp});
+             defer a.free(slug);
+-            const agent_dir = try stageIsolatedPiDirAlloc(a, data_dir, env_ptr, slug, rb.bytes());
++            const agent_dir = try stageIsolatedPiDirAlloc(a, data_dir, env_ptr, runtime_id, slug, rb.bytes());
++            errdefer a.free(agent_dir);
+             return .{
+                 .agent_dir = agent_dir,
+                 .provider_id = pi_prov_id,
+@@ -4377,7 +4403,7 @@ test "Pi routing mirrors the selected agent directory and clears stale credentia
+     for ([_][]const u8{ "default", "selected", "" }, 0..) |want, step| {
+         if (step == 1) try env.put("PI_CODING_AGENT_DIR", selected);
+         if (step == 2) try tmp.dir.deleteFile(io, "selected pi/auth.json");
+-        const dir = try stageIsolatedPiDirAlloc(a, root, &env, "test", "{}");
++        const dir = try stageIsolatedPiDirAlloc(a, root, &env, "pi", "test", "{}");
+         defer a.free(dir);
+         if (want.len == 0) {
+             try t.expectError(error.FileNotFound, tmp.dir.access(io, path, .{}));
+@@ -4755,7 +4781,7 @@ test "Issue #59: OpenCode Go routes inject x-opencode-session for Claude, Codex,
+     defer tmp.cleanup();
+     const tmp_dir = try tmp.dir.realPathFileAlloc(io, ".", a);
+     defer a.free(tmp_dir);
+-    const pi_go = (try piRouteAlloc(a, tmp_dir, settings, "opencode-go/subq-savant-1.4-free", "thr-59", &env)) orelse return error.ExpectedRoute;
++    const pi_go = (try piRouteAlloc(a, tmp_dir, settings, "pi", "opencode-go/subq-savant-1.4-free", "thr-59", &env)) orelse return error.ExpectedRoute;
+     defer pi_go.deinit(a);
+     const pi_models_path = try std.fs.path.join(a, &.{ pi_go.agent_dir, "models.json" });
+     defer a.free(pi_models_path);
+diff --git a/daemon/src/runtime/discover.zig b/daemon/src/runtime/discover.zig
+index 769a930..b28ba61 100644
 --- a/daemon/src/runtime/discover.zig
 +++ b/daemon/src/runtime/discover.zig
 @@ -11,6 +11,7 @@
@@ -8,61 +232,414 @@
  const builtin = @import("builtin");
  const shared = @import("shared");
  const version_check = @import("version.zig");
-@@ -78,6 +79,13 @@
-         .name = "Pi",
+@@ -79,6 +80,13 @@ pub const runtime_specs = [_]RuntimeSpec{
          .candidates = &.{"pi"},
          .capabilities = "{\"approvals\":{\"State\":\"supported\",\"Reason\":\"Extension UI confirm/select/input dialogs\"},\"multiProvider\":{\"State\":\"supported\",\"Reason\":\"Multi-provider model catalog via pi-ai\"},\"steer\":{\"State\":\"supported\",\"Reason\":\"Native mid-turn steer RPC command\"},\"stream\":{\"State\":\"supported\",\"Reason\":\"Pi headless JSONL RPC streaming\"},\"thinking\":{\"State\":\"supported\",\"Reason\":\"Thinking deltas and set_thinking_level RPC\"}}",
-+    },
+     },
 +    .{
 +        .id = "omp",
 +        .name = "oh-my-pi",
 +        .candidates = &.{"omp"},
 +        .env_override = "KEPHAL_OMP",
-+        .capabilities = "{\"stream\":{\"State\":\"supported\",\"Reason\":\"Pi-compatible JSONL RPC\"}}",
-     },
++        .capabilities = "{\"multiProvider\":{\"State\":\"supported\",\"Reason\":\"OMP model registry and Kephal custom providers\"},\"stream\":{\"State\":\"supported\",\"Reason\":\"Pi-compatible JSONL RPC\"}}",
++    },
      .{
          .id = "opencode",
-@@ -2024,6 +2032,7 @@
- /// Query Pi's live available model catalog via `pi --no-extensions --mode rpc`.
+         .name = "OpenCode 2",
+@@ -1876,7 +1884,7 @@ pub fn parseDimModelsQueryAlloc(a: Allocator, line: []const u8) ![]u8 {
+ }
+ 
+ /// Parse Pi headless RPC `get_available_models` NDJSON stdout into a Kephal `[]ModelInfo` JSON array.
+-pub fn parsePiRpcModelsJsonAlloc(a: Allocator, stdout: []const u8) ![]u8 {
++pub fn parsePiRpcModelsJsonAlloc(a: Allocator, stdout: []const u8, runtime_id: []const u8) ![]u8 {
+     var it = std.mem.splitScalar(u8, stdout, '\n');
+     while (it.next()) |raw_line| {
+         const line = std.mem.trim(u8, raw_line, " \t\r");
+@@ -1887,7 +1895,7 @@ pub fn parsePiRpcModelsJsonAlloc(a: Allocator, stdout: []const u8) ![]u8 {
+         const root = parsed.value.object;
+         const cmd = jsonStrField(root, "command");
+         const typ = jsonStrField(root, "type");
+-        if (!std.mem.eql(u8, cmd, "get_available_models") and !std.mem.eql(u8, typ, "response")) continue;
++        if (!std.mem.eql(u8, cmd, "get_available_models") or !std.mem.eql(u8, typ, "response")) continue;
+         if (root.get("success")) |sv| {
+             if (sv == .bool and !sv.bool) return error.PiRpcModelsFailed;
+         }
+@@ -1896,134 +1904,175 @@ pub fn parsePiRpcModelsJsonAlloc(a: Allocator, stdout: []const u8) ![]u8 {
+         const models_v = data_v.object.get("models") orelse continue;
+         if (models_v != .array) continue;
+ 
+-        var rb: shared.json_raw.RawBuilder = .{};
+-        errdefer rb.deinit(a);
+-        try rb.beginArray(a);
+-        var arr_first = true;
+-        for (models_v.array.items) |item| {
+-            if (item != .object) continue;
+-            const mobj = item.object;
+-            const raw_id = jsonStrField(mobj, "id");
+-            if (raw_id.len == 0) continue;
+-            const provider = jsonStrField(mobj, "provider");
+-            const raw_name = jsonStrField(mobj, "name");
+-
+-            const full_id = if (provider.len > 0 and std.mem.indexOfScalar(u8, raw_id, '/') == null)
+-                try std.fmt.allocPrint(a, "{s}/{s}", .{ provider, raw_id })
+-            else
+-                try a.dupe(u8, raw_id);
+-            defer a.free(full_id);
++        return piModelsJsonAlloc(a, models_v.array.items, std.mem.eql(u8, runtime_id, "omp"));
++    }
++    return error.PiRpcModelsNotFound;
++}
+ 
+-            const resolved_base = try shared.model_name.resolveDisplayNameAlloc(a, raw_name, full_id);
+-            defer a.free(resolved_base);
+-            const display_name = if (provider.len > 0 and std.ascii.findIgnoreCase(resolved_base, provider) == null)
+-                try std.fmt.allocPrint(a, "{s} ({s})", .{ resolved_base, provider })
+-            else
+-                try a.dupe(u8, resolved_base);
+-            defer a.free(display_name);
++fn piModelsJsonAlloc(a: Allocator, models: []const std.json.Value, is_omp: bool) ![]u8 {
++    var rb: shared.json_raw.RawBuilder = .{};
++    errdefer rb.deinit(a);
++    try rb.beginArray(a);
++    var arr_first = true;
++    for (models) |item| {
++        if (item != .object) continue;
++        const mobj = item.object;
++        const raw_id = jsonStrField(mobj, "id");
++        if (raw_id.len == 0) continue;
++        const provider = jsonStrField(mobj, "provider");
++        const raw_name = jsonStrField(mobj, "name");
+ 
+-            const reasoning = if (mobj.get("reasoning")) |rv| (rv == .bool and rv.bool) else false;
+-            var input_images = false;
+-            if (mobj.get("input")) |iv| if (iv == .array) {
+-                for (iv.array.items) |in_t| {
+-                    if (in_t == .string and std.ascii.eqlIgnoreCase(in_t.string, "image")) {
+-                        input_images = true;
+-                        break;
+-                    }
++        // OMP reports a separate provider even when the model ID contains slashes.
++        const selector = if (is_omp) jsonStrField(mobj, "selector") else "";
++        const full_id = if (selector.len > 0)
++            try a.dupe(u8, selector)
++        else if (provider.len > 0 and (is_omp or std.mem.indexOfScalar(u8, raw_id, '/') == null))
++            try std.fmt.allocPrint(a, "{s}/{s}", .{ provider, raw_id })
++        else
++            try a.dupe(u8, raw_id);
++        defer a.free(full_id);
++
++        const resolved_base = try shared.model_name.resolveDisplayNameAlloc(a, raw_name, full_id);
++        defer a.free(resolved_base);
++        const display_name = if (provider.len > 0 and std.ascii.findIgnoreCase(resolved_base, provider) == null)
++            try std.fmt.allocPrint(a, "{s} ({s})", .{ resolved_base, provider })
++        else
++            try a.dupe(u8, resolved_base);
++        defer a.free(display_name);
++
++        const reasoning = if (mobj.get("reasoning")) |rv| (rv == .bool and rv.bool) else false;
++        var input_images = false;
++        if (mobj.get("input")) |iv| if (iv == .array) {
++            for (iv.array.items) |in_t| {
++                if (in_t == .string and std.ascii.eqlIgnoreCase(in_t.string, "image")) {
++                    input_images = true;
++                    break;
+                 }
+-            };
+-            const max_tokens = jsonIntField(mobj, "maxTokens");
+-            const ctx_window = jsonIntField(mobj, "contextWindow");
+-
+-            var efforts: [6][]const u8 = undefined;
+-            var effort_n: usize = 0;
+-            if (reasoning) {
+-                const tlm: ?std.json.ObjectMap = if (mobj.get("thinkingLevelMap")) |tv| (if (tv == .object) tv.object else null) else null;
+-                if (tlm) |map| {
+-                    const canonical = [_]struct { key: []const u8, default_on: bool }{
+-                        .{ .key = "minimal", .default_on = false },
+-                        .{ .key = "low", .default_on = true },
+-                        .{ .key = "medium", .default_on = true },
+-                        .{ .key = "high", .default_on = true },
+-                        .{ .key = "xhigh", .default_on = false },
+-                        .{ .key = "max", .default_on = false },
+-                    };
+-                    for (canonical) |c| {
+-                        const enabled = if (map.get(c.key)) |ev| switch (ev) {
+-                            .string => |s| s.len > 0,
+-                            .null => false,
+-                            else => c.default_on,
+-                        } else c.default_on;
+-                        if (enabled) {
+-                            efforts[effort_n] = c.key;
+-                            effort_n += 1;
+-                        }
++            }
++        };
++        const max_tokens = jsonIntField(mobj, "maxTokens");
++        const ctx_window = jsonIntField(mobj, "contextWindow");
++
++        var efforts: [6][]const u8 = undefined;
++        var effort_n: usize = 0;
++        if (reasoning) {
++            const tlm: ?std.json.ObjectMap = if (mobj.get("thinkingLevelMap")) |tv| (if (tv == .object) tv.object else null) else null;
++            if (tlm) |map| {
++                const canonical = [_]struct { key: []const u8, default_on: bool }{
++                    .{ .key = "minimal", .default_on = false },
++                    .{ .key = "low", .default_on = true },
++                    .{ .key = "medium", .default_on = true },
++                    .{ .key = "high", .default_on = true },
++                    .{ .key = "xhigh", .default_on = false },
++                    .{ .key = "max", .default_on = false },
++                };
++                for (canonical) |c| {
++                    const enabled = if (map.get(c.key)) |ev| switch (ev) {
++                        .string => |s| s.len > 0,
++                        .null => false,
++                        else => c.default_on,
++                    } else c.default_on;
++                    if (enabled) {
++                        efforts[effort_n] = c.key;
++                        effort_n += 1;
+                     }
+-                } else {
+-                    efforts[0] = "low";
+-                    efforts[1] = "medium";
+-                    efforts[2] = "high";
+-                    effort_n = 3;
++                }
++            } else {
++                efforts[0] = "low";
++                efforts[1] = "medium";
++                efforts[2] = "high";
++                effort_n = 3;
++            }
++        }
++        var default_effort: []const u8 = "";
++        if (effort_n > 0) {
++            for (efforts[0..effort_n]) |e| {
++                if (std.mem.eql(u8, e, "high")) {
++                    default_effort = e;
++                    break;
+                 }
+             }
+-            var default_effort: []const u8 = "";
+-            if (effort_n > 0) {
++            if (default_effort.len == 0) {
+                 for (efforts[0..effort_n]) |e| {
+-                    if (std.mem.eql(u8, e, "high")) {
++                    if (std.mem.eql(u8, e, "medium")) {
+                         default_effort = e;
+                         break;
+                     }
+                 }
+-                if (default_effort.len == 0) {
+-                    for (efforts[0..effort_n]) |e| {
+-                        if (std.mem.eql(u8, e, "medium")) {
+-                            default_effort = e;
+-                            break;
+-                        }
+-                    }
+-                }
+-                if (default_effort.len == 0) default_effort = efforts[0];
+             }
++            if (default_effort.len == 0) default_effort = efforts[0];
++        }
+ 
+-            if (!arr_first) try rb.appendByte(a, ',') else arr_first = false;
+-            var mf = true;
++        if (!arr_first) try rb.appendByte(a, ',') else arr_first = false;
++        var mf = true;
++        try rb.beginObject(a);
++        try rb.fieldString(a, &mf, "id", full_id);
++        try rb.fieldString(a, &mf, "name", display_name);
++        try rb.fieldBool(a, &mf, "reasoning", reasoning);
++        try rb.fieldBool(a, &mf, "input_images", input_images);
++        try rb.fieldBool(a, &mf, "tool_calling", true);
++        if (max_tokens > 0) try rb.fieldInt(a, &mf, "max_tokens", max_tokens);
++        if (ctx_window > 0) {
++            try rb.fieldKey(a, &mf, "context_window");
++            var cf = true;
+             try rb.beginObject(a);
+-            try rb.fieldString(a, &mf, "id", full_id);
+-            try rb.fieldString(a, &mf, "name", display_name);
+-            try rb.fieldBool(a, &mf, "reasoning", reasoning);
+-            try rb.fieldBool(a, &mf, "input_images", input_images);
+-            try rb.fieldBool(a, &mf, "tool_calling", true);
+-            if (max_tokens > 0) try rb.fieldInt(a, &mf, "max_tokens", max_tokens);
+-            if (ctx_window > 0) {
+-                try rb.fieldKey(a, &mf, "context_window");
+-                var cf = true;
+-                try rb.beginObject(a);
+-                try rb.fieldInt(a, &cf, "default", ctx_window);
+-                try rb.fieldInt(a, &cf, "max", ctx_window);
+-                try rb.endObject(a);
+-            }
+-            if (effort_n > 0) {
+-                try rb.fieldKey(a, &mf, "efforts");
+-                try rb.beginArray(a);
+-                var ef = true;
+-                for (efforts[0..effort_n]) |e| {
+-                    if (!ef) try rb.appendByte(a, ',') else ef = false;
+-                    try rb.appendQuoted(a, e);
+-                }
+-                try rb.endArray(a);
+-                if (default_effort.len > 0) try rb.fieldString(a, &mf, "default_effort", default_effort);
+-            }
++            try rb.fieldInt(a, &cf, "default", ctx_window);
++            try rb.fieldInt(a, &cf, "max", ctx_window);
+             try rb.endObject(a);
+         }
+-        try rb.endArray(a);
+-        return rb.buf.toOwnedSlice(a);
++        if (effort_n > 0) {
++            try rb.fieldKey(a, &mf, "efforts");
++            try rb.beginArray(a);
++            var ef = true;
++            for (efforts[0..effort_n]) |e| {
++                if (!ef) try rb.appendByte(a, ',') else ef = false;
++                try rb.appendQuoted(a, e);
++            }
++            try rb.endArray(a);
++            if (default_effort.len > 0) try rb.fieldString(a, &mf, "default_effort", default_effort);
++        }
++        try rb.endObject(a);
+     }
+-    return error.PiRpcModelsNotFound;
++    try rb.endArray(a);
++    return rb.buf.toOwnedSlice(a);
+ }
+ 
+-/// Query Pi's live available model catalog via `pi --no-extensions --mode rpc`.
++/// Use OMP's catalog CLI so discovery does not depend on an RPC stdin listener
++/// becoming ready during OMP's first startup with a new profile.
++fn probeOmpModelsJsonAlloc(
++    a: Allocator,
++    path: []const u8,
++    base_env: *const std.process.Environ.Map,
++    settings: ?std.json.Value,
++    timeout_ms: i64,
++    cancel: command.Cancel,
++) ![]u8 {
++    var arena = std.heap.ArenaAllocator.init(a);
++    defer arena.deinit();
++    const temp = arena.allocator();
++    var env = try auth_probe.buildRuntimeEnvAlloc(temp, base_env, settings, "omp", &.{});
++    defer env.deinit();
++    const argv = try fixedCliArgv(temp, path, &.{ "models", "--no-extensions", "--json" }, &env);
++    const run = try command.run(temp, .{
++        .argv = argv,
++        .environ_map = &env,
++        .timeout_ms = timeout_ms,
++        .stdout_limit = 8 << 20,
++        .stderr_limit = 64 << 10,
++        .cancel = cancel,
++    }, null);
++    if (run.term != .exited or run.term.exited != 0) return error.OmpModelListFailed;
++    const root = try std.json.parseFromSliceLeaky(std.json.Value, temp, run.stdout, .{});
++    if (root != .object) return error.OmpModelListInvalid;
++    const models = root.object.get("models") orelse return error.OmpModelListInvalid;
++    if (models != .array) return error.OmpModelListInvalid;
++    return piModelsJsonAlloc(a, models.array.items, true);
++}
++
++/// Query the runtime's authenticated model catalog over its native RPC connection.
  fn probePiModelsJsonAlloc(
      a: Allocator,
 +    runtime_id: []const u8,
      path: []const u8,
      base_env: *const std.process.Environ.Map,
      settings: ?std.json.Value,
-@@ -2032,7 +2041,7 @@
+@@ -2032,19 +2081,18 @@ fn probePiModelsJsonAlloc(
  ) ![]u8 {
      const io = workspace.sharedProcIo();
-
+ 
 -    var env = try auth_probe.buildRuntimeEnvAlloc(a, base_env, settings, "pi", &.{});
 +    var env = try auth_probe.buildRuntimeEnvAlloc(a, base_env, settings, runtime_id, &.{});
      defer env.deinit();
-
+ 
      var arena = std.heap.ArenaAllocator.init(a);
-@@ -2044,7 +2053,10 @@
-         const system = try std.unicode.wtf16LeToWtf8Alloc(temp, std.os.windows.getSystemDirectoryWtf16Le());
-         const cmd = try std.fs.path.join(temp, &.{ system, "cmd.exe" });
-         break :blk &.{ cmd, "/d", "/v:off", "/c", "%KEPHAL_PROBE_CLI%", "--no-extensions", "--mode", "rpc" };
+     defer arena.deinit();
+     const temp = arena.allocator();
+-    const ext = std.fs.path.extension(path);
+-    const argv: []const []const u8 = if (is_windows and (std.ascii.eqlIgnoreCase(ext, ".cmd") or std.ascii.eqlIgnoreCase(ext, ".bat"))) blk: {
+-        try env.put("KEPHAL_PROBE_CLI", try std.fmt.allocPrint(temp, "\"{s}\"", .{path}));
+-        const system = try std.unicode.wtf16LeToWtf8Alloc(temp, std.os.windows.getSystemDirectoryWtf16Le());
+-        const cmd = try std.fs.path.join(temp, &.{ system, "cmd.exe" });
+-        break :blk &.{ cmd, "/d", "/v:off", "/c", "%KEPHAL_PROBE_CLI%", "--no-extensions", "--mode", "rpc" };
 -    } else &.{ path, "--no-extensions", "--mode", "rpc" };
-+    } else if (std.mem.eql(u8, runtime_id, "omp"))
-+        &.{ path, "--no-extensions", "--no-session", "--no-tools", "--mode", "rpc" }
++    const is_omp = std.mem.eql(u8, runtime_id, "omp");
++    const args: []const []const u8 = if (is_omp)
++        &.{ "--no-extensions", "--no-session", "--no-tools", "--no-title", "--mode", "rpc" }
 +    else
-+        &.{ path, "--no-extensions", "--mode", "rpc" };
-
++        &.{ "--no-extensions", "--mode", "rpc" };
++    const argv = try fixedCliArgv(temp, path, args, &env);
+ 
      var child = try std.process.spawn(io, .{
          .argv = argv,
-@@ -2535,8 +2547,8 @@
+@@ -2063,13 +2111,16 @@ fn probePiModelsJsonAlloc(
+     if (child.stdin) |*in_f| {
+         var w = in_f.writerStreaming(io, &.{});
+         try w.interface.writeAll("{\"id\":\"m1\",\"type\":\"get_available_models\"}\n");
+-        in_f.close(io);
+-        child.stdin = null;
++        if (!is_omp) {
++            in_f.close(io);
++            child.stdin = null;
++        }
+     }
+ 
+     var out: std.ArrayList(u8) = .empty;
+     defer out.deinit(a);
+-    const limit: usize = 2 << 20;
++    var line_start: usize = 0;
++    const limit: usize = (if (is_omp) @as(usize, 8) else 2) << 20;
+     const deadline_ms: i64 = std.Io.Clock.awake.now(io).toMilliseconds() + budget_ms;
+ 
+     if (child.stdout) |*out_f| {
+@@ -2088,15 +2139,23 @@ fn probePiModelsJsonAlloc(
+             }
+             const n = out_f.readStreaming(io, &.{&buf}) catch break;
+             if (n == 0) break;
++            const offset = out.items.len;
+             try out.appendSlice(a, buf[0..n]);
+-            if (std.mem.indexOf(u8, out.items, "\"get_available_models\"") != null and
+-                std.mem.indexOfScalar(u8, out.items, '\n') != null)
+-            {
+-                break;
++            // OMP sends ready/UI frames before the model response. Wait for the
++            // newline of the response itself, which can span many reads.
++            for (buf[0..n], offset..) |byte, end| {
++                if (byte != '\n') continue;
++                const line = out.items[line_start..end];
++                line_start = end + 1;
++                if (std.mem.indexOf(u8, line, "\"get_available_models\"") == null) continue;
++                return parsePiRpcModelsJsonAlloc(a, line, runtime_id) catch |err| switch (err) {
++                    error.PiRpcModelsNotFound => continue,
++                    else => return err,
++                };
+             }
+         }
+     }
+-    return parsePiRpcModelsJsonAlloc(a, out.items);
++    return parsePiRpcModelsJsonAlloc(a, out.items[line_start..], runtime_id);
+ }
+ 
+ /// Run `<cli> <spec.models_argv...>` in the runtime profile environment and turn its
+@@ -2535,8 +2594,14 @@ fn probeRuntimeAlloc(
                      if (err == error.AuthFailed) self.auth_error = .expired;
                      break :blk &.{};
                  };
--            } else if (std.mem.eql(u8, self.spec.id, "pi")) {
++            } else if (std.mem.eql(u8, self.spec.id, "omp")) {
++                self.out = probeOmpModelsJsonAlloc(self.a, self.path, self.env, self.settings, self.timeout_ms, self.cancel) catch |err| switch (err) {
++                    error.Canceled, error.Timeout => &.{},
++                    // Older OMP versions can still supply the same catalog via RPC.
++                    else => probePiModelsJsonAlloc(self.a, self.spec.id, self.path, self.env, self.settings, self.timeout_ms, self.cancel) catch &.{},
++                };
+             } else if (std.mem.eql(u8, self.spec.id, "pi")) {
 -                self.out = probePiModelsJsonAlloc(self.a, self.path, self.env, self.settings, self.timeout_ms, self.cancel) catch &.{};
-+            } else if (pi.isRpcRuntime(self.spec.id)) {
 +                self.out = probePiModelsJsonAlloc(self.a, self.spec.id, self.path, self.env, self.settings, self.timeout_ms, self.cancel) catch &.{};
              } else if (self.spec.models_argv.len > 0) {
                  self.out = probeListModelsJsonAlloc(self.a, self.spec, self.path, self.env, self.data_dir, self.timeout_ms, self.cancel) catch &.{};
              }
-@@ -2576,7 +2588,7 @@
+@@ -2576,7 +2641,7 @@ fn probeRuntimeAlloc(
      const want_models = probe_auth_cli and (std.mem.eql(u8, spec.id, "agy") or
          std.mem.eql(u8, spec.id, "codex") or
          std.mem.eql(u8, spec.id, "claude") or
@@ -71,7 +648,7 @@
          spec.models_argv.len > 0);
      const latest_th = if (probe_network) std.Thread.spawn(shared.worker_thread, LatestJob.run, .{&latest_job}) catch null else null;
      // Dim reads one local file. Its path depends on the verified CLI channel.
-@@ -3132,7 +3144,7 @@
+@@ -3132,7 +3197,7 @@ pub fn availableAgentsJsonAlloc(a: Allocator, catalog: []const u8) ![]u8 {
      defer parsed.deinit();
      var ids: std.ArrayList([]const u8) = .empty;
      defer ids.deinit(a);
@@ -80,71 +657,89 @@
          if (parsed.value.map.get(id)) |info| {
              if (info.Available) try ids.append(a, id);
          }
---- a/daemon/src/runtime/pi.zig
-+++ b/daemon/src/runtime/pi.zig
-@@ -8,6 +8,16 @@
- const Allocator = std.mem.Allocator;
-
- pub const runtime_id = "pi";
-+
-+pub fn isRpcRuntime(id: []const u8) bool {
-+    return std.mem.eql(u8, id, runtime_id) or std.mem.eql(u8, id, "omp");
+@@ -3324,6 +3389,29 @@ test "probeAll preserves cached catalog fields and skips non-selected runtimes"
+     try testing.expect(std.mem.indexOf(u8, agents, "\"codex\"") == null);
+ }
+ 
++test "OMP model probing reads a complete catalog after startup events" {
++    if (is_windows) return error.SkipZigTest;
++    const t = std.testing;
++    const a = t.allocator;
++    var tmp = t.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(t.io, .{ .sub_path = "omp", .flags = .{ .permissions = .executable_file }, .data =
++        \\#!/bin/sh
++        \\read -r request
++        \\printf '%s\n' '{"type":"ready"}'
++        \\printf '%s' '{"id":"m1","type":"response","command":"get_available_models","success":true,"data":{"padding":"'
++        \\printf '%12000s' ''
++        \\printf '%s\n' '","models":[{"provider":"openrouter","id":"org/model"}]}}'
++    });
++    const path = try tmp.dir.realPathFileAlloc(t.io, "omp", a);
++    defer a.free(path);
++    var env = std.process.Environ.Map.init(a);
++    defer env.deinit();
++    const models = try probePiModelsJsonAlloc(a, "omp", path, &env, null, 4000, null);
++    defer a.free(models);
++    try t.expect(std.mem.indexOf(u8, models, "\"id\":\"openrouter/org/model\"") != null);
 +}
 +
-+pub fn liveArgs(id: []const u8) []const []const u8 {
-+    if (std.mem.eql(u8, id, "omp"))
-+        return &.{ "--mode", "rpc", "--no-extensions", "--approval-mode", "always-ask" };
-+    return &.{ "--mode", "rpc", "--no-extensions", "--no-themes", "--no-prompt-templates", "--no-approve" };
-+}
-
- pub const PiImageInput = struct {
-     mime_type: []const u8,
---- a/daemon/src/runtime/registry.zig
-+++ b/daemon/src/runtime/registry.zig
-@@ -41,7 +41,7 @@
+ test "parsePiRpcModelsJsonAlloc parses Google AI Ultra and OpenAI Codex models with efforts" {
+     const a = testing.allocator;
+     const sample =
+@@ -3341,7 +3429,7 @@ test "parsePiRpcModelsJsonAlloc parses Google AI Ultra and OpenAI Codex models w
      }
-
-     pub fn isSupported(id: []const u8) bool {
--        inline for (.{ "codex", "claude", "pi", "dim", "agy", opencode.runtime_id }) |rt| {
-+        inline for (.{ "codex", "claude", "pi", "omp", "dim", "agy", opencode.runtime_id }) |rt| {
-             if (std.mem.eql(u8, id, rt)) return true;
-         }
-         return false;
-@@ -64,6 +64,7 @@
-     try std.testing.expect(RuntimeRegistry.isSupported("codex"));
-     try std.testing.expect(RuntimeRegistry.isSupported("claude"));
-     try std.testing.expect(RuntimeRegistry.isSupported("pi"));
-+    try std.testing.expect(RuntimeRegistry.isSupported("omp"));
-     try std.testing.expect(RuntimeRegistry.isSupported("dim"));
-     try std.testing.expect(RuntimeRegistry.isSupported("agy"));
-     try std.testing.expect(!RuntimeRegistry.isSupported("unknown"));
+     try line_buf.append(a, '\n');
+ 
+-    const json = try parsePiRpcModelsJsonAlloc(a, line_buf.items);
++    const json = try parsePiRpcModelsJsonAlloc(a, line_buf.items, "pi");
+     defer a.free(json);
+     const parsed = try std.json.parseFromSlice(std.json.Value, a, json, .{});
+     defer parsed.deinit();
+diff --git a/daemon/src/runtime/executor.zig b/daemon/src/runtime/executor.zig
+index 5d7ed67..56e0d16 100644
 --- a/daemon/src/runtime/executor.zig
 +++ b/daemon/src/runtime/executor.zig
-@@ -4862,19 +4862,20 @@
+@@ -4862,19 +4862,24 @@ fn runDimLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []c
  fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []const u8, sink: *LiveSink) !void {
      const io = @import("../workspace/workspace.zig").sharedProcIo();
      const thinking = mapEffortToPiThinking(spec.effort);
 +    const is_omp = std.mem.eql(u8, spec.runtime, "omp");
-
+ 
      const settings_snap = try daemon.snapshotSettingsJsonAlloc();
      defer daemon.allocator.free(settings_snap);
      var probe_env = try buildChildEnv(a);
      defer probe_env.deinit();
 -    try auth_probe.applyProfileSetting(a, &probe_env, settings_snap, "pi", "PI_CODING_AGENT_DIR");
-+    if (!is_omp) try auth_probe.applyProfileSetting(a, &probe_env, settings_snap, "pi", "PI_CODING_AGENT_DIR");
++    if (is_omp) {
++        try reg.pi.applyOmpSettings(a, &probe_env, settings_snap);
++    } else {
++        try auth_probe.applyProfileSetting(a, &probe_env, settings_snap, "pi", "PI_CODING_AGENT_DIR");
++    }
      const session_hint = if (spec.thread_id.len > 0) spec.thread_id else spec.run_id;
 -    const pi_route = try providers.piRouteAlloc(a, daemon.data_dir, settings_snap, spec.model, session_hint, &probe_env);
-+    const pi_route = if (is_omp) null else try providers.piRouteAlloc(a, daemon.data_dir, settings_snap, spec.model, session_hint, &probe_env);
++    const pi_route = try providers.piRouteAlloc(a, daemon.data_dir, settings_snap, spec.runtime, spec.model, session_hint, &probe_env);
      defer if (pi_route) |r| r.deinit(a);
      const route_fp: u64 = if (pi_route) |r| r.fingerprint else 0;
      const eff_model: []const u8 = if (pi_route) |r| r.upstream_model else spec.model;
-
+ 
 -    const pool_key = try std.fmt.allocPrint(a, "pi\x00{s}\x00{s}\x00{s}\x00{s}\x00{s}\x00{x}\x00{s}", .{ agent_sandbox.poolExe(spec.sandbox, exe), spec.cwd, spec.thread_id, eff_model, thinking, route_fp, probe_env.get("PI_CODING_AGENT_DIR") orelse "" });
 +    const pool_key = try std.fmt.allocPrint(a, "{s}\x00{s}\x00{s}\x00{s}\x00{s}\x00{s}\x00{x}\x00{s}", .{ spec.runtime, agent_sandbox.poolExe(spec.sandbox, exe), spec.cwd, spec.thread_id, eff_model, thinking, route_fp, probe_env.get("PI_CODING_AGENT_DIR") orelse "" });
      defer a.free(pool_key);
-
+ 
      var reused_warm = false;
-@@ -4903,7 +4904,7 @@
+@@ -4890,9 +4895,7 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
+         warm_pool.applyFastStartupEnv(&env);
+         try env.put("PYTHONUTF8", "1");
+         try env.put("PYTHONIOENCODING", "utf-8");
+-        if (pi_route) |r| {
+-            try env.put("PI_CODING_AGENT_DIR", r.agent_dir);
+-        }
++        if (pi_route) |r| try r.applyEnv(spec.runtime, &env);
+ 
+         const launch = try warm_pool.resolvePiDirectLaunchAlloc(a, io, exe, &env);
+         defer launch.deinit(a);
+@@ -4903,7 +4906,7 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
          if (launch.prefix_arg) |pa| try argv.append(a, pa);
          // Isolate from unmanaged host ~/.pi/agent extensions (which can fail startup when expired/broken),
          // matching Go `pi_materializer.go` clean startup flags while still using Pi's auth.json OAuth logins.
@@ -153,16 +748,16 @@
          if (pi_route) |r| try argv.appendSlice(a, &.{ "--provider", r.provider_id });
          if (eff_model.len > 0) try argv.appendSlice(a, &.{ "--model", eff_model });
          if (thinking.len > 0) try argv.appendSlice(a, &.{ "--thinking", thinking });
-@@ -4969,7 +4970,7 @@
+@@ -4969,7 +4972,7 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
      const stdin_f = &(entry.child.stdin orelse return error.MissingStdin);
      const stdout_f = &(entry.child.stdout orelse return error.MissingStdout);
-
+ 
 -    const full_access = spec.permission_mode.len == 0 or std.mem.eql(u8, spec.permission_mode, "full-access") or std.mem.eql(u8, spec.permission_mode, "auto");
 +    const full_access = !is_omp and (spec.permission_mode.len == 0 or std.mem.eql(u8, spec.permission_mode, "full-access") or std.mem.eql(u8, spec.permission_mode, "auto"));
      const Ctx = struct {
          a: Allocator,
          io: std.Io,
-@@ -5416,7 +5417,7 @@
+@@ -5416,7 +5419,7 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
                      runAgyLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
                  } else if (std.mem.eql(u8, rt, "claude")) {
                      runClaudeLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
@@ -171,7 +766,7 @@
                      runPiLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
                  } else if (std.mem.eql(u8, rt, opencode.runtime_id)) {
                      runOpenCodeLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
-@@ -5669,7 +5670,7 @@
+@@ -5669,7 +5672,7 @@ pub fn executeSubprocessTurn(
                  c.runtimes.codex_rt.handleNotificationLine(line, ts, &c.codex_usage) catch {};
              } else if (std.mem.eql(u8, c.runtime_id, "claude")) {
                  c.runtimes.claude_rt.handleStreamLine(line, ts) catch {};
@@ -180,38 +775,155 @@
                  c.runtimes.pi_rt.handleEventLine(line, ts) catch {};
              } else if (std.mem.eql(u8, c.runtime_id, "agy")) {
                  if (c.acp_local) |ar| ar.handleAcpLine(line, ts) catch {};
+diff --git a/daemon/src/runtime/pi.zig b/daemon/src/runtime/pi.zig
+index dbee883..76a2a4a 100644
+--- a/daemon/src/runtime/pi.zig
++++ b/daemon/src/runtime/pi.zig
+@@ -9,6 +9,25 @@ const Allocator = std.mem.Allocator;
+ 
+ pub const runtime_id = "pi";
+ 
++pub fn isRpcRuntime(id: []const u8) bool {
++    return std.mem.eql(u8, id, runtime_id) or std.mem.eql(u8, id, "omp");
++}
++
++pub fn applyOmpSettings(a: Allocator, env: *std.process.Environ.Map, settings_json: []const u8) !void {
++    if (settings_json.len == 0) return;
++    const parsed = try std.json.parseFromSlice(std.json.Value, a, settings_json, .{ .duplicate_field_behavior = .use_last });
++    defer parsed.deinit();
++    const configured = try @import("auth.zig").buildRuntimeEnvAlloc(a, env, parsed.value, "omp", &.{});
++    env.deinit();
++    env.* = configured;
++}
++
++pub fn liveArgs(id: []const u8) []const []const u8 {
++    if (std.mem.eql(u8, id, "omp"))
++        return &.{ "--mode", "rpc", "--no-extensions", "--no-title", "--approval-mode", "always-ask" };
++    return &.{ "--mode", "rpc", "--no-extensions", "--no-themes", "--no-prompt-templates", "--no-approve" };
++}
++
+ pub const PiImageInput = struct {
+     mime_type: []const u8,
+     base64_data: []const u8,
+diff --git a/daemon/src/runtime/preview.zig b/daemon/src/runtime/preview.zig
+index 77b28ef..9130add 100644
+--- a/daemon/src/runtime/preview.zig
++++ b/daemon/src/runtime/preview.zig
+@@ -7,6 +7,7 @@
+ //! Per-turn values (MCP bridge entries, profile dirs, resume ids, tokens) stay out
+ //! of the preview, like in Go.
+ const std = @import("std");
++const pi_rpc = @import("pi.zig");
+ const shared = @import("shared");
+ const efforts = @import("effort.zig");
+ const Allocator = std.mem.Allocator;
+@@ -231,9 +232,9 @@ pub fn previewJsonAlloc(a: Allocator, runtime_id: []const u8, t: Thread, cfg: Co
+         else
+             "";
+         if (acp_mode.len > 0) try params.fieldString(ar, &pf, "mode", acp_mode);
+-    } else if (std.mem.eql(u8, runtime_id, "pi")) {
++    } else if (pi_rpc.isRpcRuntime(runtime_id)) {
+         // executor runPiLive argv; RPC params follow Go pi Preview.
+-        try args.appendSlice(ar, &.{ "--mode", "rpc", "--no-extensions", "--no-themes", "--no-prompt-templates", "--no-approve" });
++        try args.appendSlice(ar, pi_rpc.liveArgs(runtime_id));
+         const thinking = piThinking(effort);
+         if (model.len > 0) try args.appendSlice(ar, &.{ "--model", model });
+         if (thinking.len > 0) try args.appendSlice(ar, &.{ "--thinking", thinking });
+@@ -396,7 +397,7 @@ test "persistent is passed to Codex only and never inherited by another model" {
+     const o = p.value.object;
+     try std.testing.expectEqualStrings("persistent", o.get("rpc_params").?.object.get("effort").?.string);
+     try std.testing.expect(std.mem.indexOf(u8, o.get("command_line").?.string, "model_reasoning_effort=persistent") != null);
+-    for ([_][]const u8{ "codex", "dim", "pi", "claude", "agy", "opencode" }) |rt| {
++    for ([_][]const u8{ "codex", "dim", "pi", "claude", "agy", "opencode", "omp" }) |rt| {
+         const thread: Thread = if (std.mem.eql(u8, rt, "codex")) .{ .model = "gpt-6.2-astra" } else .{ .effort = "persistent" };
+         const other = try previewJsonAlloc(a, rt, thread, cfg, "");
+         defer a.free(other);
+diff --git a/daemon/src/runtime/registry.zig b/daemon/src/runtime/registry.zig
+index 2055131..8172a2a 100644
+--- a/daemon/src/runtime/registry.zig
++++ b/daemon/src/runtime/registry.zig
+@@ -41,7 +41,7 @@ pub const RuntimeRegistry = struct {
+     }
+ 
+     pub fn isSupported(id: []const u8) bool {
+-        inline for (.{ "codex", "claude", "pi", "dim", "agy", opencode.runtime_id }) |rt| {
++        inline for (.{ "codex", "claude", "pi", "omp", "dim", "agy", opencode.runtime_id }) |rt| {
+             if (std.mem.eql(u8, id, rt)) return true;
+         }
+         return false;
+@@ -64,6 +64,7 @@ test "RuntimeRegistry initializes and shuts down all 5 independent runtime modul
+     try std.testing.expect(RuntimeRegistry.isSupported("codex"));
+     try std.testing.expect(RuntimeRegistry.isSupported("claude"));
+     try std.testing.expect(RuntimeRegistry.isSupported("pi"));
++    try std.testing.expect(RuntimeRegistry.isSupported("omp"));
+     try std.testing.expect(RuntimeRegistry.isSupported("dim"));
+     try std.testing.expect(RuntimeRegistry.isSupported("agy"));
+     try std.testing.expect(!RuntimeRegistry.isSupported("unknown"));
+diff --git a/daemon/src/runtime/title.zig b/daemon/src/runtime/title.zig
+index 4d72747..b7f479a 100644
 --- a/daemon/src/runtime/title.zig
 +++ b/daemon/src/runtime/title.zig
-@@ -23,7 +23,7 @@
+@@ -23,7 +23,7 @@ pub const derive_title_max_runes: usize = 36;
  pub const title_gen_developer_instructions =
      "You are generating a concise session title. Reply with ONLY the plain title text on a single line. Do not use quotes, markdown, prefixes, or trailing punctuation. Do not run any commands, inspect files, or invoke tools.";
-
+ 
 -pub const known_runtimes = [_][]const u8{ "codex", "claude", "agy", "pi", "dim", "opencode" };
 +pub const known_runtimes = [_][]const u8{ "codex", "claude", "agy", "pi", "dim", "opencode", "omp" };
-
+ 
  pub fn isKnownRuntime(id: []const u8) bool {
      for (known_runtimes) |rt| {
-@@ -546,8 +546,8 @@
+@@ -512,8 +512,9 @@ pub fn runEphemeralTitleTurnAlloc(
+     cwd: []const u8,
+     prompt: []const u8,
+     data_dir: []const u8,
++    settings_json: []const u8,
+ ) ![]u8 {
+-    return runEphemeralTurnAlloc(a, probe_json, runtime_id, model, cwd, prompt, .{ .data_dir = data_dir });
++    return runEphemeralTurnAlloc(a, probe_json, runtime_id, model, cwd, prompt, .{ .data_dir = data_dir, .settings_json = settings_json });
+ }
+ 
+ /// Options for a read-only ephemeral CLI turn. The defaults are the title role.
+@@ -521,8 +522,9 @@ pub const EphemeralOpts = struct {
+     timeout_ms: i64 = title_gen_timeout_ms,
+     /// Codex only: developer instructions of the ephemeral thread.
+     instructions: []const u8 = title_gen_developer_instructions,
+-    /// Daemon data dir for the Codex and OpenCode runtime profiles.
++    /// Daemon data dir for the runtime profiles.
+     data_dir: []const u8 = "",
++    settings_json: []const u8 = "",
+ };
+ 
+ /// Run one read-only CLI turn and return its text. Other roles (board
+@@ -546,8 +548,8 @@ pub fn runEphemeralTurnAlloc(
          try runCodexTitle(a, exe, opts.data_dir, model, cwd, prompt, &collector);
      } else if (std.mem.eql(u8, runtime_id, "claude")) {
          try runClaudeTitle(a, exe, model, cwd, prompt, &collector);
 -    } else if (std.mem.eql(u8, runtime_id, "pi")) {
 -        try runPiTitle(a, exe, model, cwd, prompt, &collector);
 +    } else if (reg.pi.isRpcRuntime(runtime_id)) {
-+        try runPiTitle(a, runtime_id, exe, model, cwd, prompt, &collector);
++        try runPiTitle(a, runtime_id, exe, model, cwd, prompt, opts, &collector);
      } else if (std.mem.eql(u8, runtime_id, "agy")) {
          try runAgyTitle(a, exe, model, cwd, prompt, &collector);
      } else if (std.mem.eql(u8, runtime_id, "opencode")) {
-@@ -879,7 +879,7 @@
+@@ -879,29 +881,32 @@ fn runClaudeTitle(a: Allocator, exe: []const u8, model: []const u8, cwd: []const
      }
  }
-
+ 
 -fn runPiTitle(a: Allocator, exe: []const u8, model: []const u8, cwd: []const u8, prompt: []const u8, collector: *TitleCollector) !void {
-+fn runPiTitle(a: Allocator, runtime_id: []const u8, exe: []const u8, model: []const u8, cwd: []const u8, prompt: []const u8, collector: *TitleCollector) !void {
++fn runPiTitle(a: Allocator, runtime_id: []const u8, exe: []const u8, model: []const u8, cwd: []const u8, prompt: []const u8, opts: EphemeralOpts, collector: *TitleCollector) !void {
      const io = @import("../workspace/workspace.zig").sharedProcIo();
-
++    const is_omp = std.mem.eql(u8, runtime_id, "omp");
+ 
      var env = try executor.buildChildEnv(a);
-@@ -888,19 +888,12 @@
+     defer env.deinit();
++    if (is_omp) try reg.pi.applyOmpSettings(a, &env, opts.settings_json);
++    const route = if (is_omp)
++        try @import("../providers/providers.zig").piRouteAlloc(a, opts.data_dir, opts.settings_json, runtime_id, model, "", &env)
++    else
++        null;
++    defer if (route) |r| r.deinit(a);
++    if (route) |r| try r.applyEnv(runtime_id, &env);
+ 
      // Matches Go `backend/internal/runtime/pi/pi.go:144-159` 1:1
      var argv: std.ArrayList([]const u8) = .empty;
      defer argv.deinit(a);
@@ -228,43 +940,16 @@
 -        "--no-themes",
 -        "--no-context-files",
 -    });
+-    if (model.len > 0) try argv.appendSlice(a, &.{ "--model", model });
 +    try argv.append(a, exe);
-+    if (std.mem.eql(u8, runtime_id, "omp")) {
-+        try argv.appendSlice(a, &.{ "--mode", "rpc", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-context-files" });
++    if (is_omp) {
++        try argv.appendSlice(a, &.{ "--mode", "rpc", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-rules", "--no-context-files", "--no-title" });
 +    } else {
 +        try argv.appendSlice(a, &.{ "--mode", "rpc", "--no-session", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files" });
 +    }
-     if (model.len > 0) try argv.appendSlice(a, &.{ "--model", model });
-
++    if (route) |r| {
++        try argv.appendSlice(a, &.{ "--provider", r.provider_id, "--model", r.upstream_model });
++    } else if (model.len > 0) try argv.appendSlice(a, &.{ "--model", model });
+ 
      var child = try std.process.spawn(io, .{
---- a/daemon/src/runtime/preview.zig
-+++ b/daemon/src/runtime/preview.zig
-@@ -7,6 +7,7 @@
- //! Per-turn values (MCP bridge entries, profile dirs, resume ids, tokens) stay out
- //! of the preview, like in Go.
- const std = @import("std");
-+const pi_rpc = @import("pi.zig");
- const shared = @import("shared");
- const efforts = @import("effort.zig");
- const Allocator = std.mem.Allocator;
-@@ -231,9 +232,9 @@
-         else
-             "";
-         if (acp_mode.len > 0) try params.fieldString(ar, &pf, "mode", acp_mode);
--    } else if (std.mem.eql(u8, runtime_id, "pi")) {
-+    } else if (pi_rpc.isRpcRuntime(runtime_id)) {
-         // executor runPiLive argv; RPC params follow Go pi Preview.
--        try args.appendSlice(ar, &.{ "--mode", "rpc", "--no-extensions", "--no-themes", "--no-prompt-templates", "--no-approve" });
-+        try args.appendSlice(ar, pi_rpc.liveArgs(runtime_id));
-         const thinking = piThinking(effort);
-         if (model.len > 0) try args.appendSlice(ar, &.{ "--model", model });
-         if (thinking.len > 0) try args.appendSlice(ar, &.{ "--thinking", thinking });
-@@ -396,7 +397,7 @@
-     const o = p.value.object;
-     try std.testing.expectEqualStrings("persistent", o.get("rpc_params").?.object.get("effort").?.string);
-     try std.testing.expect(std.mem.indexOf(u8, o.get("command_line").?.string, "model_reasoning_effort=persistent") != null);
--    for ([_][]const u8{ "codex", "dim", "pi", "claude", "agy", "opencode" }) |rt| {
-+    for ([_][]const u8{ "codex", "dim", "pi", "claude", "agy", "opencode", "omp" }) |rt| {
-         const thread: Thread = if (std.mem.eql(u8, rt, "codex")) .{ .model = "gpt-6.2-astra" } else .{ .effort = "persistent" };
-         const other = try previewJsonAlloc(a, rt, thread, cfg, "");
-         defer a.free(other);
+         .argv = argv.items,

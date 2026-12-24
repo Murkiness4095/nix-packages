@@ -1,6 +1,21 @@
+diff --git a/gui/src/app/model_policy.zig b/gui/src/app/model_policy.zig
+index 23c2942..8cf57f6 100644
+--- a/gui/src/app/model_policy.zig
++++ b/gui/src/app/model_policy.zig
+@@ -7,7 +7,7 @@ fn same(a: Str, b: Str) bool {
+     return std.mem.eql(u8, a, b);
+ }
+ 
+-pub const runtime_order = [_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode" };
++pub const runtime_order = [_]Str{ "codex", "agy", "claude", "dim", "pi", "omp", "opencode" };
+ pub const codex_oauth_shared_agents = [_]Str{ "dim", "pi", "opencode" };
+ 
+ pub fn runtimeID(rt: proto.RuntimeInfo) Str {
+diff --git a/gui/src/app/protocol.zig b/gui/src/app/protocol.zig
+index ede470b..8ca7f8b 100644
 --- a/gui/src/app/protocol.zig
 +++ b/gui/src/app/protocol.zig
-@@ -345,7 +345,7 @@
+@@ -345,14 +345,14 @@ pub const DaemonEvent = struct {
  /// Empty means that the input does not identify a built-in runtime.
  pub fn canonicalRuntimeId(raw: String) String {
      const name = std.mem.trim(u8, raw, " \t\r\n");
@@ -9,20 +24,108 @@
          inline for (aliases) |alias| if (std.ascii.eqlIgnoreCase(name, alias)) return aliases[0];
      }
      return "";
---- a/gui/src/app/model_policy.zig
-+++ b/gui/src/app/model_policy.zig
-@@ -7,7 +7,7 @@
-     return std.mem.eql(u8, a, b);
  }
-
--pub const runtime_order = [_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode" };
-+pub const runtime_order = [_]Str{ "codex", "agy", "claude", "dim", "pi", "omp", "opencode" };
- pub const codex_oauth_shared_agents = [_]Str{ "dim", "pi", "opencode" };
-
- pub fn runtimeID(rt: proto.RuntimeInfo) Str {
+ 
+ /// Canonical agents eligible for third-party custom providers: every agent except `agy`.
+-pub const custom_provider_agents = [_]String{ "codex", "claude", "dim", "pi", "opencode" };
++pub const custom_provider_agents = [_]String{ "codex", "claude", "dim", "pi", "opencode", "omp" };
+ 
+ pub const isJevApi = wire.isJevApi;
+ pub const isJevRunner = wire.isJevRunner;
+diff --git a/gui/src/desktop/actions.zig b/gui/src/desktop/actions.zig
+index 1f411e3..eb6f552 100644
+--- a/gui/src/desktop/actions.zig
++++ b/gui/src/desktop/actions.zig
+@@ -1227,7 +1227,7 @@ pub fn refreshModels(d: *D) !void {
+         }
+     }
+     // 2. If a built-in runtime is selected, force-probe that runtime directly so it gets the full upstream budget.
+-    for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode" }) |rid| {
++    for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode", "omp" }) |rid| {
+         if (root.settings.model_studio.providerId(rid, true) == sel) {
+             d.catalog.model_refresh_ticket = try d.submit("probe", p.ProbeParams{ .Runtime = rid, .Force = true });
+             try d.rpc("settings.get", null);
+diff --git a/gui/src/views/settings/model_picker.zig b/gui/src/views/settings/model_picker.zig
+index 92692fd..0b25bd8 100644
+--- a/gui/src/views/settings/model_picker.zig
++++ b/gui/src/views/settings/model_picker.zig
+@@ -182,6 +182,7 @@ pub fn runtimeName(id: Str) Str {
+         .{ "claude", "Claude Code" },
+         .{ "dim", "DimAgent" },
+         .{ "pi", "Pi" },
++        .{ "omp", "oh-my-pi" },
+         .{ "opencode", "OpenCode" },
+     }) |pair| {
+         if (m.equal(id, pair[0])) return pair[1];
+diff --git a/gui/src/views/settings/model_studio.zig b/gui/src/views/settings/model_studio.zig
+index 7608e85..9b18309 100644
+--- a/gui/src/views/settings/model_studio.zig
++++ b/gui/src/views/settings/model_studio.zig
+@@ -345,6 +345,7 @@ fn shortAgentName(rid: m.Str) m.Str {
+     const cid = pcol.canonicalRuntimeId(rid);
+     if (m.equal(cid, "codex")) return "Codex";
+     if (m.equal(cid, "pi")) return "Pi";
++    if (m.equal(cid, "omp")) return "OMP";
+     if (m.equal(cid, "dim")) return "Dim";
+     if (m.equal(cid, "claude")) return "Claude";
+     if (m.equal(cid, "agy")) return "AGY";
+@@ -398,6 +399,7 @@ fn builtinDisplayName(rid: m.Str, fallback_name: m.Str) m.Str {
+     if (m.equal(rid, "claude")) return "Claude Code";
+     if (m.equal(rid, "dim")) return "DimAgent";
+     if (m.equal(rid, "pi")) return "Pi";
++    if (m.equal(rid, "omp")) return "oh-my-pi";
+     if (m.equal(rid, "opencode")) return "OpenCode 2";
+     return m.fallback(fallback_name, rid);
+ }
+@@ -418,6 +420,7 @@ fn runtimeAccountExpired(rid: m.Str, rt: pcol.RuntimeInfo) bool {
+ 
+ fn runtimeModelVisible(rid: m.Str, rt: pcol.RuntimeInfo, rt_model: pcol.ModelInfo) bool {
+     if (rt_model.custom_provider_id.len > 0) return true;
++    if (m.equal(rid, "omp")) return rt.Available;
+     const acc = rt.Account orelse return true;
+     if (std.ascii.eqlIgnoreCase(rid, "opencode")) {
+         return rt.Available and !pcol.modelBelongsToExpiredOAuthProvider(rid, rt_model.id, acc);
+@@ -3307,7 +3310,7 @@ fn compactProviders(p: *l.Pane) !void {
+     for (g.runtime_ids, g.runtime_names) |rid, name| {
+         const rt = g.runtime(&s.data, rid) orelse continue;
+         const attached = if (m.equal(rid, "opencode")) mergedOpenCodeGoConfig(&s.data) else null;
+-        if (std.ascii.eqlIgnoreCase(rid, "pi") or std.ascii.eqlIgnoreCase(rid, "opencode")) {
++        if (std.ascii.eqlIgnoreCase(rid, "pi") or std.ascii.eqlIgnoreCase(rid, "opencode") or std.ascii.eqlIgnoreCase(rid, "omp")) {
+             if (!rt.Available) continue;
+         } else if (!runtimeLoggedIn(rt) and !runtimeAccountExpired(rid, rt)) continue;
+         if (selected_agent.len > 0) {
+@@ -3495,14 +3498,15 @@ test "provider agent policy: only Codex OAuth shares across agents and custom pr
+     var s = m.SettingsState.init(t.allocator);
+     defer s.deinit();
+ 
+-    // 1. Every third-party protocol defaults to all 5 non-AGY agents, never AGY.
++    // 1. Third-party providers default to every supported chat agent except AGY.
+     for ([_]m.Str{ "openai-responses", "openai-completions", "anthropic-messages", "google-generative-ai", "multi" }) |api| {
+         const agents = protocolRuntimes(api);
+-        try t.expectEqual(@as(usize, 5), agents.len);
++        try t.expectEqual(@as(usize, 6), agents.len);
+         try t.expect(hasAgent(agents, "codex"));
+         try t.expect(hasAgent(agents, "claude"));
+         try t.expect(hasAgent(agents, "dim"));
+         try t.expect(hasAgent(agents, "pi"));
++        try t.expect(hasAgent(agents, "omp"));
+         try t.expect(hasAgent(agents, "opencode"));
+         try t.expect(!hasAgent(agents, "agy"));
+     }
+@@ -3528,7 +3532,7 @@ test "provider agent policy: only Codex OAuth shares across agents and custom pr
+     try t.expect(!hasAgent(shared, "agy"));
+ 
+     // All non-Codex OAuth runtimes NEVER share.
+-    for ([_]m.Str{ "agy", "claude", "dim", "pi", "opencode" }) |rid| {
++    for ([_]m.Str{ "agy", "claude", "dim", "pi", "omp", "opencode" }) |rid| {
+         const prov = Provider{ .key = providerId(rid, true), .config = .{ .id = rid }, .builtin = true };
+         const res = resolveCardAgents(&s, prov, dummy_model, &buf);
+         try t.expectEqual(@as(usize, 1), res.len);
+diff --git a/gui/src/views/settings/tabs_general.zig b/gui/src/views/settings/tabs_general.zig
+index 8a5b2cf..a718f77 100644
 --- a/gui/src/views/settings/tabs_general.zig
 +++ b/gui/src/views/settings/tabs_general.zig
-@@ -9,8 +9,8 @@
+@@ -9,8 +9,8 @@ const rect = w.rect;
  const id = m.id;
  pub const presets = [_]m.Theme{ .spring_missive, .nebula, .graphite, .velvet_eclipse, .glacier_violet, .wonder_horizon, .aurora_slate };
  pub const theme_names = [_]m.Str{ "spring-missive", "nebula-glass", "graphite", "velvet-eclipse", "glacier-violet", "wonder-horizon", "aurora-slate" };
@@ -33,89 +136,46 @@
  pub fn runtime(data: *const m.SettingsData, name: m.Str) ?m.protocol.RuntimeInfo {
      for (data.runtimes) |rt| {
          if (m.equal(m.protocol.canonicalRuntimeId(m.fallback(rt.ID, rt.Name)), name)) return rt;
-@@ -235,13 +235,13 @@
+@@ -235,13 +235,13 @@ fn unavailableLabel(s: *const m.SettingsState, key: m.Str, rt: m.protocol.Runtim
  }
-
+ 
  fn agentDisplayName(ridx: usize) m.Str {
 -    const names = [_]m.Str{ "Codex", "AGY", "Claude Code", "DimAgent", "Pi", "OpenCode 2" };
 +    const names = [_]m.Str{ "Codex", "AGY", "Claude Code", "DimAgent", "Pi", "OpenCode 2", "oh-my-pi" };
      return names[ridx];
  }
-
- // Visual order on the Agent Providers tab: Codex | Claude Code | AGY | Pi | DimAgent | OpenCode
+ 
+-// Visual order on the Agent Providers tab: Codex | Claude Code | AGY | Pi | DimAgent | OpenCode
++// Visual order on the Agent Providers tab: Codex | Claude Code | AGY | Pi | oh-my-pi | DimAgent | OpenCode
  // while preserving `runtime_ids` indices for widget IDs (`agents[0]=codex`, `agents[1]=agy`, ...).
 -const agent_display_order = [_]usize{ 0, 2, 1, 4, 3, 5 };
 +const agent_display_order = [_]usize{ 0, 2, 1, 4, 6, 3, 5 };
-
+ 
  const perm_mode_values = [_]m.Str{ "approval-required", "auto-accept-edits", "auto", "full-access" };
-
---- a/gui/src/views/workbench/model_catalog.zig
-+++ b/gui/src/views/workbench/model_catalog.zig
-@@ -15,7 +15,7 @@
- pub const runtime_order = policy.runtime_order;
-
- pub fn runtimeName(id: Str) Str {
--    inline for (.{ .{ "codex", "OpenAI (Codex)" }, .{ "agy", "AGY" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "opencode", "OpenCode" } }) |pair| {
-+    inline for (.{ .{ "codex", "OpenAI (Codex)" }, .{ "agy", "AGY" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "omp", "oh-my-pi" }, .{ "opencode", "OpenCode" } }) |pair| {
-         if (b.same(id, pair[0])) return pair[1];
-     }
-     return id;
---- a/gui/src/views/settings/model_picker.zig
-+++ b/gui/src/views/settings/model_picker.zig
-@@ -182,6 +182,7 @@
-         .{ "claude", "Claude Code" },
-         .{ "dim", "DimAgent" },
-         .{ "pi", "Pi" },
-+        .{ "omp", "oh-my-pi" },
-         .{ "opencode", "OpenCode" },
-     }) |pair| {
-         if (m.equal(id, pair[0])) return pair[1];
---- a/gui/src/views/settings/model_studio.zig
-+++ b/gui/src/views/settings/model_studio.zig
-@@ -345,6 +345,7 @@
-     const cid = pcol.canonicalRuntimeId(rid);
-     if (m.equal(cid, "codex")) return "Codex";
-     if (m.equal(cid, "pi")) return "Pi";
-+    if (m.equal(cid, "omp")) return "OMP";
-     if (m.equal(cid, "dim")) return "Dim";
-     if (m.equal(cid, "claude")) return "Claude";
-     if (m.equal(cid, "agy")) return "AGY";
-@@ -398,6 +399,7 @@
-     if (m.equal(rid, "claude")) return "Claude Code";
-     if (m.equal(rid, "dim")) return "DimAgent";
-     if (m.equal(rid, "pi")) return "Pi";
-+    if (m.equal(rid, "omp")) return "oh-my-pi";
-     if (m.equal(rid, "opencode")) return "OpenCode 2";
-     return m.fallback(fallback_name, rid);
- }
-@@ -3307,7 +3309,7 @@
-     for (g.runtime_ids, g.runtime_names) |rid, name| {
-         const rt = g.runtime(&s.data, rid) orelse continue;
-         const attached = if (m.equal(rid, "opencode")) mergedOpenCodeGoConfig(&s.data) else null;
--        if (std.ascii.eqlIgnoreCase(rid, "pi") or std.ascii.eqlIgnoreCase(rid, "opencode")) {
-+        if (std.ascii.eqlIgnoreCase(rid, "pi") or std.ascii.eqlIgnoreCase(rid, "opencode") or std.ascii.eqlIgnoreCase(rid, "omp")) {
-             if (!rt.Available) continue;
-         } else if (!runtimeLoggedIn(rt) and !runtimeAccountExpired(rid, rt)) continue;
-         if (selected_agent.len > 0) {
+ 
+diff --git a/gui/src/views/workbench/chat.zig b/gui/src/views/workbench/chat.zig
+index eac6815..b822246 100644
 --- a/gui/src/views/workbench/chat.zig
 +++ b/gui/src/views/workbench/chat.zig
-@@ -1587,7 +1587,7 @@
+@@ -1587,7 +1587,7 @@ fn emitBranch(f: *b.Frame, entry_id: []const u8, text: ?[]const u8, files: ?[]co
  }
-
+ 
  pub fn assistantName(id: []const u8) ?[]const u8 {
 -    inline for (.{ .{ "agy", "AGY" }, .{ "codex", "Codex" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "opencode", "OpenCode" } }) |pair| {
 +    inline for (.{ .{ "agy", "AGY" }, .{ "codex", "Codex" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "omp", "oh-my-pi" }, .{ "opencode", "OpenCode" } }) |pair| {
          if (b.same(id, pair[0])) return pair[1];
      }
      return null;
---- a/gui/src/desktop/actions.zig
-+++ b/gui/src/desktop/actions.zig
-@@ -1227,7 +1227,7 @@
-         }
+diff --git a/gui/src/views/workbench/model_catalog.zig b/gui/src/views/workbench/model_catalog.zig
+index fb8584f..48e847f 100644
+--- a/gui/src/views/workbench/model_catalog.zig
++++ b/gui/src/views/workbench/model_catalog.zig
+@@ -15,7 +15,7 @@ pub fn runtimeID(rt: b.p.RuntimeInfo) Str {
+ pub const runtime_order = policy.runtime_order;
+ 
+ pub fn runtimeName(id: Str) Str {
+-    inline for (.{ .{ "codex", "OpenAI (Codex)" }, .{ "agy", "AGY" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "opencode", "OpenCode" } }) |pair| {
++    inline for (.{ .{ "codex", "OpenAI (Codex)" }, .{ "agy", "AGY" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "omp", "oh-my-pi" }, .{ "opencode", "OpenCode" } }) |pair| {
+         if (b.same(id, pair[0])) return pair[1];
      }
-     // 2. If a built-in runtime is selected, force-probe that runtime directly so it gets the full upstream budget.
--    for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode" }) |rid| {
-+    for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode", "omp" }) |rid| {
-         if (root.settings.model_studio.providerId(rid, true) == sel) {
-             d.catalog.model_refresh_ticket = try d.submit("probe", p.ProbeParams{ .Runtime = rid, .Force = true });
-             try d.rpc("settings.get", null);
+     return id;
