@@ -1,0 +1,49 @@
+diff --git a/daemon/src/core/actor.zig b/daemon/src/core/actor.zig
+index 9a40402..9a40403 100644
+--- a/daemon/src/core/actor.zig
++++ b/daemon/src/core/actor.zig
+@@ -203,5 +203,6 @@ pub const Daemon = struct {
+         self.auth_mgr.setNotify(self, onRuntimeAuthChanged);
+         cua.setNotify(self, onComputerInstallFinished);
+         auth_probe.detachLegacyCodexAuthHardlinks(a, dir_copy);
++        self.recoverQueuedRunsOnStartup();
+         return self;
+     }
+@@ -210,1 +211,25 @@ pub const Daemon = struct {
++    /// Resume durable queue entries after reconciling runs left by a prior daemon.
++    /// This runs only after the daemon state and runtime services are initialized.
++    fn recoverQueuedRunsOnStartup(self: *Daemon) void {
++        const a = self.allocator;
++        const queued = self.store.queryRawJsonArray(
++            "SELECT json_quote(thread_id) FROM runs WHERE state='queued' GROUP BY thread_id ORDER BY MIN(ordinal), MIN(rowid)",
++            &.{},
++        ) catch |err| {
++            std.log.err("failed to list queued runs at startup: {s}", .{@errorName(err)});
++            return;
++        };
++        defer a.free(queued);
++        var parsed = std.json.parseFromSlice([]const []const u8, a, queued, .{}) catch |err| {
++            std.log.err("failed to parse queued thread IDs at startup: {s}", .{@errorName(err)});
++            return;
++        };
++        defer parsed.deinit();
++
++        const io = std.Io.Threaded.global_single_threaded.io();
++        self.actor_mu.lockUncancelable(io);
++        defer self.actor_mu.unlock(io);
++        for (parsed.value) |thread_id| self.drainThreadQueueLocked(thread_id);
++    }
++
+     fn onComputerInstallFinished(ctx: *anyopaque) void {
+@@ -3810,1 +3835,3 @@
+-            const thread_busy = self.thread_leases.contains(p.value.ThreadID) or active_in_db != null;
++            const queued_before = try self.store.getNextQueuedRunJsonForThreadAlloc(p.value.ThreadID);
++            defer if (queued_before) |buf| a.free(buf);
++            const thread_busy = self.thread_leases.contains(p.value.ThreadID) or active_in_db != null or queued_before != null;
+@@ -3816,3 +3843,6 @@
+                 self.broadcastDelta(q.seq, .{ .runs = true, .threads = true }, p.value.ThreadID, .run_upsert, q.raw);
++                // A stale queue can exist without an active run after startup or a crash.
++                // Start its oldest entry now, keeping the newly queued message behind it.
++                self.drainThreadQueueLocked(p.value.ThreadID);
+                 return .{ .codec = .json, .body = q.raw };
+             }
