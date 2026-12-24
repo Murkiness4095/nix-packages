@@ -1,0 +1,135 @@
+--- a/daemon/src/store/db.zig
++++ b/daemon/src/store/db.zig
+@@ -1344,6 +1344,16 @@
+         return std.mem.order(u8, lhs.id, rhs.id) == .lt;
+     }
+ 
++    // Old forks persisted snapshot-only usage rows as <branch>.<run>-usage-ctx.
++    // Filter before LIMIT so the real message at the same Seq stays reachable.
++    const history_filter = " AND id NOT GLOB '*.*-usage-ctx' AND id NOT GLOB '*.usage-ctx'";
++
++    fn copiedUsage(id: []const u8) bool {
++        const pos = std.mem.lastIndexOfScalar(u8, id, '.') orelse return false;
++        const suffix = id[pos + 1 ..];
++        return std.mem.endsWith(u8, suffix, "-usage-ctx") or std.mem.eql(u8, suffix, "usage-ctx");
++    }
++
+     fn parseEntryMeta(a: Allocator, raw: []const u8) struct { id: []u8, seq: i64 } {
+         const Meta = struct { ID: []const u8 = "", Seq: i64 = 0 };
+         if (std.json.parseFromSlice(Meta, a, raw, .{ .ignore_unknown_fields = true })) |parsed| {
+@@ -1376,7 +1386,7 @@
+             const trimmed = std.mem.trim(u8, line, " \r\t");
+             if (trimmed.len < 2 or trimmed[0] != '{') continue;
+             const meta = parseEntryMeta(a, trimmed);
+-            if (meta.seq <= after_seq or meta.seq >= before_seq) {
++            if (meta.seq <= after_seq or meta.seq >= before_seq or copiedUsage(meta.id)) {
+                 if (meta.id.len > 0) a.free(meta.id);
+                 continue;
+             }
+@@ -1465,6 +1475,11 @@
+         }
+ 
+         pub fn onLine(self: *HistoryExport, line: []const u8) !void {
++            if (std.mem.indexOf(u8, line, "usage-ctx") != null) {
++                const meta = parseEntryMeta(self.store.allocator, line);
++                defer if (meta.id.len > 0) self.store.allocator.free(meta.id);
++                if (copiedUsage(meta.id)) return;
++            }
+             const seq = try shared.karc.entrySeq(self.store.allocator, line);
+             if (seq >= self.before) return;
+             try self.flushHotBefore(seq);
+@@ -1477,7 +1492,7 @@
+     /// most one decoded warm chunk beside the compressed result.
+     pub fn exportHistory(self: *Store, thread_id: []const u8, before: i64) ![]u8 {
+         const a = self.allocator;
+-        const hot_sql = "SELECT seq,data FROM timeline WHERE thread_id=? AND seq<? ORDER BY seq";
++        const hot_sql = "SELECT seq,data FROM timeline WHERE thread_id=? AND seq<?" ++ history_filter ++ " ORDER BY seq";
+         var hot: ?*sqlite.Stmt = null;
+         if (sqlite.sqlite3_prepare_v2(self.db, hot_sql, -1, &hot, null) != sqlite.OK) return error.SqlitePrepareFailed;
+         defer _ = sqlite.sqlite3_finalize(hot.?);
+@@ -1595,9 +1610,9 @@
+         var min_hot_seq: i64 = std.math.maxInt(i64);
+         {
+             const sql = if (after_seq > 0)
+-                "SELECT id, seq, data FROM timeline WHERE thread_id=? AND seq>? ORDER BY seq ASC LIMIT ?"
++                "SELECT id, seq, data FROM timeline WHERE thread_id=? AND seq>?" ++ history_filter ++ " ORDER BY seq ASC LIMIT ?"
+             else
+-                "SELECT id, seq, data FROM timeline WHERE thread_id=? AND seq<? ORDER BY seq DESC LIMIT ?";
++                "SELECT id, seq, data FROM timeline WHERE thread_id=? AND seq<?" ++ history_filter ++ " ORDER BY seq DESC LIMIT ?";
+             var stmt: ?*sqlite.Stmt = null;
+             if (sqlite.sqlite3_prepare_v2(self.db, sql.ptr, @intCast(sql.len), &stmt, null) != sqlite.OK) return error.SqlitePrepareFailed;
+             defer _ = sqlite.sqlite3_finalize(stmt.?);
+@@ -1691,7 +1706,7 @@
+                         const trimmed = std.mem.trim(u8, line, " \r\t");
+                         if (trimmed.len < 2 or trimmed[0] != '{') continue;
+                         const meta = parseEntryMeta(a, trimmed);
+-                        if (meta.seq <= lower or meta.seq >= upper) {
++                        if (meta.seq <= lower or meta.seq >= upper or copiedUsage(meta.id)) {
+                             if (meta.id.len > 0) a.free(meta.id);
+                             continue;
+                         }
+@@ -2786,6 +2801,43 @@
+     try st.upsertRun("c", "t", "completed", 3, "{}", "{}");
+     try t.expect(!try st.lastTwoRunsFailed("t"));
+ }
++test "fork history excludes usage context across page boundaries and keeps real usage" {
++    const a = std.testing.allocator;
++    var st = try Store.open(a, ":memory:");
++    defer st.close();
++    try st.upsertProject("p", "/repo", "{}");
++    for ([_][]const u8{ "src", "dst" }) |id| try st.upsertThread(id, "p", "/repo", 1, "hot", "", "{}", "{}");
++    try st.upsertTimelineEntry("tool", "src", "r", 1, "{\"ID\":\"tool\",\"Seq\":1,\"Kind\":\"tool\"}");
++    try st.upsertTimelineEntry("real-usage", "src", "r", 2, "{\"ID\":\"real-usage\",\"Seq\":2,\"Kind\":\"usage\",\"RunID\":\"r\"}");
++    try st.upsertRun("old", "src", "completed", 1, "{}", "{}");
++    try st.upsertRunUsage("old", "src", "codex", "m", "2026-12-16", 100, 60, 40, 0, 0, 1000, 40.0, "{}");
++    for (0..28) |i| {
++        const id = try std.fmt.allocPrint(a, "src.{d}-usage-ctx", .{i});
++        defer a.free(id);
++        const row = try std.json.Stringify.valueAlloc(a, .{ .ID = id, .Seq = 1, .Kind = "usage" }, .{});
++        defer a.free(row);
++        try st.upsertTimelineEntry(id, "src", "r", 1, row);
++    }
++    const image = try st.exportHistory("src", 3);
++    defer a.free(image);
++    var lines = try archive.decodeRangeAlloc(a, image, 0, 3);
++    defer {
++        for (lines.items) |line| a.free(line);
++        lines.deinit(a);
++    }
++    try std.testing.expectEqual(2, lines.items.len);
++    const page = try st.queryThreadTimelinePageAlloc("src", 0, 2, 1);
++    defer a.free(page.entries_json);
++    try std.testing.expect(!page.has_older);
++    try std.testing.expect(std.mem.indexOf(u8, page.entries_json, "tool") != null);
++    var arena = std.heap.ArenaAllocator.init(a);
++    defer arena.deinit();
++    const copied = try @import("fork.zig").copyTimeline(&st, arena.allocator(), "src", "dst", "", .latest);
++    try std.testing.expectEqual(2, copied.entries);
++    const branch = try st.exportHistory("dst", 3);
++    defer a.free(branch);
++}
++
+ test "a byte-limited snapshot keeps whole rows and exports every omitted message once" {
+     const t = std.testing;
+     const a = t.allocator;
+--- a/daemon/src/store/fork.zig
++++ b/daemon/src/store/fork.zig
+@@ -35,7 +35,8 @@
+ pub fn copyTimeline(store: *Store, result_arena: Allocator, src: []const u8, dst: []const u8, entry_id: []const u8, cut: Cut) !Copied {
+     const a = store.allocator;
+     var copied: Copied = .{ .entries = 0, .fork_seq = 0, .entry_id = "" };
+-    var before: i64 = 0;
++    // A zero cursor requests a UI snapshot with synthetic usage context.
++    var before: i64 = std.math.maxInt(i64);
+     // Pages arrive newest first, with ascending sequence numbers inside each page.
+     // Copy directly into the transaction so memory stays bounded by a single page.
+     while (true) {
+@@ -66,7 +67,7 @@
+                 copied.entries += 1;
+             }
+         }
+-        if (!page.has_older or oldest <= 1 or (before != 0 and oldest >= before)) break;
++        if (!page.has_older or oldest <= 1 or oldest >= before) break;
+         before = oldest;
+     }
+     if (copied.entry_id.len == 0 and cut != .latest) return error.NotFound;

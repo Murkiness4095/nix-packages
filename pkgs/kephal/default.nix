@@ -297,6 +297,7 @@ let
       ./anthropic-bridge-protocol.patch
       ./omp-daemon.patch
       ./auto-effort.patch
+      ./history-usage.patch
     ];
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
