@@ -167,15 +167,91 @@ index eac6815..b822246 100644
      }
      return null;
 diff --git a/gui/src/views/workbench/model_catalog.zig b/gui/src/views/workbench/model_catalog.zig
-index fb8584f..48e847f 100644
+index fb8584f..e0de37a 100644
 --- a/gui/src/views/workbench/model_catalog.zig
 +++ b/gui/src/views/workbench/model_catalog.zig
 @@ -15,7 +15,7 @@ pub fn runtimeID(rt: b.p.RuntimeInfo) Str {
  pub const runtime_order = policy.runtime_order;
- 
+
  pub fn runtimeName(id: Str) Str {
 -    inline for (.{ .{ "codex", "OpenAI (Codex)" }, .{ "agy", "AGY" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "opencode", "OpenCode" } }) |pair| {
 +    inline for (.{ .{ "codex", "OpenAI (Codex)" }, .{ "agy", "AGY" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "omp", "oh-my-pi" }, .{ "opencode", "OpenCode" } }) |pair| {
          if (b.same(id, pair[0])) return pair[1];
      }
      return id;
+@@ -373,9 +373,9 @@ test "sameDeployment shares only Codex OAuth and third-party custom providers, n
+     const custom_claude = Row{ .choice = .{ .runtime = "claude", .model = "or/gpt-5.4", .provider = "or" }, .resolved = "gpt-5.4", .label = "GPT-5.4" };
+     try t.expect(custom_codex.sameDeployment(custom_claude));
+
+-    // 4. Default agents for any custom provider API are all 5 non-AGY agents.
++    // 4. Default agents for custom providers include oh-my-pi.
+     const agents = b.p.providerAgents(.{ .id = "p", .api = "anthropic-messages" });
+-    try t.expectEqual(@as(usize, 5), agents.len);
++    try t.expectEqual(@as(usize, 6), agents.len);
+     for (agents) |a| try t.expect(!b.same(a, "agy"));
+ }
+
+@@ -389,7 +389,7 @@ test "displayName resolves raw OpenCode 2 model IDs into clean titles" {
+     try std.testing.expectEqualStrings("DeepSeek V4.1 Flash 1214 Free", try displayName(ar, "DeepSeek V4.1 Flash 1214 Free", "opencode/deepseek-v4.1-flash-free"));
+ }
+
+-test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, and isolates free models" {
++test "OpenCode Go merges into OpenCode when installed, shares with oh-my-pi, and isolates free models" {
+     const t = std.testing;
+     const a = t.allocator;
+     var store = try b.Store.init(a, "oc-merge-test");
+@@ -400,7 +400,7 @@ test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, an
+     defer tester.deinit();
+
+     const settings_json =
+-        \\{"settings":{"model_providers":[{"id":"opencode-go","name":"OpenCode Go","api":"multi","base_url":"https://opencode.ai/inference/go","enabled":true,"agents":["codex","claude","pi","dim","opencode"],"models":[{"id":"qwen4-max","name":"Qwen4 Max","enabled":true},{"id":"subq-savant-1.4-free","name":"SubQ Savant 1.4 Free","enabled":true}]}]}}
++        \\{"settings":{"model_providers":[{"id":"opencode-go","name":"OpenCode Go","api":"multi","base_url":"https://opencode.ai/inference/go","enabled":true,"agents":["codex","claude","pi","dim","opencode","omp"],"models":[{"id":"qwen4-max","name":"Qwen4 Max","enabled":true},{"id":"subq-savant-1.4-free","name":"SubQ Savant 1.4 Free","enabled":true}]}]}}
+     ;
+     store.settings = try std.json.parseFromSlice(b.p.SettingsState, a, settings_json, .{ .ignore_unknown_fields = true });
+
+@@ -423,8 +423,8 @@ test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, an
+     try t.expect(!g.custom);
+     try t.expectEqualStrings("opencode", g.provider_id);
+
+-    // 2 built-in free models (opencode only) + 2 OpenCode Go models * 5 agents = 12 rows.
+-    try t.expectEqual(@as(usize, 12), g.rows.items.len);
++    // Two built-in rows plus six execution agents for each OpenCode Go model.
++    try t.expectEqual(@as(usize, 14), g.rows.items.len);
+
+     // Free models stay strictly on opencode (provider == "") and NEVER share with other agents or opencode-go.
+     const free_subq = g.rows.items[1];
+@@ -437,7 +437,7 @@ test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, an
+     }
+     try t.expectEqual(@as(usize, 1), free_matches);
+
+-    // OpenCode Go models keep provider == "opencode-go", default to opencode first, and share across all 5 non-AGY agents.
++    // OpenCode Go models keep provider == "opencode-go", default to opencode first, and share across six agents.
+     const go_qwen = g.rows.items[2];
+     try t.expectEqualStrings("opencode", go_qwen.choice.runtime);
+     try t.expectEqualStrings("opencode-go", go_qwen.choice.provider);
+@@ -449,10 +449,14 @@ test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, an
+             go_matches += 1;
+         }
+     }
+-    try t.expectEqual(@as(usize, 5), go_matches);
++    try t.expectEqual(@as(usize, 6), go_matches);
++    const omp_choice = b.Model{ .runtime = "omp", .provider = "opencode-go", .model = "opencode-go/qwen4-max" };
++    const omp_row = cat.find(omp_choice) orelse return error.MissingOmpModel;
++    try t.expect(go_qwen.sameDeployment(omp_row));
++    try t.expectEqualStrings("oh-my-pi", runtimeName(omp_row.choice.runtime));
+
+     // Even with identical display/model tail ("subq-savant-1.4-free"), opencode-go NEVER collides with opencode built-in free.
+-    const go_subq = g.rows.items[7];
++    const go_subq = g.rows.items[8];
+     try t.expectEqualStrings("opencode-go", go_subq.choice.provider);
+     try t.expect(!go_subq.sameDeployment(free_subq));
+     try t.expect(!free_subq.sameDeployment(go_subq));
+@@ -468,7 +472,7 @@ test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, an
+         if (grp.custom and b.same(grp.provider_id, "opencode-go")) {
+             found_go_custom = true;
+             try t.expectEqualStrings("OpenCode Go", grp.name);
+-            try t.expectEqual(@as(usize, 10), grp.rows.items.len);
++            try t.expectEqual(@as(usize, 12), grp.rows.items.len);
+         }
+     }
+     try t.expect(found_go_custom);

@@ -1,3 +1,173 @@
+diff --git a/daemon/src/config/mod.zig b/daemon/src/config/mod.zig
+index ed95b53..18b6fed 100644
+--- a/daemon/src/config/mod.zig
++++ b/daemon/src/config/mod.zig
+@@ -149,6 +149,7 @@ pub fn load(out: Allocator, dir: Str, project_list: ?Str) ![]u8 {
+         const raw = try std.json.Stringify.valueAlloc(a, root, .{});
+         if (try legacy.migrateSettingsOpenCodeAgentsAlloc(a, raw)) |m| root = try files.parse(a, m);
+     }
++    const omp_migrated = try providers.migrateOmpAgents(&batch, &root, v2 and project_list != null);
+     const state = try wrapper(out, dir, root);
+     errdefer out.free(state);
+     if (project_list) |list| {
+@@ -163,6 +164,10 @@ pub fn load(out: Allocator, dir: Str, project_list: ?Str) ![]u8 {
+         if (!v2 and saved != null) {
+             try batch.preserveLegacy(main_file);
+             try split(&batch, &root, .full, list);
++        } else if (v2 and omp_migrated) {
++            var doc = try batch.required(main_file);
++            try doc.object.put(a, providers.omp_migrated_flag, .{ .bool = true });
++            try batch.put(main_file, doc);
+         }
+         try batch.commit();
+     }
+diff --git a/daemon/src/config/providers.zig b/daemon/src/config/providers.zig
+index e5e4a28..eaf8768 100644
+--- a/daemon/src/config/providers.zig
++++ b/daemon/src/config/providers.zig
+@@ -1,4 +1,6 @@
+ const std = @import("std");
++const catalog = @import("../providers/catalog.zig");
++const canonicalAgentId = @import("../providers/providers.zig").canonicalAgentId;
+ const files = @import("files.zig");
+ const string = @import("projects.zig").string;
+ const Allocator = std.mem.Allocator;
+@@ -38,6 +40,60 @@ pub fn expand(b: *files.Batch, ids: Value) !Value {
+     return .{ .array = list };
+ }
+
++pub const omp_migrated_flag = "provider_agents_omp_migrated";
++
++fn hasAgent(agents: []const Value, id: Str) bool {
++    for (agents) |agent| {
++        if (agent == .string and std.ascii.eqlIgnoreCase(canonicalAgentId(agent.string), id)) return true;
++    }
++    return false;
++}
++
++fn coversAgents(agents: []const Value, required: []const Str) bool {
++    for (required) |id| if (!hasAgent(agents, id)) return false;
++    return true;
++}
++
++fn upgradeOmpAllowlist(obj: *Value, legacy_agents: []const Str) !bool {
++    if (obj.* != .object) return false;
++    const agents = obj.object.getPtr("agents") orelse return false;
++    if (agents.* != .array or hasAgent(agents.array.items, "omp")) return false;
++    if (!coversAgents(agents.array.items, &.{ "codex", "claude", "dim", "pi", "opencode" }) and
++        !coversAgents(agents.array.items, legacy_agents)) return false;
++    try agents.array.append(.{ .string = "omp" });
++    return true;
++}
++
++/// Upgrade the old default pools in provider and model allowlists. In v2,
++/// stage only modified provider files in the same batch as the migration flag.
++pub fn migrateOmpAgents(b: *files.Batch, root: *Value, write_files: bool) !bool {
++    if (root.object.get(omp_migrated_flag)) |v| if (v == .bool and v.bool) return false;
++    const providers = root.object.getPtr("model_providers") orelse return false;
++    if (providers.* != .array) return false;
++    var changed = false;
++    for (providers.array.items) |*provider| {
++        if (provider.* != .object) continue;
++        const legacy_agents: []const Str = switch (catalog.normalizeApi(string(provider.*, "api"))) {
++            .jev => continue,
++            .anthropic => &.{ "claude", "dim", "pi", "opencode" },
++            .google => &.{ "dim", "pi", "opencode" },
++            .openai_responses, .openai_completions => &.{ "codex", "dim", "pi", "opencode" },
++            .multi, .magpie => &.{ "codex", "claude", "dim", "pi", "opencode" },
++        };
++        var upgraded = try upgradeOmpAllowlist(provider, legacy_agents);
++        if (provider.object.getPtr("models")) |models| {
++            if (models.* == .array) for (models.array.items) |*model| {
++                if (try upgradeOmpAllowlist(model, legacy_agents)) upgraded = true;
++            };
++        }
++        if (!upgraded) continue;
++        changed = true;
++        if (write_files) try b.put(try fileName(b.a, string(provider.*, "id")), provider.*);
++    }
++    if (changed) try root.object.put(b.a, omp_migrated_flag, .{ .bool = true });
++    return changed;
++}
++
+ /// Index order determines routing priority. On a targeted edit, don't even
+ /// open the other provider files.
+ pub fn split(b: *files.Batch, previous: ?Value, list: ?Value, target: ?Str) !?Value {
+diff --git a/daemon/src/config/tests.zig b/daemon/src/config/tests.zig
+index 9c47f1c..4919c3f 100644
+--- a/daemon/src/config/tests.zig
++++ b/daemon/src/config/tests.zig
+@@ -69,6 +69,70 @@ test "settings v2: read-only loading, migration, shared project file, order and
+     try t.expectEqualStrings(ext, raw);
+ }
+
++test "settings v2: OMP migration persists provider allowlists and preserves restricted subsets" {
++    const a = t.allocator;
++    var tmp = t.tmpDir(.{});
++    defer tmp.cleanup();
++    const dir = try tmp.dir.realPathFileAlloc(t.io, ".", a);
++    defer a.free(dir);
++    try tmp.dir.createDirPath(t.io, "config/providers");
++    try tmp.dir.writeFile(t.io, .{
++        .sub_path = "settings.json",
++        .data =
++        \\{"schema_version":2,"config":{"projects_dir":"config/projects","providers":["p","subset"]}}
++        ,
++    });
++    const legacy_full = "[\"codex\",\"claude\",\"dim\",\"pi\",\"opencode\"]";
++    const upgraded_full = "[\"codex\",\"claude\",\"dim\",\"pi\",\"opencode\",\"omp\"]";
++    const provider_p = try std.fmt.allocPrint(a,
++        \\{{"id":"p","name":"P","api":"openai-responses","agents":{s},"models":[{{"id":"m","enabled":true,"agents":{s}}},{{"id":"m2","enabled":true}}]}}
++    , .{ legacy_full, legacy_full });
++    defer a.free(provider_p);
++    try tmp.dir.writeFile(t.io, .{ .sub_path = "config/providers/p.json", .data = provider_p });
++    const subset =
++        \\{ "id":"subset", "name":"Subset", "api":"openai-responses", "agents":["codex","pi"], "models":[{"id":"s","enabled":true}] }
++    ;
++    try tmp.dir.writeFile(t.io, .{ .sub_path = "config/providers/subset.json", .data = subset });
++
++    const preview = try config.load(a, dir, null);
++    defer a.free(preview);
++    try t.expectEqual(@as(usize, 2), std.mem.count(u8, preview, upgraded_full));
++    const original_p = try read(&tmp, "config/providers/p.json");
++    defer a.free(original_p);
++    try t.expectEqualStrings(provider_p, original_p);
++
++    const loaded = try config.load(a, dir, records);
++    defer a.free(loaded);
++    try t.expect(contains(loaded, "\"provider_agents_omp_migrated\":true"));
++    try t.expectEqual(@as(usize, 2), std.mem.count(u8, loaded, upgraded_full));
++
++    const index = try read(&tmp, "settings.json");
++    defer a.free(index);
++    try t.expect(contains(index, "\"schema_version\":2"));
++    try t.expect(contains(index, "\"providers\":[\"p\",\"subset\"]"));
++    try t.expect(contains(index, "\"provider_agents_omp_migrated\":true"));
++
++    const saved_p = try read(&tmp, "config/providers/p.json");
++    defer a.free(saved_p);
++    try t.expectEqual(@as(usize, 2), std.mem.count(u8, saved_p, upgraded_full));
++    const saved_subset = try read(&tmp, "config/providers/subset.json");
++    defer a.free(saved_subset);
++    try t.expectEqualStrings(subset, saved_subset);
++
++    const restarted = try config.load(a, dir, records);
++    defer a.free(restarted);
++    try t.expect(contains(restarted, "\"provider_agents_omp_migrated\":true"));
++    try t.expectEqual(@as(usize, 2), std.mem.count(u8, restarted, upgraded_full));
++    try t.expect(contains(restarted, "\"agents\":[\"codex\",\"pi\"]"));
++
++    // A later user edit can restore the previous five-agent allowlist.
++    try tmp.dir.writeFile(t.io, .{ .sub_path = "config/providers/p.json", .data = provider_p });
++    const edited = try config.load(a, dir, records);
++    defer a.free(edited);
++    try t.expectEqual(@as(usize, 2), std.mem.count(u8, edited, legacy_full));
++    try t.expect(!contains(edited, upgraded_full));
++}
++
+ test "settings v2: only addressed providers are opened, global patches keep unknown fields and runtime env" {
+     const a = t.allocator;
+     var tmp = t.tmpDir(.{});
 diff --git a/daemon/src/core/actor.zig b/daemon/src/core/actor.zig
 index 0f057e3..f8386d1 100644
 --- a/daemon/src/core/actor.zig
@@ -953,3 +1123,15 @@ index 4d72747..b7f479a 100644
  
      var child = try std.process.spawn(io, .{
          .argv = argv.items,
+diff --git a/daemon/src/main.zig b/daemon/src/main.zig
+index 9d4fa25..f7fb5d4 100644
+--- a/daemon/src/main.zig
++++ b/daemon/src/main.zig
+@@ -455,6 +455,7 @@ test {
+     _ = mcp_bridge;
+     _ = mcp_external;
+     _ = cli;
++    _ = @import("config/mod.zig");
+     _ = @import("core/rpc/registry.zig");
+     _ = @import("mcp/tools/registry.zig");
+     _ = runtime.core;
