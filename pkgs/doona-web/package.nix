@@ -14,13 +14,13 @@ let
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "doona-web";
-  version = "0.1.0-rc.8";
+  version = "0.1.0-rc.10";
 
   src = fetchFromGitHub {
     owner = "Zakkaus";
     repo = "doona";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-IqJlaEhStWD/+a+iiPv72pL4aoGc3RiLfSipQxg5l1w=";
+    hash = "sha256-eZWwUCjBFUVgKNNFYPEsgIHav6oj6FQyM7xb9X/579s=";
   };
 
   __structuredAttrs = true;
@@ -34,7 +34,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       ;
     inherit pnpm;
     fetcherVersion = 4;
-    hash = "sha256-N4Goi5+BddeW0C+NA+h0Ae2U9RWbVCmpliExQjySlUc=";
+    hash = "sha256-5e1gjFTH5vEwiUrv7ZzZnPuHSF+T7tzRR/2w51tXAmk=";
   };
 
   nativeBuildInputs = [
