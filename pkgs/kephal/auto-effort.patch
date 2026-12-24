@@ -1,0 +1,1318 @@
+--- a/daemon/src/core/actor.zig
++++ b/daemon/src/core/actor.zig
+@@ -1331,7 +1331,10 @@
+         const worktree_str = jsonGetStr(t_obj, "Worktree");
+         const rt = jsonGetStr(t_obj, "Runtime");
+         const model = jsonGetStr(t_obj, "Model");
+-        const effort = try effort_levels.resolve(a, self.probe_json, rt, model, jsonGetStr(t_obj, "Effort"));
++        const choice = jsonGetStr(t_obj, "Effort");
++        const failures: usize = if (std.mem.eql(u8, choice, "auto") and try self.store.lastTwoRunsFailed(thread_id)) 2 else 0;
++        const decision = try effort_levels.forTurn(a, self.probe_json, self.settings_json, if (rt.len > 0) rt else "codex", model, choice, text, attachments.len, failures);
++        const effort = decision.level;
+         const bot_id = if (queued) |q| jsonGetStr(q, "BotID") else "";
+         var saved_permission = jsonGetStr(t_obj, "PermissionMode");
+         if (saved_permission.len == 0 and std.mem.eql(u8, rt, "omp")) {
+@@ -1392,6 +1395,10 @@
+         try rrb.fieldString(a, &rf, "ThreadID", thread_id);
+         try rrb.fieldString(a, &rf, "Kind", "agent");
+         try rrb.fieldString(a, &rf, "Runtime", effective_rt);
++        if (decision.reason.len > 0) {
++            try rrb.fieldString(a, &rf, "EffectiveEffort", effort);
++            try rrb.fieldString(a, &rf, "EffortReason", decision.reason);
++        }
+         if (bot_id.len > 0) try rrb.fieldString(a, &rf, "BotID", bot_id);
+         if (model.len > 0) try rrb.fieldString(a, &rf, "Model", model);
+         try rrb.fieldString(a, &rf, "Input", text);
+@@ -1472,6 +1479,7 @@
+                 .runtime = try a.dupe(u8, if (rt.len > 0) rt else "codex"),
+                 .model = try a.dupe(u8, model),
+                 .effort = try a.dupe(u8, effort),
++                .effort_reason = decision.reason,
+                 .permission_mode = try a.dupe(u8, perm),
+                 .service_tier = try a.dupe(u8, tier),
+                 .role = try a.dupe(u8, jsonGetStr(t_obj, "Role")),
+@@ -3393,7 +3401,8 @@
+             if (raw_prov.len > 0) return error.InvalidParams;
+ 
+             const norm_perm_in = rt_preview.parseMode(raw_perm) orelse return error.InvalidParams;
+-            const norm_eff_in = normalizeEffortLevel(raw_effort) orelse return error.InvalidParams;
++            const explicit_default = std.mem.eql(u8, raw_effort, "default");
++            const norm_eff_in = if (explicit_default) "" else normalizeEffortLevel(raw_effort) orelse return error.InvalidParams;
+             const norm_tier_in = normalizeServiceTier(raw_tier) orelse return error.InvalidParams;
+             const norm_ws_in = normalizeWorkspaceMode(raw_ws) orelse return error.InvalidParams;
+ 
+@@ -3417,7 +3426,7 @@
+                 const cfg_m = rt_preview.parseMode(cfg.mode) orelse "";
+                 break :blk if (cfg_m.len > 0) cfg_m else "full-access";
+             };
+-            const requested_effort = if (norm_eff_in.len > 0) norm_eff_in else effort_levels.inherited(cfg.model, final_model, cfg.effort);
++            const requested_effort = if (explicit_default or norm_eff_in.len > 0) norm_eff_in else effort_levels.inherited(cfg.model, final_model, cfg.effort);
+             const final_effort = try effort_levels.resolve(a, self.probe_json, rt, final_model, requested_effort);
+             const final_tier = if (norm_tier_in.len > 0 and title_gen.runtimeSupportsSpeed(rt)) norm_tier_in else cfg.service_tier;
+ 
+--- /dev/null
++++ b/daemon/src/runtime/auto_effort.zig
+@@ -0,0 +1,198 @@
++const std = @import("std");
++
++const Level = enum { minimal, low, medium, high, xhigh, max, ultra };
++const level_names = std.meta.fieldNames(Level);
++const whitespace = " \t\r\n";
++
++pub const Decision = struct {
++    level: []const u8,
++    reason: []const u8,
++};
++
++const Assessment = struct {
++    target: Level,
++    reason: []const u8,
++};
++
++pub fn decide(text: []const u8, attachment_count: usize, levels: []const []const u8, consecutive_failures: usize) Decision {
++    var advertised: [level_names.len]bool = @splat(false);
++    var has_supported_level = false;
++    for (levels) |raw| {
++        const value = std.mem.trim(u8, raw, whitespace);
++        for (level_names, 0..) |name, rank| {
++            if (!std.ascii.eqlIgnoreCase(value, name)) continue;
++            advertised[rank] = true;
++            has_supported_level = true;
++            break;
++        }
++    }
++    if (!has_supported_level) return .{ .level = "", .reason = "no_supported_level" };
++
++    const assessment = classify(std.mem.trim(u8, text, whitespace), attachment_count);
++    const target: usize = @intFromEnum(assessment.target);
++    const rank = nearest(&advertised, target);
++    const ceiling: usize = @intFromEnum(Level.xhigh);
++    if (consecutive_failures >= 2 and target < ceiling) {
++        const raised = nearest(&advertised, target + 1);
++        if (raised > rank and raised <= ceiling) return .{ .level = level_names[raised], .reason = "consecutive_failures" };
++    }
++    return .{ .level = level_names[rank], .reason = assessment.reason };
++}
++
++fn nearest(advertised: *const [level_names.len]bool, target: usize) usize {
++    for (0..level_names.len) |distance| {
++        if (distance <= target and advertised[target - distance]) return target - distance;
++        if (distance != 0 and target + distance < level_names.len and advertised[target + distance]) return target + distance;
++    }
++    unreachable;
++}
++
++fn classify(text: []const u8, attachment_count: usize) Assessment {
++    const long_prompt_chars = 768;
++    if (text.len > 4 * long_prompt_chars) return .{ .target = .xhigh, .reason = "long_prompt" };
++    var chars: usize = 0;
++    var non_ascii = false;
++    for (text) |byte| {
++        non_ascii = non_ascii or byte >= 0x80;
++        if ((byte & 0xc0) != 0x80) chars += 1;
++        if (chars > long_prompt_chars) return .{ .target = .xhigh, .reason = "long_prompt" };
++    }
++
++    if (attachment_count == 0 and chars <= 48 and isDefinition(text, non_ascii)) return .{ .target = .low, .reason = "simple" };
++
++    const diagnosis = hasPhrase(text, &.{
++        "debug", "debugging", "diagnose", "regression", "root cause", "stack trace", "race condition", "deadlock", "segfault", "crash", "crashes", "flaky", "memory leak", "test failures", "compilation error", "won't compile", "won't this compile", "doesn't this compile", "does this fail to compile",
++    }) or (non_ascii and containsAny(text, &.{ "调试", "排查", "根因", "回归", "崩溃", "堆栈", "死锁", "竞态", "测试失败", "编译失败", "内存泄漏", "除錯", "崩潰", "死鎖", "競態", "測試失敗", "編譯失敗", "記憶體洩漏" }));
++    const broad_scope = hasPhrase(text, &.{
++        "refactor", "refactoring", "migration", "migrate", "cross-file", "cross file", "across files", "multiple files", "cross-module", "across modules", "multiple modules", "repo-wide", "end-to-end", "architecture",
++    }) or (non_ascii and containsAny(text, &.{ "重构", "迁移", "跨文件", "多个文件", "跨模块", "多个模块", "全仓库", "端到端", "架构", "重構", "遷移", "跨模組", "多個檔案", "架構" }));
++
++    if ((diagnosis or broad_scope) and (chars > 240 or attachment_count >= 2 or (diagnosis and broad_scope))) return .{ .target = .xhigh, .reason = "complex" };
++    if (diagnosis) return .{ .target = .high, .reason = "diagnostic" };
++    if (broad_scope) return .{ .target = .high, .reason = "broad_scope" };
++    if (chars > 240) return .{ .target = .high, .reason = "long_prompt" };
++    if (attachment_count != 0) return .{ .target = if (attachment_count >= 2) .high else .medium, .reason = "attachments" };
++    if (chars <= 80 and isSimple(text, non_ascii)) return .{ .target = .low, .reason = "simple" };
++    return .{ .target = .medium, .reason = "ordinary" };
++}
++
++fn isDefinition(text: []const u8, non_ascii: bool) bool {
++    if (containsAny(text, &.{ "\n", ";", "；", "。" })) return false;
++    for ([_][]const u8{ "what is a ", "what is an ", "what's a ", "what's an ", "what does " }) |prefix| {
++        if (std.ascii.startsWithIgnoreCase(text, prefix) and !hasPhrase(text, &.{ "and", "or", "to" })) return true;
++    }
++    return non_ascii and
++        (std.mem.startsWith(u8, text, "什么是") or std.mem.startsWith(u8, text, "什麼是")) and
++        !containsAny(text, &.{ "以及", "并且", "並且", "怎么", "怎麼", "如何" });
++}
++
++fn isSimple(text: []const u8, non_ascii: bool) bool {
++    var standalone = std.mem.trimEnd(u8, text, " .!?\t\r\n");
++    if (non_ascii) {
++        while (standalone.len >= 3 and containsAny(standalone[standalone.len - 3 ..], &.{ "。", "！", "？" })) {
++            standalone = std.mem.trimEnd(u8, standalone[0 .. standalone.len - 3], " .!?\t\r\n");
++        }
++    }
++    if (standalone.len == 0) return true;
++    for ([_][]const u8{ "hi", "hello", "hey", "good morning", "good evening", "thanks", "thank you", "ok", "okay" }) |greeting| {
++        if (std.ascii.eqlIgnoreCase(standalone, greeting)) return true;
++    }
++    for ([_][]const u8{ "what ", "what's ", "what’s ", "where ", "when ", "who ", "why ", "how many ", "how much ", "how do i ", "how to ", "is this ", "is it " }) |prefix| {
++        if (std.ascii.startsWithIgnoreCase(text, prefix)) return true;
++    }
++    if (!non_ascii) return false;
++    for ([_][]const u8{ "你好", "您好", "嗨", "哈喽", "哈囉", "谢谢", "謝謝" }) |greeting| {
++        if (std.mem.eql(u8, standalone, greeting)) return true;
++    }
++    return containsAny(text, &.{ "什么是", "是什么", "什麼是", "是什麼", "为什么", "為什麼", "什么意思", "什麼意思", "怎么用", "怎麼用", "如何使用", "多少", "在哪里", "在哪裡", "有什么区别", "有什麼區別" });
++}
++
++fn containsAny(text: []const u8, needles: []const []const u8) bool {
++    for (needles) |needle| {
++        if (std.mem.indexOf(u8, text, needle) != null) return true;
++    }
++    return false;
++}
++
++fn isWordByte(byte: u8) bool {
++    return std.ascii.isAlphanumeric(byte) or byte == '_';
++}
++
++fn hasPhrase(text: []const u8, phrases: []const []const u8) bool {
++    for (text, 0..) |byte, i| {
++        if (!std.ascii.isAlphabetic(byte) or (i != 0 and isWordByte(text[i - 1]))) continue;
++        const tail = text[i..];
++        const initial = std.ascii.toLower(byte);
++        for (phrases) |phrase| {
++            if (initial != phrase[0] or tail.len < phrase.len) continue;
++            if (tail.len > phrase.len and isWordByte(tail[phrase.len])) continue;
++            if (std.ascii.startsWithIgnoreCase(tail, phrase)) return true;
++        }
++    }
++    return false;
++}
++
++const test_levels: []const []const u8 = &.{ "low", "medium", "high", "xhigh" };
++
++test "short greetings and simple questions stay low in either language" {
++    const prompts = [_][]const u8{
++        "  HELLO!  ",
++        "What's 2 + 2?",
++        "Why is the sky blue?",
++        "What is a race condition?",
++        "你好！",
++        "什么是递归？",
++        "请问这个键怎么用？",
++    };
++    for (prompts) |text| try std.testing.expectEqualStrings("low", decide(text, 0, test_levels, 0).level);
++}
++
++test "ordinary requests do not inherit difficulty from incidental wording" {
++    try std.testing.expectEqualStrings("medium", decide("Could you add a counter?", 0, test_levels, 0).level);
++    try std.testing.expectEqualStrings("medium", decide("Rename the debuggerLabel field", 0, test_levels, 0).level);
++    try std.testing.expectEqualStrings("medium", decide("给设置页面加一个保存按钮", 0, test_levels, 0).level);
++}
++
++test "scoped refactors and debugging outrank simple question cues" {
++    try std.testing.expectEqualStrings("high", decide("How do I DEBUG this regression?", 0, test_levels, 0).level);
++    try std.testing.expectEqualStrings("high", decide("请重构这几个模块", 0, test_levels, 0).level);
++    try std.testing.expectEqualStrings("xhigh", decide("Debug the race condition and refactor across modules", 0, test_levels, 0).level);
++    try std.testing.expectEqualStrings("xhigh", decide("定位死锁的根因并跨文件重构", 0, test_levels, 0).level);
++    try std.testing.expectEqualStrings("high", decide("Update the API across files", 0, test_levels, 0).level);
++    try std.testing.expectEqualStrings("high", decide("Why won't this compile?", 0, test_levels, 0).level);
++}
++
++test "attachments and long prompts raise effort without explicit keywords" {
++    try std.testing.expectEqualStrings("medium", decide("你好！", 1, test_levels, 0).level);
++    try std.testing.expectEqualStrings("high", decide("", 3, test_levels, 0).level);
++    const prompt: [60]["补充背景。".len]u8 = @splat("补充背景。".*);
++    try std.testing.expectEqualStrings("high", decide(std.mem.asBytes(&prompt), 0, test_levels, 0).level);
++}
++
++test "mapping uses only canonical advertised reasoning levels" {
++    const unsupported = decide("Debug this", 0, &.{ "persistent", "Auto", "fast", "ultrafast", "default", "off", "unknown" }, 2);
++    try std.testing.expectEqualStrings("", unsupported.level);
++    try std.testing.expectEqualStrings("no_supported_level", unsupported.reason);
++    try std.testing.expectEqualStrings("", decide("Debug this", 0, &.{}, 0).level);
++    try std.testing.expectEqualStrings("medium", decide("Debug this", 0, &.{ "XHIGH", " Medium ", "persistent" }, 0).level);
++    try std.testing.expectEqualStrings("high", decide("Debug and refactor this", 0, &.{ "max", "high" }, 0).level);
++    try std.testing.expectEqualStrings("high", decide("Debug and refactor this", 0, &.{ "high", "max" }, 0).level);
++    try std.testing.expectEqualStrings("minimal", decide("Hello", 0, &.{ "minimal", "persistent" }, 0).level);
++    try std.testing.expectEqualStrings("ultra", decide("Debug and refactor this", 0, &.{ "ultra", "persistent" }, 0).level);
++}
++
++test "two consecutive failures raise effort without forcing max or ultra" {
++    const available: []const []const u8 = &.{ "low", "medium", "high", "xhigh", "max", "ultra" };
++    const first = decide("Add a counter", 0, available, 1);
++    try std.testing.expectEqualStrings("medium", first.level);
++    try std.testing.expectEqualStrings("ordinary", first.reason);
++    const second = decide("Add a counter", 0, available, 2);
++    try std.testing.expectEqualStrings("high", second.level);
++    try std.testing.expectEqualStrings("consecutive_failures", second.reason);
++    const capped = decide("Debug this regression", 0, &.{ "max", "medium", "ultra" }, 2);
++    try std.testing.expectEqualStrings("medium", capped.level);
++    try std.testing.expectEqualStrings("diagnostic", capped.reason);
++    const complex = decide("Debug this refactor", 0, available, std.math.maxInt(usize));
++    try std.testing.expectEqualStrings("xhigh", complex.level);
++    try std.testing.expectEqualStrings("complex", complex.reason);
++}
+--- a/daemon/src/runtime/effort.zig
++++ b/daemon/src/runtime/effort.zig
+@@ -6,12 +6,84 @@
+ pub fn normalize(raw: Str) ?Str {
+     const value = std.mem.trim(u8, raw, " \t\r\n");
+     if (value.len == 0) return "";
++    if (std.ascii.eqlIgnoreCase(value, "auto")) return "auto";
+     inline for (.{ "low", "medium", "high", "xhigh", "max", "ultra", "persistent" }) |level| {
+         if (std.ascii.eqlIgnoreCase(value, level)) return level;
+     }
+     return null;
+ }
+ 
++test "auto selects from the exact runtime and provider while fixed and default bypass classification" {
++    const a = std.testing.allocator;
++    const probe =
++        \\{"omp":{"Models":[{"id":"m","is_default":true,"efforts":["low","high","persistent"]},{"id":"other","efforts":["medium"]}]}}
++    ;
++    const settings =
++        \\{"settings":{"model_providers":[{"id":"custom","models":[{"id":"m","efforts":["medium","xhigh"]}]}]}}
++    ;
++    try std.testing.expectEqualStrings("auto", normalize(" Auto ").?);
++    try std.testing.expectEqualStrings("low", (try forTurn(a, probe, settings, "omp", "", "auto", "你好", 0, 0)).level);
++    try std.testing.expectEqualStrings("high", (try forTurn(a, probe, settings, "omp", "m", "auto", "跨文件重构并排查死锁", 0, 0)).level);
++    try std.testing.expectEqualStrings("medium", (try forTurn(a, probe, settings, "omp", "custom/m", "auto", "你好", 0, 0)).level);
++    try std.testing.expectEqualStrings("", (try forTurn(a, probe, settings, "omp", "missing/m", "auto", "你好", 0, 0)).level);
++    try std.testing.expectEqualStrings("", (try forTurn(a, probe, settings, "pi", "m", "auto", "你好", 0, 0)).level);
++    try std.testing.expectEqualStrings("high", (try forTurn(a, probe, settings, "omp", "m", "high", "你好", 0, 2)).level);
++    try std.testing.expectEqualStrings("", (try forTurn(a, probe, settings, "omp", "m", "", "debug a deadlock", 0, 2)).level);
++}
++
++const automatic = @import("auto_effort.zig");
++const Model = struct {
++    id: Str = "",
++    resolved_id: Str = "",
++    aliases: ?[]const Str = null,
++    custom_provider_id: Str = "",
++    is_default: bool = false,
++    efforts: ?[]const Str = null,
++
++    fn matches(self: Model, id: Str) bool {
++        if (id.len == 0) return self.is_default;
++        if (std.mem.eql(u8, self.id, id) or std.mem.eql(u8, self.resolved_id, id)) return true;
++        for (self.aliases orelse &.{}) |alias| if (std.mem.eql(u8, alias, id)) return true;
++        return false;
++    }
++};
++
++fn advertised(a: std.mem.Allocator, probe: Str, settings: Str, rt: Str, id: Str) ![]const Str {
++    const opts: std.json.ParseOptions = .{ .ignore_unknown_fields = true };
++    const root = try std.json.parseFromSliceLeaky(std.json.Value, a, probe, .{});
++    if (root == .object) if (root.object.get(rt)) |runtime| {
++        if (runtime == .object) if (runtime.object.get("Models")) |models| {
++            if (models == .array) for (models.array.items) |item| {
++                const m = try std.json.parseFromValueLeaky(Model, a, item, opts);
++                if (m.matches(id)) return m.efforts orelse &.{};
++            };
++        };
++    };
++    const slash = std.mem.indexOfScalar(u8, id, '/') orelse return &.{};
++    const provider = id[0..slash];
++    const bare = id[slash + 1 ..];
++    if (std.mem.eql(u8, provider, "openai-codex") and !std.mem.eql(u8, rt, "codex")) return advertised(a, probe, settings, "codex", bare);
++    const Provider = struct { id: Str = "", models: ?[]const Model = null };
++    const Config = struct { model_providers: ?[]const Provider = null };
++    const doc = try std.json.parseFromSliceLeaky(struct { settings: Config = .{} }, a, settings, opts);
++    for (doc.settings.model_providers orelse &.{}) |p| {
++        if (!std.mem.eql(u8, p.id, provider)) continue;
++        for (p.models orelse &.{}) |m| if (std.mem.eql(u8, m.id, bare)) return m.efforts orelse &.{};
++    }
++    return &.{};
++}
++
++pub fn forTurn(a: std.mem.Allocator, probe: Str, settings: Str, rt: Str, model: Str, choice: Str, text: Str, attachments: usize, failures: usize) !automatic.Decision {
++    if (!std.mem.eql(u8, choice, "auto")) return .{ .level = try resolve(a, probe, rt, model, choice), .reason = "" };
++    var arena = std.heap.ArenaAllocator.init(a);
++    defer arena.deinit();
++    const levels = advertised(arena.allocator(), probe, settings, rt, model) catch |err| switch (err) {
++        error.OutOfMemory => return err,
++        else => &.{},
++    };
++    return automatic.decide(text, attachments, levels, failures);
++}
++
+ pub fn isPersistent(value: Str) bool {
+     return std.ascii.eqlIgnoreCase(std.mem.trim(u8, value, " \t\r\n"), "persistent");
+ }
+@@ -33,12 +105,6 @@
+ pub fn resolve(a: std.mem.Allocator, probe: Str, runtime: Str, model: Str, raw: Str) !Str {
+     const value = forRuntime(runtime, raw);
+     if (!isPersistent(value)) return value;
+-    const Model = struct {
+-        id: Str = "",
+-        is_default: bool = false,
+-        custom_provider_id: Str = "",
+-        efforts: ?[]const Str = null,
+-    };
+     const Probe = struct { codex: ?struct { Models: ?[]const Model = null } = null };
+     const parsed = std.json.parseFromSlice(Probe, a, probe, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
+         error.OutOfMemory => return err,
+--- a/daemon/src/runtime/executor.zig
++++ b/daemon/src/runtime/executor.zig
+@@ -56,6 +56,7 @@
+     runtime: []u8,
+     model: []u8,
+     effort: []u8,
++    effort_reason: []const u8 = "",
+     permission_mode: []u8,
+     service_tier: []u8,
+     role: []u8 = &.{},
+@@ -5658,6 +5659,10 @@
+                     try b.fieldString(alloc, &rf, "Kind", "agent");
+                     try b.fieldString(alloc, &rf, "Runtime", runtime_name);
+                     if (sp.model.len > 0) try b.fieldString(alloc, &rf, "Model", sp.model);
++                    if (sp.effort_reason.len > 0) {
++                        try b.fieldString(alloc, &rf, "EffectiveEffort", sp.effort);
++                        try b.fieldString(alloc, &rf, "EffortReason", sp.effort_reason);
++                    }
+                     try b.fieldString(alloc, &rf, "Input", sp.prompt);
+                     try b.fieldString(alloc, &rf, "ProviderID", bound_sid);
+                     try b.fieldString(alloc, &rf, "WriterID", sp.writer_id);
+--- a/daemon/src/runtime/preview.zig
++++ b/daemon/src/runtime/preview.zig
+@@ -172,7 +172,8 @@
+     const mode = effectiveMode(t.permission_mode, cfg.mode);
+     const model = firstNonEmpty(t.model, cfg.model);
+     const raw_effort = firstNonEmpty(t.effort, efforts.inherited(cfg.model, model, cfg.effort));
+-    const effort = efforts.forRuntime(runtime_id, normalizeEffort(raw_effort));
++    const level = efforts.forRuntime(runtime_id, normalizeEffort(raw_effort));
++    const effort = if (std.mem.eql(u8, level, "auto")) "" else level;
+     const tier = normalizeTier(firstNonEmpty(t.service_tier, cfg.service_tier));
+     const role = trim(t.role);
+     const full = std.mem.eql(u8, mode, "full-access");
+--- a/daemon/src/store/db.zig
++++ b/daemon/src/store/db.zig
+@@ -753,6 +753,22 @@
+         );
+     }
+ 
++    pub fn lastTwoRunsFailed(self: *Store, thread_id: []const u8) !bool {
++        const sql = "SELECT state FROM runs WHERE thread_id=? AND state NOT IN ('queued','dispatching') ORDER BY ordinal DESC, rowid DESC LIMIT 2";
++        var stmt: ?*sqlite.Stmt = null;
++        if (sqlite.sqlite3_prepare_v2(self.db, sql.ptr, @intCast(sql.len), &stmt, null) != sqlite.OK) return error.SqlitePrepareFailed;
++        defer _ = sqlite.sqlite3_finalize(stmt.?);
++        try sqlite.bindText(stmt.?, 1, thread_id);
++        for (0..2) |_| {
++            switch (sqlite.sqlite3_step(stmt.?)) {
++                sqlite.DONE => return false,
++                sqlite.ROW => if (!std.mem.eql(u8, sqlite.columnSlice(stmt.?, 0), "failed")) return false,
++                else => return error.SqliteStepFailed,
++            }
++        }
++        return true;
++    }
++
+     pub fn getNextQueuedRunJsonForThreadAlloc(self: *Store, thread_id: []const u8) !?[]u8 {
+         return self.querySingleBlobAlloc(
+             "SELECT data FROM runs WHERE thread_id=? AND state='queued' ORDER BY ordinal ASC, rowid ASC LIMIT 1",
+@@ -2755,6 +2771,21 @@
+     }
+ };
+ 
++test "automatic effort counts only consecutive failures in the same thread" {
++    const t = std.testing;
++    var st = try Store.open(t.allocator, ":memory:");
++    defer st.close();
++    try st.upsertProject("p", "/repo", "{}");
++    try st.upsertThread("t", "p", "/repo", 1, "hot", "", "{}", "{}");
++    try st.upsertRun("a", "t", "failed", 1, "{}", "{}");
++    try t.expect(!try st.lastTwoRunsFailed("t"));
++    try st.upsertRun("b", "t", "failed", 2, "{}", "{}");
++    try st.upsertRun("c", "t", "queued", 3, "{}", "{}");
++    try t.expect(try st.lastTwoRunsFailed("t"));
++    try t.expect(!try st.lastTwoRunsFailed("other"));
++    try st.upsertRun("c", "t", "completed", 3, "{}", "{}");
++    try t.expect(!try st.lastTwoRunsFailed("t"));
++}
+ test "a byte-limited snapshot keeps whole rows and exports every omitted message once" {
+     const t = std.testing;
+     const a = t.allocator;
+--- a/gui/src/app/protocol.zig
++++ b/gui/src/app/protocol.zig
+@@ -203,6 +203,8 @@
+     Runtime: String = "",
+     Model: String = "",
+     Input: String = "",
++    EffectiveEffort: String = "",
++    EffortReason: String = "",
+     AskReply: ?QuestionReply = null,
+     ProviderID: String = "",
+     InstanceID: String = "",
+--- a/gui/src/desktop/desktop.zig
++++ b/gui/src/desktop/desktop.zig
+@@ -1029,15 +1029,16 @@
+             if (wb.same(pr.ID, project) and (pr.DefaultRuntime.len > 0 or pr.DefaultModel.len > 0 or pr.DefaultEffort.len > 0)) return;
+         };
+         const pref = &d.prefs.value;
++        const effort = if (wb.same(target.effort, "default")) "" else target.effort;
+         if (!wb.same(pref.LastRuntime, target.runtime) or
+             !wb.same(pref.LastModel, target.model) or
+             !wb.same(pref.LastProvider, target.provider) or
+-            !wb.same(pref.LastEffort, target.effort))
++            !wb.same(pref.LastEffort, effort))
+         {
+             pref.LastRuntime = try d.own(target.runtime);
+             pref.LastModel = try d.own(target.model);
+             pref.LastProvider = try d.own(target.provider);
+-            pref.LastEffort = try d.own(target.effort);
++            pref.LastEffort = try d.own(effort);
+             d.changed();
+         }
+     }
+--- a/gui/src/ui/effort_slider.zig
++++ b/gui/src/ui/effort_slider.zig
+@@ -385,6 +385,40 @@
+     return .{ .index = index, .changed = index != initial };
+ }
+ 
++pub const ChoiceMode = enum { manual, with_default, with_auto };
++
++pub fn effortChoices(scratch: std.mem.Allocator, advertised: []const []const u8, mode: ChoiceMode) ![]const []const u8 {
++    const extra: usize = switch (mode) {
++        .manual => 0,
++        .with_default => 1,
++        .with_auto => 2,
++    };
++    const choices = try scratch.alloc([]const u8, advertised.len + extra);
++    var n = extra;
++    if (extra > 0) choices[0] = "";
++    if (extra > 1) choices[1] = "auto";
++    var persistent = false;
++    for (advertised) |raw| {
++        const value = std.mem.trim(u8, raw, " \t\r\n");
++        if (value.len == 0 or std.ascii.eqlIgnoreCase(value, "default") or std.ascii.eqlIgnoreCase(value, "auto")) continue;
++        if (std.ascii.eqlIgnoreCase(value, "persistent")) {
++            persistent = true;
++            continue;
++        }
++        for (choices[extra..n]) |prior| {
++            if (std.ascii.eqlIgnoreCase(prior, value)) break;
++        } else {
++            choices[n] = value;
++            n += 1;
++        }
++    }
++    if (persistent) {
++        choices[n] = "persistent";
++        n += 1;
++    }
++    return choices[0..n];
++}
++
+ pub fn effortControlHeight(show_desc: bool) f32 {
+     return if (show_desc) 108 else 84;
+ }
+@@ -659,6 +693,20 @@
+     return .{ .index = index, .changed = index != initial };
+ }
+ 
++test "effort choices keep Auto distinct from CLI default and Persistent" {
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const choices = try effortChoices(a, &.{ "Default", "AUTO", "persistent", "high", "HIGH", "low" }, .with_auto);
++    try std.testing.expectEqual(@as(usize, 5), choices.len);
++    for ([_][]const u8{ "", "auto", "high", "low", "persistent" }, choices) |expected, actual| {
++        try std.testing.expectEqualStrings(expected, actual);
++    }
++    const no_advertised = try effortChoices(a, &.{}, .with_auto);
++    try std.testing.expectEqualStrings("", no_advertised[0]);
++    try std.testing.expectEqualStrings("auto", no_advertised[1]);
++}
++
+ test "persistent requires a separate click, restores the previous stop and settles" {
+     const Fixture = struct {
+         index: usize = 1,
+--- a/gui/src/views/settings/thinking_level.zig
++++ b/gui/src/views/settings/thinking_level.zig
+@@ -6,6 +6,7 @@
+ const Level = struct { key: m.Str, en: m.Str, zh: m.Str, description: m.Str, description_zh: m.Str };
+ const levels = [_]Level{
+     .{ .key = "", .en = "Default", .zh = "默认", .description = "Use the CLI or model’s built-in thinking level.", .description_zh = "使用 CLI 或模型内置的默认思考深度。" },
++    .{ .key = "auto", .en = "Auto", .zh = "自动", .description = "Choose a supported level based on each turn’s task.", .description_zh = "根据每轮任务从支持的档位中选择。" },
+     .{ .key = "low", .en = "Low", .zh = "低", .description = "Fast responses with light reasoning for quick edits.", .description_zh = "轻量推理，适合快速编辑。" },
+     .{ .key = "medium", .en = "Medium", .zh = "中", .description = "Balanced speed and reasoning depth for daily tasks.", .description_zh = "兼顾速度与推理深度，适合日常任务。" },
+     .{ .key = "high", .en = "High", .zh = "高", .description = "Deep reasoning for architecture and multi-file refactoring.", .description_zh = "深入推理，适合架构设计与跨文件重构。" },
+@@ -30,6 +31,12 @@
+     return if (info(key)) |level| s.local(level.en, level.zh) else key;
+ }
+ 
++pub fn selected(options: []const m.Str, current: m.Str) usize {
++    const key = canonical(current);
++    for (options, 0..) |option, i| if (std.ascii.eqlIgnoreCase(option, key)) return i;
++    return 0;
++}
++
+ pub fn control(p: *l.Pane, id: u64, advertised: []const m.Str, current: m.Str) !?m.Str {
+     return controlResolved(p, id, advertised, current, "");
+ }
+@@ -37,20 +44,10 @@
+ pub fn controlResolved(p: *l.Pane, id: u64, advertised: []const m.Str, current: m.Str, resolved: m.Str) !?m.Str {
+     const c = p.f.c;
+     const s = p.f.s;
+-    const values = try c.temp().alloc(m.Str, advertised.len + 1);
+-    values[0] = "";
+-    var n: usize = 1;
+-    for (advertised) |raw| {
+-        const key = canonical(raw);
+-        for (values[0..n]) |prior| {
+-            if (m.equal(key, prior)) break;
+-        } else {
+-            values[n] = key;
+-            n += 1;
+-        }
+-    }
++    const values = try ui.effort_slider.effortChoices(c.temp(), advertised, .with_auto);
++    const n = values.len;
+     const labels = try c.temp().alloc(m.Str, n);
+-    for (values[0..n], labels) |key, *name| name.* = label(s, key);
++    for (values, labels) |key, *name| name.* = label(s, key);
+     const gap: f32 = 2;
+     const widths = try c.temp().alloc(f32, n);
+     var natural: f32 = 5 + (if (n > 1) gap * l.num(n - 1) else 0);
+@@ -72,8 +69,8 @@
+             used = next_used;
+         }
+     }
+-    const selected = l.selected(values[0..n], canonical(current));
+-    const description = if (selected == 0 and resolved.len > 0) try p.f.fmt("{s} ({s})", .{ s.local(levels[0].description, levels[0].description_zh), label(s, resolved) }) else if (info(values[selected])) |level| s.local(level.description, level.description_zh) else s.local("Model-specific thinking level.", "模型提供的思考深度。");
++    const current_index = selected(values, current);
++    const description = if (current_index == 0 and resolved.len > 0) try p.f.fmt("{s} ({s})", .{ s.local(levels[0].description, levels[0].description_zh), label(s, resolved) }) else if (info(values[current_index])) |level| s.local(level.description, level.description_zh) else s.local("Model-specific thinking level.", "模型提供的思考深度。");
+     const title = s.local("Thinking level", "思考等级");
+     const row_height = l.num(lines) * 26 + 5;
+     const area = try p.flatRow(title, description, width, row_height, false);
+@@ -84,9 +81,9 @@
+     var y = area.y + 2.5;
+     const tiles = try c.temp().alloc(ui.widgets.Rect, n);
+     const hits = try c.temp().alloc(ui.widgets.Interaction, n);
+-    var next_selected = selected;
++    var next_selected = current_index;
+     var changed: ?m.Str = null;
+-    for (widths, tiles, values[0..n], 0..) |slot, *tile, key, i| {
++    for (widths, tiles, values, 0..) |slot, *tile, key, i| {
+         if (x > area.x + 2.5 and x + slot > area.right() - 2.5 + 0.01) {
+             x = area.x + 2.5;
+             y += 26;
+@@ -95,7 +92,7 @@
+         x += slot + gap;
+         const key_id = ui.widgets.childId(id, i);
+         hits[i] = try c.control(key_id, tile.*, true);
+-        if (hits[i].clicked and i != selected) {
++        if (hits[i].clicked and i != current_index) {
+             next_selected = i;
+             changed = key;
+         }
+@@ -109,7 +106,7 @@
+                 else => continue,
+             };
+             _ = c.layout.setFocus(ui.widgets.childId(id, next));
+-            if (next != selected) {
++            if (next != current_index) {
+                 next_selected = next;
+                 changed = values[next];
+             }
+@@ -123,7 +120,7 @@
+     const tint = try c.tween(ui.widgets.childId(id, 898), if (m.equal(values[next_selected], "ultra")) 1 else 0, 0.15, .easeInOut);
+     const pink = ui.theme.hex(if (c.palette.dark) 0xf472b6 else 0xbe185d);
+     if (tint > 0) try c.border(pill, 13, ui.theme.withAlpha(pink, 0.14 * tint), ui.theme.withAlpha(pink, 0.38 * tint), 1);
+-    for (tiles, hits, labels, values[0..n], 0..) |tile, input, name, key, i| {
++    for (tiles, hits, labels, values, 0..) |tile, input, name, key, i| {
+         const ultra = m.equal(key, "ultra");
+         const ink = if (ultra) ui.theme.hex(if (c.palette.dark) 0xf472b6 else 0xbe185d) else c.palette.text;
+         if (i != next_selected and input.hovered) try l.hoverGlass(c, tile, 13);
+--- a/gui/src/views/settings/model_picker.zig
++++ b/gui/src/views/settings/model_picker.zig
+@@ -917,11 +917,18 @@
+ fn selectRow(ctx: *MenuCtx, row: Row) void {
+     const active = row.matches(ctx.selected, ctx.opts.scoped_runtime);
+     ctx.result = row.choice();
+-    ctx.result.?.effort = if (active) ctx.selected.effort else row.default_effort;
++    ctx.result.?.effort = if (active or std.ascii.eqlIgnoreCase(ctx.selected.effort, "auto")) ctx.selected.effort else row.default_effort;
+     ctx.open = false;
+     ctx.frame.c.requestFrame();
+ }
+ 
++fn selectCustom(ctx: *MenuCtx, runtime: Str, model: Str) void {
++    const level = if (std.ascii.eqlIgnoreCase(ctx.selected.effort, "auto")) "auto" else "";
++    ctx.result = .{ .provider = runtime, .model = model, .effort = level };
++    ctx.open = false;
++    ctx.frame.c.requestFrame();
++}
++
+ fn paintItem(c: *w.UiContext, index: usize, r: Rect) !void {
+     const ctx: *MenuCtx = @ptrCast(@alignCast(c.user_data.?));
+     const f = ctx.frame;
+@@ -948,11 +955,7 @@
+             try c.icon(.plus, rect(row.x + 9, row.y + (row.h - 13) / 2, 13, 13), c.palette.accent);
+             const label = try std.fmt.allocPrint(c.temp(), "{s}: {s}", .{ s.local("Use custom model", "使用自定义模型"), cm.model });
+             try c.labelWeight(rect(row.x + 28, row.y, @max(0, row.w - 37), row.h), label, 12, w.numericWeight(560), c.palette.accent, false);
+-            if (hit.clicked) {
+-                ctx.result = .{ .provider = cm.runtime, .model = cm.model, .effort = "" };
+-                ctx.open = false;
+-                c.requestFrame();
+-            }
++            if (hit.clicked) selectCustom(ctx, cm.runtime, cm.model);
+         },
+         .model => |item| {
+             const row = item.row;
+@@ -1061,13 +1064,12 @@
+     }
+ 
+     // Effort capsule slider at the bottom (only when allow_effort == true, e.g. Project Defaults).
+-    var levels: []const Str = &.{};
+-    if (ctx.opts.allow_effort) {
+-        if (ctx.catalog.find(ctx.selected, ctx.opts.scoped_runtime)) |matched| {
+-            levels = matched.levels;
+-        }
+-    }
+-    const has_effort = ctx.opts.allow_effort and levels.len > 0;
++    const matched = if (ctx.opts.allow_effort) ctx.catalog.find(ctx.selected, ctx.opts.scoped_runtime) else null;
++    const levels = if (matched) |row|
++        if (row.orchestrator == null) try ui.effort_slider.effortChoices(c.temp(), row.levels, .with_auto) else &.{}
++    else
++        &.{};
++    const has_effort = levels.len > 0;
+     const mode_h = ui.effort_slider.modeHeight(levels);
+     const footer_h: f32 = if (has_effort) 58 + mode_h else 6;
+     const area = rect(right_x + 6, r.y + 46, @max(0, right_w - 8), @max(0, r.h - 46 - footer_h));
+@@ -1113,11 +1115,7 @@
+             if (target_idx) |ti| {
+                 switch (items.items[ti]) {
+                     .model => |mi| selectRow(ctx, mi.row),
+-                    .custom => |cm| {
+-                        ctx.result = .{ .provider = cm.runtime, .model = cm.model, .effort = "" };
+-                        ctx.open = false;
+-                        c.requestFrame();
+-                    },
++                    .custom => |cm| selectCustom(ctx, cm.runtime, cm.model),
+                     .header => {},
+                 }
+             }
+@@ -1171,7 +1169,7 @@
+             .levels = levels,
+             .labels = labels,
+             .mode_label = s.local("Persistent mode", "持续模式"),
+-            .current_index = l.selected(levels, ctx.selected.effort),
++            .current_index = thinking.selected(levels, ctx.selected.effort),
+             .runtime = ctx.selected.provider,
+             .compact = true,
+         });
+--- a/gui/src/views/settings/model_studio.zig
++++ b/gui/src/views/settings/model_studio.zig
+@@ -1845,7 +1845,8 @@
+     return cfg;
+ }
+ 
+-pub const effortLabel = @import("thinking_level.zig").label;
++const thinking = @import("thinking_level.zig");
++pub const effortLabel = thinking.label;
+ 
+ fn context(f: *m.Frame, tokens: i64) !m.Str {
+     if (tokens <= 0) return "";
+@@ -1880,6 +1881,7 @@
+     reasoning: bool,
+     vision: bool,
+     tools: bool,
++    is_orchestrator: bool = false,
+     fast: bool = false,
+     ultrafast: bool = false,
+     is_group: bool = false,
+@@ -1900,6 +1902,7 @@
+         .reasoning = model.reasoning orelse (if (model.efforts) |list| list.len > 0 else false),
+         .vision = model.input_images orelse false,
+         .tools = model.tool_calling orelse false,
++        .is_orchestrator = model.orchestrator != null,
+         .fast = spd.fast,
+         .ultrafast = spd.ultrafast,
+         .default = model.is_default,
+@@ -2279,8 +2282,7 @@
+     const star_r = rect(ctrl_right - 20, card_r.y + 11, 20, 20);
+     const star_in = try c.control(w.childId(mid, 0), star_r, true);
+ 
+-    // Middle-right compact effort selector pill (childId(mid, 1)) when selected & model supports efforts
+-    const show_effort_pill = item.selected and can_select and model.efforts.len > 0;
++    const show_effort_pill = item.selected and can_select and !model.is_orchestrator;
+     const effort_txt = if (show_effort_pill) effortLabel(s, item.effort) else "";
+     var effort_r = w.Rect{};
+     var effort_in = w.Interaction{};
+@@ -2494,20 +2496,20 @@
+         c.requestFrame();
+     }
+     const menu_key = w.childId(mid, 2);
+-    if (effort_in.clicked and can_select and model.efforts.len > 0) {
++    if (effort_in.clicked and show_effort_pill) {
+         s.menu = menu_key;
+         c.requestFrame();
+     }
+-    if (s.menu == menu_key and model.efforts.len > 0) {
+-        const labels = try c.temp().alloc(m.Str, model.efforts.len);
+-        for (model.efforts, labels) |value, *label| label.* = effortLabel(s, value);
++    if (s.menu == menu_key and show_effort_pill) {
++        const choices = try ui.effort_slider.effortChoices(c.temp(), model.efforts, .with_auto);
++        const labels = try c.temp().alloc(m.Str, choices.len);
++        for (choices, labels) |value, *label| label.* = effortLabel(s, value);
+         var open = true;
+-        const anchor = if (!effort_r.isEmpty()) effort_r else rect(inner_right - 90, card_r.y + 50, 90, 22);
+-        const res = try w.contextMenu(c, menu_key, anchor, labels, l.selected(model.efforts, item.effort), &open);
++        const res = try w.contextMenu(c, menu_key, effort_r, labels, thinking.selected(choices, item.effort), &open);
+         if (!open) s.menu = null;
+         if (res.changed) {
+             var updated = item.pick;
+-            updated.effort = model.efforts[res.index];
++            updated.effort = choices[res.index];
+             try saveDefault(f, updated);
+             c.requestFrame();
+         }
+@@ -2515,6 +2517,13 @@
+     return edit_action;
+ }
+ 
++fn cardEffort(model: Model, configured: m.Str, has_config: bool, selected: bool) m.Str {
++    if (std.ascii.eqlIgnoreCase(configured, "auto")) return "auto";
++    if (model.efforts.len == 0 or (selected and has_config and configured.len == 0)) return "";
++    const preferred = if (selected) m.fallback(configured, model.effort) else model.effort;
++    return model.efforts[thinking.selected(model.efforts, preferred)];
++}
++
+ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_height: bool) !void {
+     const f = p.f;
+     const s = f.s;
+@@ -2663,10 +2672,8 @@
+                 m.equal(cfg.model, qualified)
+             else
+                 model.default;
+-            const saved_effort = if (selected) (if (prefer_last) chosen.effort else cfg.effort) else "";
+-            const preferred = m.fallback(saved_effort, model.effort);
+-            const use_default = selected and (prefer_last or cfg.model.len > 0) and saved_effort.len == 0;
+-            const effort = if (!use_default and model.efforts.len > 0) model.efforts[l.selected(model.efforts, preferred)] else "";
++            const configured = if (prefer_last) chosen.effort else cfg.effort;
++            const effort = cardEffort(model, configured, prefer_last or cfg.model.len > 0, selected);
+             var fav = false;
+             for (s.data.favorites) |v| {
+                 if ((m.equal(v.provider, builtin_target) and m.equal(v.model, qualified)) or (m.equal(v.provider, prov.config.id) and m.equal(v.model, model.key))) {
+@@ -2716,10 +2723,8 @@
+                 m.equal(cfg.model, qualified)
+             else
+                 model.default;
+-            const saved_effort = if (selected) (if (prefer_last) chosen.effort else cfg.effort) else "";
+-            const preferred = m.fallback(saved_effort, model.effort);
+-            const use_default = selected and (prefer_last or cfg.model.len > 0) and saved_effort.len == 0;
+-            const effort = if (!use_default and model.efforts.len > 0) model.efforts[l.selected(model.efforts, preferred)] else "";
++            const configured = if (prefer_last) chosen.effort else cfg.effort;
++            const effort = cardEffort(model, configured, prefer_last or cfg.model.len > 0, selected);
+             var fav = false;
+             for (s.data.favorites) |v| {
+                 if ((m.equal(v.provider, custom_target) and m.equal(v.model, qualified)) or (m.equal(v.provider, cp.config.id) and m.equal(v.model, model.key))) {
+@@ -2785,7 +2790,7 @@
+                     delete_model_idx = del_i;
+                 },
+             }
+-            if (item.selected and item.available and item.model.enabled and item.model.efforts.len > 0) {
++            if (item.selected and item.available and item.model.enabled and !item.model.is_orchestrator) {
+                 effort_card = item;
+             }
+         }
+@@ -2808,7 +2813,7 @@
+         try p.beginSection();
+         const sel_target = sel.pick.provider;
+         const track = m.keyed(m.keyed(id("catalog.effort"), sel_target), sel.qualified);
+-        if (try @import("thinking_level.zig").control(p, track, sel.model.efforts, sel.effort)) |value| {
++        if (try thinking.control(p, track, sel.model.efforts, sel.effort)) |value| {
+             try saveDefault(f, .{ .provider = sel_target, .model = sel.qualified, .effort = value });
+         }
+         try p.endSection();
+--- a/gui/src/views/settings/tabs_general.zig
++++ b/gui/src/views/settings/tabs_general.zig
+@@ -1414,7 +1414,14 @@
+         .empty_label = s.local("CLI default", "CLI 默认模型"),
+         .show_add_provider = true,
+     })) |picked| {
+-        try f.emit(.{ .runtime_set_default = .{ .runtime = key, .model = picked.model, .effort = "" } });
++        const track = m.keyed(id("runtime.effort"), key);
++        const current = try s.editor(m.keyed(track, cfg.model), cfg.effort, false);
++        const level = if (std.ascii.eqlIgnoreCase(current.text(), "auto")) "auto" else if (m.equal(picked.model, cfg.model)) current.text() else "";
++        if (!m.equal(picked.model, cfg.model)) {
++            const next = try s.editor(m.keyed(track, picked.model), level, false);
++            try next.setText(level);
++        }
++        try f.emit(.{ .runtime_set_default = .{ .runtime = key, .model = picked.model, .effort = level } });
+     }
+ 
+     // Row 3: Speed tier (3-segment icon pill for speed-capable runtimes)
+@@ -1469,12 +1476,10 @@
+         const draft = try s.editor(m.keyed(track, cfg.model), cfg.effort, false);
+         const advertised = active_meta.efforts;
+         const fallback_levels = [_]m.Str{ "low", "medium", "high", "xhigh", if (m.equal(cfg.effort, "persistent")) "" else cfg.effort };
+-        const efforts = if (advertised.len == 0) &fallback_levels else advertised;
+-        if (advertised.len > 0 or models.len == 0) {
+-            if (try @import("thinking_level.zig").controlResolved(p, track, efforts, draft.text(), active_meta.default_effort)) |value| {
+-                try draft.setText(value);
+-                try f.emit(.{ .runtime_set_default = .{ .runtime = key, .model = cfg.model, .effort = draft.text() } });
+-            }
++        const efforts = if (advertised.len == 0 and models.len == 0) &fallback_levels else advertised;
++        if (try @import("thinking_level.zig").controlResolved(p, track, efforts, draft.text(), active_meta.default_effort)) |value| {
++            try draft.setText(value);
++            try f.emit(.{ .runtime_set_default = .{ .runtime = key, .model = cfg.model, .effort = draft.text() } });
+         }
+     }
+ 
+--- a/gui/src/views/workbench/composer.zig
++++ b/gui/src/views/workbench/composer.zig
+@@ -368,7 +368,7 @@
+         if (draft_state.model) |m| if (modelKey(m) == modelKey(f.thread_model)) {
+             draft_state.model = null;
+         };
+-        if (draft_state.model == null and b.same(draft_state.effort_bytes.items, f.thread.Effort)) {
++        if (f.thread.ID.len > 0 and draft_state.model == null and b.same(draft_state.effort_bytes.items, f.thread.Effort)) {
+             draft_state.effort_pending = false;
+             draft_state.effort_bytes.clearRetainingCapacity();
+         }
+@@ -536,32 +536,40 @@
+ fn savedEffort(f: *b.Frame, row: models.Row) !?[]const u8 {
+     const saved = f.thread.ModelEfforts orelse return null;
+     const key = try std.fmt.allocPrint(f.c.temp(), "{s}/{s}", .{ row.choice.runtime, row.choice.model });
+-    return saved.map.get(key);
++    return saved.map.get(std.ascii.lowerString(key, key));
+ }
+ 
+-pub fn composerEffort(f: *b.Frame, row: models.Row) []const u8 {
++fn configuredEffort(f: *b.Frame, row: models.Row) []const u8 {
+     const d = f.s.compose.draft();
+-    const configured = if (d.effort_pending) d.effort_bytes.items else blk: {
+-        if (d.model == null and f.thread.Effort.len != 0) break :blk f.thread.Effort;
+-        if (d.model == null and f.thread.ID.len == 0 and f.s.last_effort.len != 0) break :blk f.s.last_effort;
+-        if (f.store.settings) |sets| if (sets.value.settings.runtimes) |rts| if (rts.map.get(row.choice.runtime)) |rt| {
+-            if (b.same(rt.effort, "persistent") and (f.thread.ID.len > 0 or !row.matches(.{ .runtime = row.choice.runtime, .model = rt.model }))) break :blk "";
+-            break :blk rt.effort;
+-        };
+-        break :blk "";
++    if (d.effort_pending) return d.effort_bytes.items;
++    if (f.thread.ID.len > 0 or f.thread.Effort.len > 0) return f.thread.Effort;
++    if (f.s.last_effort.len > 0) return f.s.last_effort;
++    if (f.store.settings) |sets| if (sets.value.settings.runtimes) |rts| if (rts.map.get(row.choice.runtime)) |rt| {
++        if (b.same(rt.effort, "persistent") and !row.matches(.{ .runtime = row.choice.runtime, .model = rt.model })) return "";
++        return rt.effort;
+     };
+-    for (row.levels) |level| if (!models.isDefault(level) and b.same(level, configured)) return level;
+     return "";
+ }
+ 
++pub fn composerEffort(f: *b.Frame, row: models.Row) []const u8 {
++    const configured = configuredEffort(f, row);
++    if (models.isAuto(configured)) return "auto";
++    for (row.levels) |level| if (!models.isDefault(level) and std.ascii.eqlIgnoreCase(level, configured)) return level;
++    return "";
++}
++
++fn modelEffort(row: models.Row, preferred: []const u8) []const u8 {
++    if (models.isDefault(preferred)) return "";
++    if (models.isAuto(preferred)) return "auto";
++    return row.effort(preferred);
++}
++
+ pub fn rowEffort(f: *b.Frame, row: models.Row) ![]const u8 {
+-    const d = f.s.compose.draft();
+-    const selected = row.matches(selection(f));
+-    if (selected and d.effort_pending) return row.effort(d.effort_bytes.items);
+-    if (selected and d.model == null and f.thread.Effort.len != 0) return row.effort(f.thread.Effort);
+-    if (selected and d.model == null and f.thread.ID.len == 0 and f.s.last_effort.len != 0) return row.effort(f.s.last_effort);
+-    if (try savedEffort(f, row)) |level| return row.effort(level);
+-    return row.effort(if (selected and f.thread.Model.len == 0) f.project.DefaultEffort else "");
++    if (row.matches(selection(f))) return composerEffort(f, row);
++    if (try savedEffort(f, row)) |level| return modelEffort(row, level);
++    const preferred = configuredEffort(f, row);
++    if (b.same(preferred, "persistent") or (models.isDefault(preferred) and f.thread.ID.len == 0 and !f.s.compose.draft().effort_pending)) return row.builtinEffort();
++    return modelEffort(row, preferred);
+ }
+ 
+ fn normalizePermissionMode(raw: []const u8) []const u8 {
+@@ -1065,7 +1073,7 @@
+             d.effort_bytes.items
+         else
+             f.s.last_effort;
+-        f.s.compose.recordResolved(chosen, eff);
++        f.s.compose.recordResolved(chosen, createEffort(d, eff));
+     }
+     const msg = b.p.TextParams{
+         .ThreadID = f.store.active_thread,
+@@ -1552,7 +1560,7 @@
+     try c.labelWeight(rect(r.x + 12, y, r.w - 24, 18), f.s.tr("Thinking effort", "思考深度"), 11, .medium, p.text_muted, false);
+     y += 20;
+     if (chipModeModel(f)) |mi| {
+-        const steps = try picker.Steps.init(f, .{ .choice = .{ .runtime = "codex", .model = mi.id }, .label = mi.name, .levels = mi.efforts.? }, true);
++        const steps = try picker.Steps.init(f, .{ .choice = .{ .runtime = "codex", .model = mi.id }, .label = mi.name, .levels = mi.efforts.? }, .with_default);
+         const height = b.ui.effort_slider.flowCapsuleHeight(true) + b.ui.effort_slider.modeHeight(steps.levels);
+         const result = try b.ui.effort_slider.flowCapsuleSlider(c, b.keyId(b.id("chip.cfg.depth"), m.id), rect(r.x + 12, y, r.w - 24, height), .{
+             .levels = steps.levels,
+@@ -1712,7 +1720,7 @@
+ 
+         const row = roleRow(catalog, selected, mid.*);
+         level.* = row.effort(level.*);
+-        const steps = try picker.Steps.init(f, row, false);
++        const steps = try picker.Steps.init(f, row, .manual);
+         y += 28;
+         if (steps.levels.len == 0) {
+             try c.label(rect(selector.x, y, selector.w, 20), models.effortLabel(f.s, ""), 10.5, p.text_muted, true);
+@@ -1756,10 +1764,11 @@
+ pub fn selectRow(f: *b.Frame, row: models.Row, explicit_effort: ?[]const u8) !void {
+     const s = &f.s.compose;
+     const changing = !row.matches(selection(f));
+-    const inherited = (try savedEffort(f, row)) orelse b.fallback(s.draft().effort_bytes.items, f.thread.Effort);
+-    const level = explicit_effort orelse try rowEffort(f, row);
+-    const switching_mode = b.same(level, "persistent") or b.same(inherited, "persistent") or b.same(s.draft().effort_bytes.items, "persistent") or b.same(f.s.last_effort, "persistent");
+-    const set_level = explicit_effort != null or (changing and (switching_mode or (inherited.len != 0 and level.len != 0 and !b.same(inherited, level))));
++    const previous = configuredEffort(f, row);
++    const saved = if (changing) try savedEffort(f, row) else null;
++    const preferred = saved orelse if (changing and b.same(previous, "persistent")) row.builtinEffort() else previous;
++    const level = explicit_effort orelse modelEffort(row, preferred);
++    const set_level = explicit_effort != null or (changing and (saved != null or s.draft().effort_pending or models.isAuto(level) or !b.same(previous, level)));
+     if (changing) {
+         try s.draft().setModel(row.choice);
+         s.draft().effort_bytes.clearRetainingCapacity();
+@@ -1771,6 +1780,28 @@
+     f.c.requestFrame();
+ }
+ 
++fn createEffort(d: *const Draft, level: []const u8) []const u8 {
++    return if (d.effort_pending and level.len == 0) "default" else level;
++}
++
++test "a new thread explicitly selecting Default does not inherit Auto" {
++    const a = std.testing.allocator;
++    var store = try b.Store.init(a, "default-effort");
++    defer store.deinit();
++    var work = try b.WorkbenchState.init(a);
++    defer work.deinit();
++    const tester = try b.ui.tester.Tester.init(a, 620, 460, false);
++    defer tester.deinit();
++    work.last_effort = "auto";
++    var frame = b.Frame{ .c = tester.ctx, .s = &work, .store = &store, .snap = .{} };
++    try work.compose.bind(&frame);
++    const row = models.Row{ .choice = selection(&frame), .label = "Model" };
++    try std.testing.expectEqualStrings("auto", createEffort(work.compose.draft(), composerEffort(&frame, row)));
++    try chooseEffort(&frame, "");
++    try work.compose.bind(&frame);
++    try std.testing.expectEqualStrings("default", createEffort(work.compose.draft(), composerEffort(&frame, row)));
++}
++
+ pub fn chooseEffort(f: *b.Frame, level: []const u8) !void {
+     const d = f.s.compose.draft();
+     const owned = try f.c.temp().dupe(u8, level);
+@@ -1903,7 +1934,7 @@
+     var active_idx: ?usize = null;
+     const effective = if (active_level.len > 0) active_level else try rowEffort(f, row);
+     for (row.levels) |lvl| {
+-        if (models.isDefault(lvl) or b.same(lvl, "persistent")) continue;
++        if (models.isDefault(lvl) or models.isAuto(lvl) or b.same(lvl, "persistent")) continue;
+         if (b.same(lvl, effective)) active_idx = count;
+         count += 1;
+     }
+@@ -1913,6 +1944,40 @@
+     return .{ .ratio = ratio, .ultra = b.same(effective, "ultra") };
+ }
+ 
++fn autoReason(s: *const b.WorkbenchState, reason: []const u8) []const u8 {
++    inline for (.{
++        .{ "simple", "Short question or small edit", "简短问答或小改动" },
++        .{ "diagnostic", "Debugging", "排查故障" },
++        .{ "broad_scope", "Multi-file or architectural change", "跨文件或架构改动" },
++        .{ "complex", "Complex debugging or refactoring", "复杂排查或重构" },
++        .{ "long_prompt", "Long request", "长请求" },
++        .{ "attachments", "Attachments included", "包含附件" },
++        .{ "consecutive_failures", "Two failed turns in a row", "前两轮连续失败" },
++        .{ "no_supported_level", "No supported level reported. Using the CLI default.", "模型未报告可用档位，沿用命令行默认值。" },
++        .{ "ordinary", "Routine request", "常规任务" },
++    }) |item| if (b.same(reason, item[0])) return s.tr(item[1], item[2]);
++    return models.effortDescription(s, "auto");
++}
++
++fn turnEffortLabel(s: *const b.WorkbenchState, a: std.mem.Allocator, choice: []const u8, run: ?b.p.Run) ![]const u8 {
++    const label = models.effortLabel(s, choice);
++    if (b.same(choice, "auto")) if (run) |r| {
++        if (r.EffortReason.len > 0) return std.fmt.allocPrint(a, "{s} · {s}", .{ label, models.effortLabel(s, r.EffectiveEffort) });
++    };
++    return label;
++}
++
++test "automatic effort shows the live level without overriding a manual selection" {
++    var state = try b.WorkbenchState.init(std.testing.allocator);
++    defer state.deinit();
++    const run: b.p.Run = .{ .EffectiveEffort = "high", .EffortReason = "diagnostic" };
++    const label = try turnEffortLabel(&state, std.testing.allocator, "auto", run);
++    defer std.testing.allocator.free(label);
++    try std.testing.expect(b.contains(label, models.effortLabel(&state, "high")));
++    try std.testing.expectEqualStrings(models.effortLabel(&state, "low"), try turnEffortLabel(&state, std.testing.allocator, "low", run));
++    try std.testing.expectEqualStrings(models.effortLabel(&state, "auto"), try turnEffortLabel(&state, std.testing.allocator, "auto", null));
++}
++
+ fn paintUnifiedCapsule(
+     f: *b.Frame,
+     capsule: b.R,
+@@ -1946,6 +2011,10 @@
+     else
+         .{};
+ 
++    if (right_hit.hovered and has_effort and b.same(effort_level, "auto")) {
++        try tooltipDelayed(c, r_right, autoReason(f.s, if (f.run) |run| run.EffortReason else ""), 0.25);
++    }
++
+     // 1. Single liquid-glass capsule shell: soft shadow + 100° gradient + 1px bright rim.
+     const q = c.pixels(capsule);
+     const rad = 13 * c.scale;
+@@ -2314,8 +2383,8 @@
+     const current = catalog.find(selected);
+     const model_label = if (current) |row| row.label else models.runtimeName(selected.runtime);
+     const effort_level = if (current) |row| composerEffort(f, row) else "";
+-    if (f.thread.ID.len == 0) s.recordResolved(selected, effort_level);
+-    const effort_label = models.effortLabel(f.s, effort_level);
++    if (f.thread.ID.len == 0) s.recordResolved(selected, createEffort(d, if (current != null or !d.effort_pending) effort_level else d.effort_bytes.items));
++    const effort_label = try turnEffortLabel(f.s, c.temp(), effort_level, f.run);
+     const ready = std.mem.trim(u8, d.editor.text(), " \t\r\n").len > 0 or hasStructuredDraft(d) or f.s.timeline.annotations.items.items.len > 0;
+ 
+     // 4a. Bottom-RIGHT actions: Send circle (30x30 r=15), Stop circle (30x30 r=15) left of Send, optional Steer.
+--- a/gui/src/views/workbench/model_catalog.zig
++++ b/gui/src/views/workbench/model_catalog.zig
+@@ -25,8 +25,13 @@
+     return level.len == 0 or std.ascii.eqlIgnoreCase(level, "default");
+ }
+ 
++pub fn isAuto(level: Str) bool {
++    return std.ascii.eqlIgnoreCase(level, "auto");
++}
++
+ pub fn effortLabel(s: *const b.WorkbenchState, level: Str) Str {
+     if (isDefault(level)) return s.tr("Default", "默认");
++    if (isAuto(level)) return s.tr("Auto", "自动");
+     inline for (.{ .{ "low", "Low", "低" }, .{ "medium", "Medium", "中" }, .{ "high", "High", "高" }, .{ "xhigh", "Extra high", "极高" }, .{ "max", "Max", "最大" }, .{ "ultra", "Ultra", "极致" }, .{ "persistent", "Persistent", "持续" } }) |v| {
+         if (std.ascii.eqlIgnoreCase(v[0], level)) return s.tr(v[1], v[2]);
+     }
+@@ -34,6 +39,7 @@
+ }
+ 
+ pub fn effortDescription(s: *const b.WorkbenchState, level: Str) Str {
++    if (isAuto(level)) return s.tr("Choose a supported level based on each turn’s task.", "根据每轮任务从支持的档位中选择。");
+     inline for (.{
+         .{ "low", "Fast responses with light reasoning for quick edits.", "轻量思考、更快响应，适合简单查询与快速修改。" },
+         .{ "medium", "Balanced speed and reasoning depth for daily tasks.", "兼顾响应速度与推理质量，适合日常开发任务。" },
+@@ -91,14 +97,14 @@
+ 
+     pub fn builtinEffort(row: Row) Str {
+         for ([_]Str{ row.default_effort, "high", "medium" }) |pref| {
+-            for (row.levels) |level| if (!isDefault(level) and b.same(pref, level)) return level;
++            for (row.levels) |level| if (!isDefault(level) and !isAuto(level) and b.same(pref, level)) return level;
+         }
+-        for (row.levels) |level| if (!isDefault(level) and !b.same(level, "persistent")) return level;
++        for (row.levels) |level| if (!isDefault(level) and !isAuto(level) and !b.same(level, "persistent")) return level;
+         return "";
+     }
+ 
+     pub fn effort(row: Row, preferred: Str) Str {
+-        for (row.levels) |level| if (!isDefault(level) and b.same(preferred, level)) return level;
++        for (row.levels) |level| if (!isDefault(level) and !isAuto(level) and std.ascii.eqlIgnoreCase(preferred, level)) return level;
+         return row.builtinEffort();
+     }
+ 
+--- a/gui/src/views/workbench/model_picker.zig
++++ b/gui/src/views/workbench/model_picker.zig
+@@ -260,24 +260,16 @@
+     levels: []const Str,
+     labels: []const Str,
+ 
+-    pub fn init(f: *b.Frame, row: models.Row, automatic: bool) !Steps {
++    pub fn init(f: *b.Frame, row: models.Row, mode: effort.ChoiceMode) !Steps {
+         const a = f.c.temp();
+-        var levels: std.ArrayList(Str) = .empty;
+-        try levels.ensureTotalCapacity(a, row.levels.len + @intFromBool(automatic));
+-        if (automatic) levels.appendAssumeCapacity("");
+-        for (row.levels) |level| {
+-            if (models.isDefault(level)) continue;
+-            for (levels.items) |other| {
+-                if (b.same(other, level)) break;
+-            } else levels.appendAssumeCapacity(level);
+-        }
+-        const labels = try a.alloc(Str, levels.items.len);
+-        for (levels.items, labels) |level, *label| label.* = models.effortLabel(f.s, level);
+-        return .{ .levels = levels.items, .labels = labels };
++        const levels = try effort.effortChoices(a, row.levels, mode);
++        const labels = try a.alloc(Str, levels.len);
++        for (levels, labels) |level, *label| label.* = models.effortLabel(f.s, level);
++        return .{ .levels = levels, .labels = labels };
+     }
+ 
+     pub fn index(steps: Steps, level: Str) ?usize {
+-        for (steps.levels, 0..) |item, i| if (b.same(item, level)) return i;
++        for (steps.levels, 0..) |item, i| if (std.ascii.eqlIgnoreCase(item, level)) return i;
+         return null;
+     }
+ };
+@@ -286,7 +278,7 @@
+     const c = f.c;
+     const s = &f.s.compose;
+     const key = b.id("effort.menu");
+-    const steps = try Steps.init(f, row, true);
++    const steps = try Steps.init(f, row, .with_auto);
+     const descriptions = try c.temp().alloc(Str, steps.levels.len);
+     for (steps.levels, descriptions) |level, *desc| desc.* = models.effortDescription(f.s, level);
+     const builtin = row.builtinEffort();
+@@ -333,6 +325,7 @@
+     f: *b.Frame,
+     key: u64,
+     row: models.Row,
++    steps: Steps,
+     provider: Str,
+     chips: []AgentChip,
+     tray_h: f32,
+@@ -386,6 +379,7 @@
+                 if (chip.hit.clicked and !b.same(chip_rt, card.row.choice.runtime)) {
+                     if (card.row.matches(composer.selection(f))) try composer.selectRow(f, chip.row, null);
+                     card.row = chip.row;
++                    card.steps = try Steps.init(f, chip.row, .with_auto);
+                     config.config_model = composer.modelKey(chip.row.choice);
+                     config.config_effort = null;
+                     if (scrollable) {
+@@ -479,7 +473,7 @@
+             try c.box(rect(tray.right() - 5, thumb_y, 3, thumb_h), 1.5, b.ui.theme.withAlpha(p.text_subtle, 0.42));
+         }
+ 
+-        const steps = try Steps.init(f, card.row, false);
++        const steps = card.steps;
+         var index = steps.index(try composer.rowEffort(f, card.row)) orelse 0;
+         if (!active) if (config.config_effort) |selected| {
+             for (steps.levels, 0..) |level, i| if (b.keyId(card.key, level) == selected) {
+@@ -508,7 +502,7 @@
+                 .default_label = f.s.tr("Effort default", "默认深度"),
+                 .mode_label = f.s.tr("Persistent mode", "持续模式"),
+             });
+-            level = if (steps.levels.len == 0) "" else steps.levels[result.index];
++            level = steps.levels[result.index];
+             if (result.changed) {
+                 config.config_effort = b.keyId(card.key, level);
+                 if (active) try composer.chooseEffort(f, level);
+@@ -535,7 +529,7 @@
+         try c.labelWeight(btn.inset(.{ .left = if (active) 0 else 15 }), name, 11, .medium, if (active) p.text else p.primary_fg, true);
+         if (hit.clicked) {
+             if (!active) {
+-                try composer.selectRow(f, card.row, if (steps.levels.len > 0) level else null);
++                try composer.selectRow(f, card.row, if (card.row.orchestrator == null) level else null);
+                 f.s.compose.picker_open = false;
+             }
+             card.open = false;
+@@ -645,11 +639,12 @@
+         }
+     }
+     const agents_bottom = agent_tray_top + tray_h;
+-    var desc_h = try descriptionHeight(c, models.effortDescription(f.s, ""), inner_w);
+-    for (row.levels) |level| desc_h = @max(desc_h, try descriptionHeight(c, models.effortDescription(f.s, level), inner_w));
+-    const height = 20 + agents_bottom + 8 + 19 + effort.flowCapsuleHeight(false) + effort.modeHeight(row.levels) + 8 + desc_h + 32;
++    const steps = try Steps.init(f, row, .with_auto);
++    var desc_h: f32 = 16;
++    for (steps.levels) |level| desc_h = @max(desc_h, try descriptionHeight(c, models.effortDescription(f.s, level), inner_w));
++    const height = 20 + agents_bottom + 8 + 19 + effort.flowCapsuleHeight(false) + effort.modeHeight(steps.levels) + 8 + desc_h + 32;
+     const popup = popupBounds(c.viewport, anchor, width, height, side);
+-    if (!try beginPopup(c, b.keyId(key, "popover"), popup, anchor, if (row.levels.len > 1) key else b.keyId(key, "close"), anchors)) {
++    if (!try beginPopup(c, b.keyId(key, "popover"), popup, anchor, if (row.orchestrator == null) key else b.keyId(key, "close"), anchors)) {
+         return false;
+     }
+     defer c.popOverlay();
+@@ -657,6 +652,7 @@
+         .f = f,
+         .row = row,
+         .key = key,
++        .steps = steps,
+         .provider = provider,
+         .chips = chips.items,
+         .tray_h = tray_h,
+@@ -720,22 +716,6 @@
+     if (!keep_open) s.effort_open = false;
+ }
+ 
+-fn countConcreteEfforts(row: models.Row) usize {
+-    var count: usize = 0;
+-    for (row.levels, 0..) |lvl, i| {
+-        if (models.isDefault(lvl)) continue;
+-        var dup = false;
+-        for (row.levels[0..i]) |prev| {
+-            if (b.same(prev, lvl)) {
+-                dup = true;
+-                break;
+-            }
+-        }
+-        if (!dup) count += 1;
+-    }
+-    return count;
+-}
+-
+ fn countEligibleAgents(f: *b.Frame, row: models.Row) usize {
+     const cat = f.s.compose.picker.catalog orelse return 1;
+     var seen: std.ArrayList(Str) = .empty;
+@@ -865,10 +845,7 @@
+             const selected = row.matches(composer.selection(f));
+             const config_open = s.picker.row_effort == key;
+             const read_only = f.thread.TaskID.len > 0;
+-            const is_orch = row.orchestrator != null;
+-            const concrete_efforts = countConcreteEfforts(row);
+-            const eligible_agents = countEligibleAgents(f, row);
+-            const can_config = !read_only and ((!s.picker.model_only and (concrete_efforts > 1 or is_orch)) or eligible_agents > 1);
++            const can_config = !read_only and (!s.picker.model_only or countEligibleAgents(f, row) > 1);
+             const effort_text = try rowEffortText(f, row, s.picker.model_only);
+             const subtitle = try rowSubtitle(f, row, item.group_name, item.show_provider);
+             const painted = try w.modelRow(c, key, row_r.inset(.{ .bottom = 2 }), .{
+@@ -1279,6 +1256,45 @@
+     try std.testing.expectEqualStrings("Dual", try rowEffortText(&frame, orch, false));
+ }
+ 
++test "composer keeps Auto separate from Default across model changes and manual overrides" {
++    const t = std.testing;
++    var store = try b.Store.init(t.allocator, "auto-effort");
++    defer store.deinit();
++    var work = try b.WorkbenchState.init(t.allocator);
++    defer work.deinit();
++    const tester = try b.ui.tester.Tester.init(t.allocator, 620, 460, false);
++    defer tester.deinit();
++    const first = models.Row{ .choice = .{ .runtime = "codex", .model = "first" }, .label = "First", .levels = &.{ "low", "high", "persistent" }, .default_effort = "high" };
++    const other = models.Row{ .choice = .{ .runtime = "codex", .model = "other" }, .label = "Other", .levels = &.{"low"} };
++    const no_levels = models.Row{ .choice = .{ .runtime = "codex", .model = "no-levels" }, .label = "No levels" };
++    var frame = b.Frame{ .c = tester.ctx, .s = &work, .store = &store, .snap = .{}, .thread = .{ .ID = "thread", .Runtime = "codex", .Model = "first", .Effort = "auto" } };
++    try work.compose.bind(&frame);
++    try t.expectEqualStrings("auto", composer.composerEffort(&frame, first));
++
++    const steps = try Steps.init(&frame, first, .with_auto);
++    try t.expectEqual(@as(usize, 0), steps.index("").?);
++    try t.expectEqual(@as(usize, 1), steps.index("auto").?);
++    try t.expectEqualStrings("persistent", steps.levels[steps.levels.len - 1]);
++
++    try composer.selectRow(&frame, no_levels, null);
++    try t.expectEqualStrings("auto", composer.composerEffort(&frame, no_levels));
++    try composer.selectRow(&frame, other, "low");
++    try t.expectEqualStrings("low", composer.composerEffort(&frame, other));
++    try composer.chooseEffort(&frame, "");
++    try t.expectEqualStrings("", composer.composerEffort(&frame, other));
++    try composer.selectRow(&frame, first, null);
++    try t.expectEqualStrings("", composer.composerEffort(&frame, first));
++    try t.expectEqualStrings("", frame.actions.items[frame.actions.items.len - 1].select_effort);
++
++    var saved: b.p.Map([]const u8) = .{};
++    defer saved.map.deinit(t.allocator);
++    try saved.map.put(t.allocator, "codex/other", "auto");
++    frame.thread.ModelEfforts = saved;
++    try composer.selectRow(&frame, other, null);
++    try t.expectEqualStrings("auto", composer.composerEffort(&frame, other));
++    try t.expectEqualStrings("auto", frame.actions.items[frame.actions.items.len - 1].select_effort);
++}
++
+ test "persistent follows native model capabilities, labels and changes of runtime" {
+     const t = std.testing;
+     var store = try b.Store.init(t.allocator, "persistent-mode");
+@@ -1298,7 +1314,7 @@
+     try work.compose.bind(&frame);
+     const catalog = try models.Catalog.init(&frame, composer.selection(&frame), true);
+     const astra = catalog.find(composer.selection(&frame)).?;
+-    const steps = try Steps.init(&frame, astra, false);
++    const steps = try Steps.init(&frame, astra, .manual);
+     try t.expectEqualStrings("medium", astra.builtinEffort());
+     try t.expectEqualStrings("极致", steps.labels[5]);
+     try t.expectEqualStrings("持续", steps.labels[6]);

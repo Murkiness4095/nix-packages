@@ -1,6 +1,21 @@
+diff --git a/gui/src/app/model_policy.zig b/gui/src/app/model_policy.zig
+index 23c2942..8cf57f6 100644
+--- a/gui/src/app/model_policy.zig
++++ b/gui/src/app/model_policy.zig
+@@ -7,7 +7,7 @@ fn same(a: Str, b: Str) bool {
+     return std.mem.eql(u8, a, b);
+ }
+ 
+-pub const runtime_order = [_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode" };
++pub const runtime_order = [_]Str{ "codex", "agy", "claude", "dim", "pi", "omp", "opencode" };
+ pub const codex_oauth_shared_agents = [_]Str{ "dim", "pi", "opencode" };
+ 
+ pub fn runtimeID(rt: proto.RuntimeInfo) Str {
+diff --git a/gui/src/app/protocol.zig b/gui/src/app/protocol.zig
+index ede470b..8ca7f8b 100644
 --- a/gui/src/app/protocol.zig
 +++ b/gui/src/app/protocol.zig
-@@ -345,7 +345,7 @@
+@@ -345,14 +345,14 @@ pub const DaemonEvent = struct {
  /// Empty means that the input does not identify a built-in runtime.
  pub fn canonicalRuntimeId(raw: String) String {
      const name = std.mem.trim(u8, raw, " \t\r\n");
@@ -9,20 +24,291 @@
          inline for (aliases) |alias| if (std.ascii.eqlIgnoreCase(name, alias)) return aliases[0];
      }
      return "";
---- a/gui/src/app/model_policy.zig
-+++ b/gui/src/app/model_policy.zig
-@@ -7,7 +7,7 @@
-     return std.mem.eql(u8, a, b);
  }
-
--pub const runtime_order = [_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode" };
-+pub const runtime_order = [_]Str{ "codex", "agy", "claude", "dim", "pi", "omp", "opencode" };
- pub const codex_oauth_shared_agents = [_]Str{ "dim", "pi", "opencode" };
-
- pub fn runtimeID(rt: proto.RuntimeInfo) Str {
+ 
+ /// Canonical agents eligible for third-party custom providers: every agent except `agy`.
+-pub const custom_provider_agents = [_]String{ "codex", "claude", "dim", "pi", "opencode" };
++pub const custom_provider_agents = [_]String{ "codex", "claude", "dim", "pi", "opencode", "omp" };
+ 
+ pub const isJevApi = wire.isJevApi;
+ pub const isJevRunner = wire.isJevRunner;
+diff --git a/gui/src/desktop/actions.zig b/gui/src/desktop/actions.zig
+index 1f411e3..eb6f552 100644
+--- a/gui/src/desktop/actions.zig
++++ b/gui/src/desktop/actions.zig
+@@ -1227,7 +1227,7 @@ pub fn refreshModels(d: *D) !void {
+         }
+     }
+     // 2. If a built-in runtime is selected, force-probe that runtime directly so it gets the full upstream budget.
+-    for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode" }) |rid| {
++    for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode", "omp" }) |rid| {
+         if (root.settings.model_studio.providerId(rid, true) == sel) {
+             d.catalog.model_refresh_ticket = try d.submit("probe", p.ProbeParams{ .Runtime = rid, .Force = true });
+             try d.rpc("settings.get", null);
+diff --git a/gui/src/desktop/desktop.zig b/gui/src/desktop/desktop.zig
+index 49cbc15..bd46661 100644
+--- a/gui/src/desktop/desktop.zig
++++ b/gui/src/desktop/desktop.zig
+@@ -1282,7 +1282,7 @@ pub const Desktop = struct {
+ 
+         // Core official runtime & brand logos at rail (19px tile), header (15px tile),
+         // model row (18px), and effort badge (12px) sizes.
+-        for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode" }) |rt| {
++        for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "omp", "opencode" }) |rt| {
+             d.c.icons.warmAgentTileBrand(rt, 19, scale, dark);
+             d.c.icons.warmAgentTileBrand(rt, 15, scale, dark);
+             d.c.icons.warmRuntimeBrand(rt, 12, scale, dark);
+diff --git a/gui/src/views/bot/tasks.zig b/gui/src/views/bot/tasks.zig
+index 0be7305..2882354 100644
+--- a/gui/src/views/bot/tasks.zig
++++ b/gui/src/views/bot/tasks.zig
+@@ -12,8 +12,8 @@ const id = bot.id;
+ const Str = []const u8;
+ const Editor = core.editor_core.EditorCore;
+ const List = core.virtual_list.VirtualList;
+-const agents = [_]Str{ "codex", "claude", "agy", "pi", "dim", "opencode" };
+-const names = [_]Str{ "Codex", "Claude Code", "AGY", "Pi", "DimAgent", "OpenCode" };
++const agents = [_]Str{ "codex", "claude", "agy", "pi", "dim", "opencode", "omp" };
++const names = [_]Str{ "Codex", "Claude Code", "AGY", "Pi", "DimAgent", "OpenCode", "oh-my-pi" };
+ 
+ fn eq(a: Str, b: Str) bool {
+     return std.mem.eql(u8, a, b);
+@@ -580,6 +580,6 @@ test "Bot narrow panel selects a thread, dispatches, opens the thread and cancel
+     try Harness.click(tester, id("bot.dispatch.agent"));
+     try Harness.click(tester, w.childId(id("bot.dispatch.agent"), agents.len - 1));
+     try testkit.expectEqualStrings("other", s.tasks.project_id);
+-    try testkit.expectEqualStrings("opencode", agents[s.tasks.agent]);
++    try testkit.expectEqualStrings("omp", agents[s.tasks.agent]);
+     try testkit.expectEqualStrings("", s.tasks.thread_id);
+ }
+diff --git a/gui/src/views/settings/extensions_tab.zig b/gui/src/views/settings/extensions_tab.zig
+index 1e883e8..8f8de2f 100644
+--- a/gui/src/views/settings/extensions_tab.zig
++++ b/gui/src/views/settings/extensions_tab.zig
+@@ -11,6 +11,7 @@ const agents = [_]struct { rid: m.Str, label: m.Str }{
+     .{ .rid = "agy", .label = "AGY" },
+     .{ .rid = "pi", .label = "Pi" },
+     .{ .rid = "dim", .label = "Dim" },
++    .{ .rid = "omp", .label = "oh-my-pi" },
+ };
+ const pcol = m.protocol;
+ const Pane = l.Pane;
+@@ -91,9 +92,9 @@ const Item = struct {
+                 !m.equal(pcol.canonicalRuntimeId(item.origin[prefix.len..]), rid)) return false;
+         }
+         if (m.equal(event, "PreCompact") or m.equal(event, "PostCompact") or m.equal(event, "SessionEnd"))
+-            return m.equal(rid, "claude") or m.equal(rid, "codex") or m.equal(rid, "pi");
+-        if (m.equal(event, "PermissionRequest")) return m.equal(rid, "claude") or m.equal(rid, "codex") or m.equal(rid, "dim");
+-        for ([_]m.Str{ "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop" }) |supported| {
++            return m.equal(rid, "claude") or m.equal(rid, "codex") or m.equal(rid, "pi") or m.equal(rid, "omp");
++        if (m.equal(event, "PermissionRequest")) return m.equal(rid, "claude") or m.equal(rid, "codex") or m.equal(rid, "dim") or m.equal(rid, "omp");
++        for ([_]m.Str{ "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "Notification" }) |supported| {
+             if (m.equal(event, supported)) return true;
+         }
+         return false;
+@@ -1408,8 +1409,11 @@ test "extension lens, item scope, search and host import use the visible tab" {
+     try View.click(a, m.keyed(skill, "pi"));
+     const changed = view.last.?.extensions_save_settings.managed_skills.?[0];
+     try t.expectEqualStrings("review", changed.id);
+-    try t.expectEqual(@as(usize, 4), changed.runtimes.?.len);
++    try t.expectEqual(@as(usize, 5), changed.runtimes.?.len);
+     for (changed.runtimes.?) |rid| try t.expect(!m.equal(rid, "pi"));
++    try t.expect(for (changed.runtimes.?) |rid| {
++        if (m.equal(rid, "omp")) break true;
++    } else false);
+     // Multi-select scope popover stays open on toggle; Escape closes it cleanly.
+     try t.expect(view.state.ext_scope_menu != null);
+     try a.keyDown(.escape, .{});
+diff --git a/gui/src/views/settings/model_picker.zig b/gui/src/views/settings/model_picker.zig
+index 92692fd..0b25bd8 100644
+--- a/gui/src/views/settings/model_picker.zig
++++ b/gui/src/views/settings/model_picker.zig
+@@ -182,6 +182,7 @@ pub fn runtimeName(id: Str) Str {
+         .{ "claude", "Claude Code" },
+         .{ "dim", "DimAgent" },
+         .{ "pi", "Pi" },
++        .{ "omp", "oh-my-pi" },
+         .{ "opencode", "OpenCode" },
+     }) |pair| {
+         if (m.equal(id, pair[0])) return pair[1];
+diff --git a/gui/src/views/settings/model_studio.zig b/gui/src/views/settings/model_studio.zig
+index 7608e85..b958c44 100644
+--- a/gui/src/views/settings/model_studio.zig
++++ b/gui/src/views/settings/model_studio.zig
+@@ -345,6 +345,7 @@ fn shortAgentName(rid: m.Str) m.Str {
+     const cid = pcol.canonicalRuntimeId(rid);
+     if (m.equal(cid, "codex")) return "Codex";
+     if (m.equal(cid, "pi")) return "Pi";
++    if (m.equal(cid, "omp")) return "OMP";
+     if (m.equal(cid, "dim")) return "Dim";
+     if (m.equal(cid, "claude")) return "Claude";
+     if (m.equal(cid, "agy")) return "AGY";
+@@ -398,6 +399,7 @@ fn builtinDisplayName(rid: m.Str, fallback_name: m.Str) m.Str {
+     if (m.equal(rid, "claude")) return "Claude Code";
+     if (m.equal(rid, "dim")) return "DimAgent";
+     if (m.equal(rid, "pi")) return "Pi";
++    if (m.equal(rid, "omp")) return "oh-my-pi";
+     if (m.equal(rid, "opencode")) return "OpenCode 2";
+     return m.fallback(fallback_name, rid);
+ }
+@@ -410,7 +412,7 @@ fn runtimeLoggedIn(rt: pcol.RuntimeInfo) bool {
+ fn runtimeAccountExpired(rid: m.Str, rt: pcol.RuntimeInfo) bool {
+     const acc = rt.Account orelse return false;
+     if (acc.isExpired()) return true;
+-    if (std.ascii.eqlIgnoreCase(rid, "pi") or std.ascii.eqlIgnoreCase(rid, "opencode")) {
++    if (std.ascii.eqlIgnoreCase(rid, "pi") or std.ascii.eqlIgnoreCase(rid, "opencode") or std.ascii.eqlIgnoreCase(rid, "omp")) {
+         return acc.hasExpiredOAuthProvider();
+     }
+     return false;
+@@ -418,6 +420,7 @@ fn runtimeAccountExpired(rid: m.Str, rt: pcol.RuntimeInfo) bool {
+ 
+ fn runtimeModelVisible(rid: m.Str, rt: pcol.RuntimeInfo, rt_model: pcol.ModelInfo) bool {
+     if (rt_model.custom_provider_id.len > 0) return true;
++    if (m.equal(rid, "omp")) return rt.Available;
+     const acc = rt.Account orelse return true;
+     if (std.ascii.eqlIgnoreCase(rid, "opencode")) {
+         return rt.Available and !pcol.modelBelongsToExpiredOAuthProvider(rid, rt_model.id, acc);
+@@ -620,6 +623,7 @@ fn providerCardEx(p: *l.Pane, prov: Provider, current: u64, r: w.Rect, paint_act
+ 
+     const is_pi = prov.builtin and std.ascii.eqlIgnoreCase(prov.config.id, "pi");
+     const is_opencode = prov.builtin and std.ascii.eqlIgnoreCase(prov.config.id, "opencode");
++    const is_omp = prov.builtin and std.ascii.eqlIgnoreCase(prov.config.id, "omp");
+     const is_expired = if (prov.builtin)
+         (runtimeAccountExpired(prov.config.id, rt) or attached_expired)
+     else
+@@ -629,7 +633,7 @@ fn providerCardEx(p: *l.Pane, prov: Provider, current: u64, r: w.Rect, paint_act
+ 
+     const is_connected = if (is_expired)
+         false
+-    else if (is_pi or is_opencode)
++    else if (is_pi or is_opencode or is_omp)
+         rt.Available
+     else if (prov.builtin)
+         (runtimeLoggedIn(rt) or (rt.Available and rt.Account == null))
+@@ -651,7 +655,7 @@ fn providerCardEx(p: *l.Pane, prov: Provider, current: u64, r: w.Rect, paint_act
+             break :blk s.local("Expired · Sign in again", "登录已失效，请重新登录");
+         }
+         if (prov.builtin) {
+-            if (!is_pi) {
++            if (!is_pi and !is_omp) {
+                 if (rt.Account) |acc| {
+                     if (acc.isUsable()) {
+                         if (acc.email.len > 0) break :blk acc.email;
+@@ -667,7 +671,7 @@ fn providerCardEx(p: *l.Pane, prov: Provider, current: u64, r: w.Rect, paint_act
+                 break :blk try f.fmt("Go · {d} {s}", .{ count, s.local(if (count == 1) "model" else "models", "个模型") });
+             }
+             if (count > 0) break :blk try f.fmt("{d} {s}", .{ count, s.local(if (count == 1) "model" else "models", "个模型") });
+-            if (rt.Available and !is_pi and !is_opencode and rt.Account != null and !rt.Account.?.isUsable()) {
++            if (rt.Available and !is_pi and !is_opencode and !is_omp and rt.Account != null and !rt.Account.?.isUsable()) {
+                 break :blk s.local("Signed out", "未登录");
+             }
+             break :blk if (rt.Available) s.local("Installed", "已安装") else s.local("Not installed", "未安装");
+@@ -1106,7 +1110,10 @@ test "OpenCode Go preset binds its canonical endpoint, agents and advertised mod
+     const cfg = try readDraftConfig(&s, c, .{ .key = key, .config = .{ .id = saved_id }, .creating = true });
+     try t.expectEqualStrings("multi", cfg.api);
+     try t.expectEqualStrings("https://opencode.ai/inference/go", cfg.base_url);
+-    try t.expectEqual(@as(usize, 5), cfg.agents.?.len);
++    try t.expectEqual(@as(usize, 6), cfg.agents.?.len);
++    try t.expect(for (cfg.agents.?) |agent| {
++        if (m.equal(agent, "omp")) break true;
++    } else false);
+     try t.expectEqual(@as(usize, 6), cfg.models.?.len);
+     const proto = try s.editor(w.childId(key, 7), "openai-responses", false);
+     const url = try s.editor(w.childId(key, 1), "", false);
+@@ -2820,7 +2827,7 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
+             const br = p.spacedRow(30, 6);
+             if (!br.intersect(p.view).isEmpty()) {
+                 if (try l.accentButton(c, m.keyed(id("studio.relogin"), prov.config.id), rect(br.x, br.y, @min(br.w, rw), 28), relogin_lbl, null, true)) {
+-                    const is_multi = std.ascii.eqlIgnoreCase(prov.config.id, "pi") or std.ascii.eqlIgnoreCase(prov.config.id, "opencode");
++                    const is_multi = std.ascii.eqlIgnoreCase(prov.config.id, "pi") or std.ascii.eqlIgnoreCase(prov.config.id, "opencode") or std.ascii.eqlIgnoreCase(prov.config.id, "omp");
+                     if (is_multi) {
+                         s.runtime_index = l.selected(&g.runtime_ids, prov.config.id);
+                         s.show(.agents);
+@@ -2880,6 +2887,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
+     const rt = prov.runtime orelse pcol.RuntimeInfo{};
+     const is_pi = prov.builtin and std.ascii.eqlIgnoreCase(prov.config.id, "pi");
+     const is_opencode = prov.builtin and std.ascii.eqlIgnoreCase(prov.config.id, "opencode");
++    const is_omp = prov.builtin and std.ascii.eqlIgnoreCase(prov.config.id, "omp");
+     const acc = rt.Account orelse pcol.AccountInfo{};
+     const custom_prov = prov.customProvider();
+     const attached_expired = if (prov.attached_custom) |ac| pcol.providerOAuthExpired(ac, s.data.provider_oauth) else false;
+@@ -2889,7 +2897,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
+         pcol.providerOAuthExpired(prov.config, s.data.provider_oauth);
+     const is_connected = if (is_expired)
+         false
+-    else if (is_pi or is_opencode)
++    else if (is_pi or is_opencode or is_omp)
+         rt.Available
+     else if (prov.builtin)
+         (runtimeLoggedIn(rt) or (rt.Available and rt.Account == null))
+@@ -2955,7 +2963,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
+             const rel_w = @min(124, try l.buttonWidth(c, rel_lbl, null));
+             const rel_r = rect(actions_left - rel_w, card.y + 19, rel_w, 26);
+             if (try l.accentButton(c, w.childId(prov.key, 13), rel_r, rel_lbl, null, true)) {
+-                if (is_pi or is_opencode) {
++                if (is_pi or is_opencode or is_omp) {
+                     s.runtime_index = l.selected(&g.runtime_ids, prov.config.id);
+                     s.show(.agents);
+                     try f.emit(.{ .select_tab = .agents });
+@@ -2973,7 +2981,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
+     const name_w = @min(avail_w, try textWidth(c, title, 13.5, .semibold));
+     try c.labelWeight(rect(text_x, card.y + 12, name_w + 4, 22), title, 13.5, .semibold, pal.text, false);
+ 
+-    const show_account_identity = prov.builtin and !is_pi;
++    const show_account_identity = prov.builtin and !is_pi and !is_omp;
+     var bx = text_x + name_w + 8;
+     if (show_account_identity and acc.isUsable() and acc.plan.len > 0 and bx + 42 < actions_left) {
+         const pw = try quietBadge(c, bx, card.y + 13.5, acc.plan, true);
+@@ -2981,7 +2989,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
+     }
+     const status_lbl = if (is_expired)
+         (if (acc.isVerificationRequired()) s.local("Verify required", "需要验证") else s.local("Expired", "登录已失效"))
+-    else if (is_pi or is_opencode)
++    else if (is_pi or is_opencode or is_omp)
+         (if (rt.Available) s.local("Ready", "已就绪") else s.local("Not installed", "未安装"))
+     else if (prov.builtin)
+         (if (is_connected) s.local("Connected", "已连接") else if (rt.Available) s.local("Signed out", "未登录") else s.local("Not installed", "未安装"))
+@@ -3307,7 +3315,7 @@ fn compactProviders(p: *l.Pane) !void {
+     for (g.runtime_ids, g.runtime_names) |rid, name| {
+         const rt = g.runtime(&s.data, rid) orelse continue;
+         const attached = if (m.equal(rid, "opencode")) mergedOpenCodeGoConfig(&s.data) else null;
+-        if (std.ascii.eqlIgnoreCase(rid, "pi") or std.ascii.eqlIgnoreCase(rid, "opencode")) {
++        if (std.ascii.eqlIgnoreCase(rid, "pi") or std.ascii.eqlIgnoreCase(rid, "opencode") or std.ascii.eqlIgnoreCase(rid, "omp")) {
+             if (!rt.Available) continue;
+         } else if (!runtimeLoggedIn(rt) and !runtimeAccountExpired(rid, rt)) continue;
+         if (selected_agent.len > 0) {
+@@ -3495,14 +3503,15 @@ test "provider agent policy: only Codex OAuth shares across agents and custom pr
+     var s = m.SettingsState.init(t.allocator);
+     defer s.deinit();
+ 
+-    // 1. Every third-party protocol defaults to all 5 non-AGY agents, never AGY.
++    // 1. Third-party providers default to every supported chat agent except AGY.
+     for ([_]m.Str{ "openai-responses", "openai-completions", "anthropic-messages", "google-generative-ai", "multi" }) |api| {
+         const agents = protocolRuntimes(api);
+-        try t.expectEqual(@as(usize, 5), agents.len);
++        try t.expectEqual(@as(usize, 6), agents.len);
+         try t.expect(hasAgent(agents, "codex"));
+         try t.expect(hasAgent(agents, "claude"));
+         try t.expect(hasAgent(agents, "dim"));
+         try t.expect(hasAgent(agents, "pi"));
++        try t.expect(hasAgent(agents, "omp"));
+         try t.expect(hasAgent(agents, "opencode"));
+         try t.expect(!hasAgent(agents, "agy"));
+     }
+@@ -3528,7 +3537,7 @@ test "provider agent policy: only Codex OAuth shares across agents and custom pr
+     try t.expect(!hasAgent(shared, "agy"));
+ 
+     // All non-Codex OAuth runtimes NEVER share.
+-    for ([_]m.Str{ "agy", "claude", "dim", "pi", "opencode" }) |rid| {
++    for ([_]m.Str{ "agy", "claude", "dim", "pi", "omp", "opencode" }) |rid| {
+         const prov = Provider{ .key = providerId(rid, true), .config = .{ .id = rid }, .builtin = true };
+         const res = resolveCardAgents(&s, prov, dummy_model, &buf);
+         try t.expectEqual(@as(usize, 1), res.len);
+diff --git a/gui/src/views/settings/tabs_general.zig b/gui/src/views/settings/tabs_general.zig
+index 8a5b2cf..1d2daab 100644
 --- a/gui/src/views/settings/tabs_general.zig
 +++ b/gui/src/views/settings/tabs_general.zig
-@@ -9,8 +9,8 @@
+@@ -9,8 +9,8 @@ const rect = w.rect;
  const id = m.id;
  pub const presets = [_]m.Theme{ .spring_missive, .nebula, .graphite, .velvet_eclipse, .glacier_violet, .wonder_horizon, .aurora_slate };
  pub const theme_names = [_]m.Str{ "spring-missive", "nebula-glass", "graphite", "velvet-eclipse", "glacier-violet", "wonder-horizon", "aurora-slate" };
@@ -33,89 +319,540 @@
  pub fn runtime(data: *const m.SettingsData, name: m.Str) ?m.protocol.RuntimeInfo {
      for (data.runtimes) |rt| {
          if (m.equal(m.protocol.canonicalRuntimeId(m.fallback(rt.ID, rt.Name)), name)) return rt;
-@@ -235,13 +235,13 @@
+@@ -231,17 +231,18 @@ fn shortVersion(raw: m.Str) m.Str {
+ fn unavailableLabel(s: *const m.SettingsState, key: m.Str, rt: m.protocol.RuntimeInfo) m.Str {
+     if (m.equal(key, "opencode") and std.mem.startsWith(u8, shortVersion(rt.Version), "1."))
+         return s.local("Requires v2", "需要 v2");
++    if (m.equal(key, "omp")) return s.local("Install OMP CLI", "需安装 OMP CLI");
+     return s.local("Not installed", "未安装");
  }
-
+ 
  fn agentDisplayName(ridx: usize) m.Str {
 -    const names = [_]m.Str{ "Codex", "AGY", "Claude Code", "DimAgent", "Pi", "OpenCode 2" };
 +    const names = [_]m.Str{ "Codex", "AGY", "Claude Code", "DimAgent", "Pi", "OpenCode 2", "oh-my-pi" };
      return names[ridx];
  }
-
- // Visual order on the Agent Providers tab: Codex | Claude Code | AGY | Pi | DimAgent | OpenCode
+ 
+-// Visual order on the Agent Providers tab: Codex | Claude Code | AGY | Pi | DimAgent | OpenCode
++// Visual order on the Agent Providers tab: Codex | Claude Code | AGY | Pi | oh-my-pi | DimAgent | OpenCode
  // while preserving `runtime_ids` indices for widget IDs (`agents[0]=codex`, `agents[1]=agy`, ...).
 -const agent_display_order = [_]usize{ 0, 2, 1, 4, 3, 5 };
 +const agent_display_order = [_]usize{ 0, 2, 1, 4, 6, 3, 5 };
-
+ 
  const perm_mode_values = [_]m.Str{ "approval-required", "auto-accept-edits", "auto", "full-access" };
-
---- a/gui/src/views/workbench/model_catalog.zig
-+++ b/gui/src/views/workbench/model_catalog.zig
-@@ -15,7 +15,7 @@
- pub const runtime_order = policy.runtime_order;
-
- pub fn runtimeName(id: Str) Str {
--    inline for (.{ .{ "codex", "OpenAI (Codex)" }, .{ "agy", "AGY" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "opencode", "OpenCode" } }) |pair| {
-+    inline for (.{ .{ "codex", "OpenAI (Codex)" }, .{ "agy", "AGY" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "omp", "oh-my-pi" }, .{ "opencode", "OpenCode" } }) |pair| {
-         if (b.same(id, pair[0])) return pair[1];
+ 
+@@ -290,6 +291,12 @@ fn permModeDesc(s: *const m.SettingsState, key: m.Str, idx: usize) m.Str {
+         2 => s.local("Auto-approves routine edits and safe commands; confirms destructive shell commands.", "自动批准常规编辑与安全命令，破坏性命令仍需确认。"),
+         else => s.local("Runs Pi's full toolset (read, edit, write, bash/powershell) without confirmation prompts.", "无提示运行 Pi 完整工具集（read、edit、write、bash/powershell）。"),
+     };
++    if (m.equal(key, "omp")) return switch (idx) {
++        0 => s.local("Uses OMP's configured approval policy and asks before tool calls.", "遵循 OMP 审批策略，并在工具调用前请求审批。"),
++        1 => s.local("Automatically approves file writes. Other tools follow OMP policy.", "自动批准文件写入，其他工具遵循 OMP 策略。"),
++        2 => s.local("Uses OMP's configured approval policy.", "遵循 OMP 配置的审批策略。"),
++        else => s.local("Runs OMP tools without confirmation prompts, subject to OMP policy.", "无确认提示运行 OMP 工具，同时遵循 OMP 策略。"),
++    };
+     return switch (idx) {
+         0 => s.local("Follows CLI default policy without auto-approval.", "遵循 CLI 默认策略，不自动批准操作。"),
+         1 => s.local("Auto-approves file edits; other actions follow policy.", "自动批准文件编辑，其他操作遵循默认策略。"),
+@@ -470,25 +477,47 @@ const default_opencode_oauth_providers = blk: {
+     break :blk list;
+ };
+ 
++fn hasProviderAccounts(key: m.Str) bool {
++    return m.equal(key, "pi") or m.equal(key, "opencode") or m.equal(key, "omp");
++}
++
+ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.AccountInfo, auth_job: ?m.protocol.AuthJob) !void {
+     const f = p.f;
+     const c = f.c;
+     const s = f.s;
+     const pal = c.palette;
+-    const is_pi = m.equal(key, "pi");
+-    const defaults: []const m.protocol.OAuthProviderEntry = if (is_pi) &default_pi_oauth_providers else &default_opencode_oauth_providers;
++    const is_omp = m.equal(key, "omp");
++    const defaults: []const m.protocol.OAuthProviderEntry = if (m.equal(key, "pi")) &default_pi_oauth_providers else if (is_omp) &.{} else &default_opencode_oauth_providers;
+     const providers = if (account.oauth_providers) |list| (if (list.len > 0) list else defaults) else defaults;
+ 
+-    try p.section(s.local("OAuth accounts", "OAuth 供应商账号"));
++    const auth_top = p.y - p.start;
++    try p.section(if (is_omp) s.local("Provider accounts", "供应商账号") else s.local("OAuth accounts", "OAuth 供应商账号"));
+     p.y += 12;
++    if (is_omp and providers.len == 0) {
++        try p.note(s.local("Use Check account status to load OMP’s provider list.", "点击检查账号状态加载 OMP 供应商。"));
++        return p.endSection();
++    }
++    const query = if (is_omp) blk: {
++        const search_id = id("omp.accounts.search");
++        const editor = try s.editor(search_id, "", false);
++        const search = p.row(32);
++        if (!search.intersect(p.view).isEmpty()) {
++            _ = try w.textInput(c, search_id, search, editor, .{ .placeholder = s.local("Search providers…", "搜索供应商…") });
++        }
++        break :blk std.mem.trim(u8, editor.text(), " ");
++    } else "";
+ 
+     const active_running = if (auth_job) |j| m.equal(j.state, "running") else false;
+     const active_prov = if (auth_job) |j| j.provider else "";
+     const active_is_logout = if (auth_job) |j| m.equal(j.action, "logout") else false;
+ 
+-    const cols: usize = if (p.body.w >= 480) 2 else 1;
++    const cols: usize = if (p.body.w >= (if (is_omp) @as(f32, 740) else 480)) 2 else 1;
+     var row_r: w.Rect = undefined;
+-    for (providers, 0..) |op, idx| {
++    var matched: usize = 0;
++    for (providers) |op| {
++        if (query.len > 0 and std.ascii.findIgnoreCase(op.name, query) == null and std.ascii.findIgnoreCase(op.id, query) == null) continue;
++        const idx = matched;
++        matched += 1;
+         if (idx % cols == 0) row_r = p.spacedRow(52, 8);
+         const cell = l.column(row_r, idx % cols, cols, 10);
+         if (cell.intersect(p.view).isEmpty()) continue;
+@@ -497,6 +526,9 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
+         const is_expired = op.isExpired();
+         const is_connected = op.isUsable();
+         const is_env = is_connected and std.ascii.eqlIgnoreCase(op.auth_type, "env");
++        const is_external = is_connected and m.equal(op.auth_type, "external");
++        const can_login = available and !active_running and !m.equal(op.status, "unavailable");
++        const action_key = m.keyed(m.keyed(m.keyed(id("runtime.provider.auth"), key), op.id), op.credential_id);
+         const border_col = if (is_busy)
+             ui.theme.withAlpha(pal.accent, 0.45)
+         else if (is_expired)
+@@ -515,6 +547,8 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
+             (if (active_is_logout) s.local("Signing out…", "退出中…") else s.local("Signing in…", "登录中…"))
+         else if (is_env)
+             "ENV"
++        else if (is_external)
++            s.local("External", "外部")
+         else if (is_expired)
+             s.local("Re-login", "重新登录")
+         else if (is_connected)
+@@ -527,10 +561,16 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
+         const tx = ci.x + 14;
+         const tw = @max(40, btn_r.x - tx - 8);
+         const title = m.fallback(op.name, oauthDisplayName(key, op.id));
+-        const sub = if (!available)
++        const sub = if (!available and is_omp)
++            s.local("Install the OMP CLI to sign in", "安装 OMP CLI 后即可登录")
++        else if (!available)
+             s.local("Install OpenCode 2 to sign in", "安装 OpenCode 2 后可登录")
+         else if (is_busy)
+-            (if (active_is_logout) s.local("Signing out…", "正在退出…") else s.local("Complete sign-in below…", "请在下方完成授权…"))
++            (if (active_is_logout) s.local("Signing out…", "正在退出…") else if (is_omp) s.local("Complete sign-in above…", "请在上方完成登录…") else s.local("Complete sign-in below…", "请在下方完成授权…"))
++        else if (!is_connected and m.equal(op.status, "unavailable"))
++            s.local("Unavailable in OMP", "此 OMP 版本暂不可用")
++        else if (m.equal(op.status, "unchecked"))
++            s.local("Account status unavailable", "暂时无法读取账号状态")
+         else if (is_expired)
+             m.fallback(op.status_message, s.local("Expired — sign in again", "登录已失效，请重新登录"))
+         else if (is_connected)
+@@ -543,33 +583,36 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
+         else
+             s.local("Not connected", "未连接");
+ 
+-        try c.labelWeight(rect(tx, ci.y, tw, 17), title, 12.5, w.numericWeight(580), pal.text, false);
++        try c.labelStyled(rect(tx, ci.y, tw, 17), title, .{ .px = 12.5, .weight = w.numericWeight(580), .color = pal.text, .ellipsis = true });
+         try c.labelStyled(rect(tx, ci.y + 18, tw, 15), sub, .{
+             .px = 11,
+             .color = if (is_busy) pal.accent else if (is_expired) pal.danger else if (is_connected) pal.success else pal.text_subtle,
+             .ellipsis = true,
+         });
+ 
+-        if (is_env) {
++        if (is_env or is_external) {
+             const pill = rect(btn_r.x, btn_r.y + 4, btn_r.w, 18);
+             try c.border(pill, 5, pal.surface, pal.border, 1 / c.scale);
+-            try c.labelStyled(pill, "ENV", .{ .px = 10.5, .mono = true, .weight = .medium, .align_x = .center, .color = pal.text_muted });
++            try c.labelStyled(pill, action_lbl, .{ .px = 10.5, .mono = is_env, .weight = .medium, .align_x = .center, .color = pal.text_muted });
+         } else if (is_busy) {
+             try w.badge(c, rect(btn_r.x, btn_r.y + 3, btn_r.w, 20), action_lbl, .accent);
+-        } else if (is_connected) {
+-            if (try l.glassButton(c, m.keyed(if (is_pi) id("pi.oauth.logout") else id("opencode.oauth.logout"), if (op.credential_id.len > 0) op.credential_id else op.id), btn_r, action_lbl, null, available and !active_running)) {
+-                try f.emit(.{ .runtime_oauth_logout = .{ .runtime = key, .provider = op.id, .credential_id = op.credential_id } });
+-            }
+-        } else if (is_expired) {
+-            if (try l.accentButton(c, m.keyed(if (is_pi) id("pi.oauth.relogin") else id("opencode.oauth.relogin"), if (op.credential_id.len > 0) op.credential_id else op.id), btn_r, action_lbl, null, available and !active_running)) {
+-                try f.emit(.{ .runtime_oauth_login = .{ .runtime = key, .provider = op.id } });
+-            }
+         } else {
+-            if (try l.glassButton(c, m.keyed(if (is_pi) id("pi.oauth.login") else id("opencode.oauth.login"), if (op.credential_id.len > 0) op.credential_id else op.id), btn_r, action_lbl, null, available and !active_running)) {
+-                try f.emit(.{ .runtime_oauth_login = .{ .runtime = key, .provider = op.id } });
++            const can_act = if (is_connected) available and !active_running else can_login;
++            const clicked = if (is_expired) try l.accentButton(c, action_key, btn_r, action_lbl, null, can_act) else try l.glassButton(c, action_key, btn_r, action_lbl, null, can_act);
++            if (clicked) {
++                if (is_omp) {
++                    p.scroll.offset = @max(0, auth_top - 8);
++                    c.requestFrame();
++                }
++                if (is_connected) {
++                    try f.emit(.{ .runtime_oauth_logout = .{ .runtime = key, .provider = op.id, .credential_id = op.credential_id } });
++                } else {
++                    try f.emit(.{ .runtime_oauth_login = .{ .runtime = key, .provider = op.id } });
++                }
+             }
+         }
      }
-     return id;
---- a/gui/src/views/settings/model_picker.zig
-+++ b/gui/src/views/settings/model_picker.zig
-@@ -182,6 +182,7 @@
-         .{ "claude", "Claude Code" },
-         .{ "dim", "DimAgent" },
-         .{ "pi", "Pi" },
-+        .{ "omp", "oh-my-pi" },
-         .{ "opencode", "OpenCode" },
-     }) |pair| {
-         if (m.equal(id, pair[0])) return pair[1];
---- a/gui/src/views/settings/model_studio.zig
-+++ b/gui/src/views/settings/model_studio.zig
-@@ -345,6 +345,7 @@
-     const cid = pcol.canonicalRuntimeId(rid);
-     if (m.equal(cid, "codex")) return "Codex";
-     if (m.equal(cid, "pi")) return "Pi";
-+    if (m.equal(cid, "omp")) return "OMP";
-     if (m.equal(cid, "dim")) return "Dim";
-     if (m.equal(cid, "claude")) return "Claude";
-     if (m.equal(cid, "agy")) return "AGY";
-@@ -398,6 +399,7 @@
-     if (m.equal(rid, "claude")) return "Claude Code";
-     if (m.equal(rid, "dim")) return "DimAgent";
-     if (m.equal(rid, "pi")) return "Pi";
-+    if (m.equal(rid, "omp")) return "oh-my-pi";
-     if (m.equal(rid, "opencode")) return "OpenCode 2";
-     return m.fallback(fallback_name, rid);
++    if (matched == 0) try p.note(s.local("No matching providers.", "没有匹配的供应商。"));
+     p.y += 4;
+     try p.endSection();
  }
-@@ -3307,7 +3309,7 @@
-     for (g.runtime_ids, g.runtime_names) |rid, name| {
-         const rt = g.runtime(&s.data, rid) orelse continue;
-         const attached = if (m.equal(rid, "opencode")) mergedOpenCodeGoConfig(&s.data) else null;
--        if (std.ascii.eqlIgnoreCase(rid, "pi") or std.ascii.eqlIgnoreCase(rid, "opencode")) {
-+        if (std.ascii.eqlIgnoreCase(rid, "pi") or std.ascii.eqlIgnoreCase(rid, "opencode") or std.ascii.eqlIgnoreCase(rid, "omp")) {
-             if (!rt.Available) continue;
-         } else if (!runtimeLoggedIn(rt) and !runtimeAccountExpired(rid, rt)) continue;
-         if (selected_agent.len > 0) {
+@@ -590,10 +633,8 @@ fn authFlowCard(p: *Pane, key: m.Str, job: m.protocol.AuthJob) !void {
+         s.local("Failed", "失败")
+     else
+         m.fallback(job.state, s.local("Pending", "等待中"));
+-    const title_lbl = if (job.provider.len > 0)
+-        try f.fmt("{s} · {s}", .{ s.local("Interactive OAuth", "交互式 OAuth 登录"), oauthDisplayName(key, job.provider) })
+-    else
+-        s.local("Interactive OAuth", "交互式 OAuth 登录");
++    const title = if (m.equal(key, "omp")) s.local("OMP account", "OMP 账号") else s.local("Interactive OAuth", "交互式 OAuth 登录");
++    const title_lbl = if (job.provider.len > 0) try f.fmt("{s} · {s}", .{ title, oauthDisplayName(key, job.provider) }) else title;
+ 
+     const message = if (failed and m.equal(job.message, "Could not sync the Codex login. Check file permissions and retry."))
+         s.local(job.message, "无法同步 Codex 登录状态。请检查文件权限后重试。")
+@@ -631,14 +672,15 @@ fn authFlowCard(p: *Pane, key: m.Str, job: m.protocol.AuthJob) !void {
+             }
+         }
+     }
+-    if (running) {
++    if (running and !m.equal(job.action, "logout")) {
+         const input_key = m.keyed(id("runtime.auth.input"), key);
+         const draft = try s.editor(input_key, "", false);
+         const r = p.row(32);
+         if (!r.intersect(p.view).isEmpty()) {
+             const btn_w: f32 = 88;
+             const res = try w.textInput(c, input_key, rect(r.x, r.y, @max(60, r.w - btn_w - 8), 32), draft, .{
+-                .placeholder = s.local("Paste callback URL or code…", "粘贴回调 URL 或验证码…"),
++                .placeholder = if (m.equal(key, "omp")) s.local("Enter the requested key, code, or callback URL…", "输入提示要求的密钥、验证码或回调 URL…") else s.local("Paste callback URL or code…", "粘贴回调 URL 或验证码…"),
++                .password = m.equal(key, "omp"),
+                 .font = .{ .px = 12.5 },
+             });
+             const trimmed = std.mem.trim(u8, draft.text(), " \t\r\n");
+@@ -922,7 +964,7 @@ fn agents(p: *Pane) !void {
+ 
+         const detail = tile.inset(.{ .left = 42, .right = 8 });
+         const card_acct = rt.Account orelse m.protocol.AccountInfo{};
+-        const card_is_multi = m.equal(key, "pi") or m.equal(key, "opencode");
++        const card_is_multi = hasProviderAccounts(key);
+         const card_expired = rt.Available and (card_acct.isExpired() or (card_is_multi and card_acct.hasExpiredOAuthProvider()));
+         // Top-right status indicator: expired dot, circled up-arrow badge when update available, else status dot
+         const show_upd = rt.Available and rt.UpdateAvailable and !job_running and !card_expired;
+@@ -976,7 +1018,7 @@ fn agents(p: *Pane) !void {
+     const account = rt.Account orelse m.protocol.AccountInfo{};
+     const expired = account.isExpired();
+     const logged = account.isUsable();
+-    const multi_oauth = m.equal(key, "pi") or m.equal(key, "opencode");
++    const multi_oauth = hasProviderAccounts(key);
+     const multi_has_expired = multi_oauth and account.hasExpiredOAuthProvider();
+     const supports_oauth_card = rt.Available and !multi_oauth and (rt.Account != null or rt.Quota != null or m.equal(key, "codex") or m.equal(key, "claude") or m.equal(key, "agy") or m.equal(key, "dim"));
+     const is_default_rt = m.equal(s.data.selected_model.provider, key);
+@@ -1026,6 +1068,11 @@ fn agents(p: *Pane) !void {
+             const btn = rect(right_edge - 112, btn_y, 112, 28);
+             _ = try l.accentButton(c, m.keyed(id("runtime.busy"), key), btn, label, null, false);
+             right_edge = btn.x - 8;
++        } else if (!rt.Available and m.equal(key, "omp")) {
++            const hint = s.local("Install OMP CLI", "需安装 OMP CLI");
++            const width = @min(126, try l.buttonWidth(c, hint, null));
++            _ = try l.glassButton(c, m.keyed(id("runtime.missing"), key), rect(right_edge - width, btn_y, width, 28), hint, null, false);
++            right_edge -= width + 8;
+         } else if (!rt.Available) {
+             const inst_lbl = s.local("Install", "安装");
+             const inst_w = @min(96, try l.buttonWidth(c, inst_lbl, .download));
+@@ -1277,12 +1324,15 @@ fn agents(p: *Pane) !void {
+         try p.endSection();
+     }
+ 
++    if (has_auth_flow and m.equal(key, "omp")) {
++        try p.beginSection();
++        try authFlowCard(p, key, auth_job.?);
++        try p.endSection();
++    }
+     if (multi_oauth and (rt.Available or m.equal(key, "opencode"))) {
+         try oauthAccountsCard(p, key, rt.Available, account, auth_job);
+     }
+-
+-    // Interactive OAuth Flow Card (when running/present)
+-    if (has_auth_flow) {
++    if (has_auth_flow and !m.equal(key, "omp")) {
+         try p.beginSection();
+         try authFlowCard(p, key, auth_job.?);
+         try p.endSection();
+diff --git a/gui/src/views/studio/dag_canvas.zig b/gui/src/views/studio/dag_canvas.zig
+index 6a349bc..6c99bfd 100644
+--- a/gui/src/views/studio/dag_canvas.zig
++++ b/gui/src/views/studio/dag_canvas.zig
+@@ -1215,7 +1215,7 @@ const Pick = enum { runner, model, effort, sandbox };
+ 
+ /// The lead agents of the launch capsule. A node without a runner runs on the
+ /// lead agent (daemon dag/engine.zig startJob).
+-const lead_agents = [_][]const u8{ "claude", "codex", "agy", "pi", "dim", "opencode" };
++const lead_agents = [_][]const u8{ "claude", "codex", "agy", "pi", "dim", "opencode", "omp" };
+ 
+ /// The node sandbox modes that the daemon names (daemon/src/sandbox/launch.zig NodeSandbox).
+ const sandbox_modes = [_][]const u8{ "readonly", "blackboard", "container", "host" };
+@@ -2075,7 +2075,7 @@ fn paintTemplate(c: *g.C, stage: Rect, r: Rect, narrow: bool, s: *studio.StudioS
+ fn launchCapsule(c: *g.C, cap: Rect, s: *studio.StudioState) !void {
+     const d = &s.dag;
+     const lang = s.language;
+-    const names = [_][]const u8{ "Claude", "Codex", "AGY", "Pi", "DimAgent", "OpenCode" };
++    const names = [_][]const u8{ "Claude", "Codex", "AGY", "Pi", "DimAgent", "OpenCode", "oh-my-pi" };
+     try c.border(cap, 9, c.palette.surface, c.palette.border, 1);
+     const runner = rect(cap.x + 6, cap.y + 3, @min(89, cap.w * 0.27), 24);
+     if (d.launch_flow != null) {
+diff --git a/gui/src/views/studio/kanban_board.zig b/gui/src/views/studio/kanban_board.zig
+index a4f3dc5..45551a8 100644
+--- a/gui/src/views/studio/kanban_board.zig
++++ b/gui/src/views/studio/kanban_board.zig
+@@ -10,8 +10,8 @@ const Editor = core.editor_core.EditorCore;
+ 
+ pub const Column = enum { backlog, in_progress, review, done };
+ pub const BoardTab = enum { board, issues, handoffs };
+-const agents = [_][]const u8{ "claude", "codex", "agy", "pi", "dim", "opencode" };
+-const agent_names = [_][]const u8{ "Claude", "Codex", "AGY", "Pi", "Dim", "OpenCode" };
++const agents = [_][]const u8{ "claude", "codex", "agy", "pi", "dim", "opencode", "omp" };
++const agent_names = [_][]const u8{ "Claude", "Codex", "AGY", "Pi", "Dim", "OpenCode", "oh-my-pi" };
+ const sources = [_][]const u8{ "", "github", "agent", "dag", "manual" };
+ const columns = [_]Column{ .backlog, .in_progress, .review, .done };
+ 
+diff --git a/gui/src/views/workbench/chat.zig b/gui/src/views/workbench/chat.zig
+index eac6815..b822246 100644
 --- a/gui/src/views/workbench/chat.zig
 +++ b/gui/src/views/workbench/chat.zig
-@@ -1587,7 +1587,7 @@
+@@ -1587,7 +1587,7 @@ fn emitBranch(f: *b.Frame, entry_id: []const u8, text: ?[]const u8, files: ?[]co
  }
-
+ 
  pub fn assistantName(id: []const u8) ?[]const u8 {
 -    inline for (.{ .{ "agy", "AGY" }, .{ "codex", "Codex" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "opencode", "OpenCode" } }) |pair| {
 +    inline for (.{ .{ "agy", "AGY" }, .{ "codex", "Codex" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "omp", "oh-my-pi" }, .{ "opencode", "OpenCode" } }) |pair| {
          if (b.same(id, pair[0])) return pair[1];
      }
      return null;
---- a/gui/src/desktop/actions.zig
-+++ b/gui/src/desktop/actions.zig
-@@ -1227,7 +1227,7 @@
+diff --git a/gui/src/views/workbench/cli_stage.zig b/gui/src/views/workbench/cli_stage.zig
+index 867e84d..6f0809c 100644
+--- a/gui/src/views/workbench/cli_stage.zig
++++ b/gui/src/views/workbench/cli_stage.zig
+@@ -154,7 +154,7 @@ pub fn tabRow(c: *b.C, i: usize, r: b.R) !void {
+     } else try c.box(rect(close.x + 9, close.y + 9, 6, 6), 3, dot);
+ }
+ 
+-const launch_order = [_][]const u8{ "claude", "codex", "agy", "pi", "dim", "shell" };
++const launch_order = [_][]const u8{ "claude", "codex", "agy", "pi", "dim", "omp", "shell" };
+ const launch_tile_size = 28;
+ 
+ pub fn warmLaunchpad(c: *b.C) void {
+@@ -229,7 +229,7 @@ const LaunchLayout = struct {
+         const width = @min(760, @max(1, stage_width - 56));
+         const cols: usize = if (width >= 660) 3 else 2;
+         const header_h: f32 = if (width < 450) 84 else 44;
+-        const grid_h = b.num(6 / cols) * 88 - 10;
++        const grid_h = b.num((launch_order.len + cols - 1) / cols) * 88 - 10;
+         return .{ .width = width, .columns = cols, .height = header_h + 18 + 48 + 18 + 26 + grid_h + (if (s.cli_tabs.len > 0) @as(f32, 36) else 0) };
+     }
+ };
+@@ -346,7 +346,7 @@ fn launchpad(c: *b.C, _: usize, r: b.R) !void {
+     if (shortcuts_w > 0) try c.labelStyled(rect(x + width - shortcuts_w - 2, y, shortcuts_w, 16), shortcuts, .{ .px = 10.5, .mono = true, .align_x = .right, .color = c.palette.text_subtle });
+     y += 26;
+     const cw = (width - 10 * b.num(layout.columns - 1)) / b.num(layout.columns);
+-    const desc = [_][]const u8{ s.tr("Architecture & deep implementation", "主力架构设计与深度代码实现"), s.tr("Sandboxed execution & testing", "沙盒执行验证与自动化测试"), s.tr("Multimodal & global task planning", "多模态协作与全局任务规划"), s.tr("Minimal extensible multi-model agent", "多模型可扩展极简编码代理"), s.tr("Resident multiplexed Rust agent", "Rust 常驻多路复用代理"), s.tr("Native interactive login shell", "原生交互式命令行环境") };
++    const desc = [_][]const u8{ s.tr("Architecture & deep implementation", "主力架构设计与深度代码实现"), s.tr("Sandboxed execution & testing", "沙盒执行验证与自动化测试"), s.tr("Multimodal & global task planning", "多模态协作与全局任务规划"), s.tr("Minimal extensible multi-model agent", "多模型可扩展极简编码代理"), s.tr("Resident multiplexed Rust agent", "Rust 常驻多路复用代理"), s.tr("oh-my-pi interactive coding session", "oh-my-pi 交互式编码会话"), s.tr("Native interactive login shell", "原生交互式命令行环境") };
+     for (launch_order, desc, 0..) |kind, explanation, i| {
+         const card = rect(x + b.num(i % layout.columns) * (cw + 10), y + b.num(i / layout.columns) * 88, cw, 78);
+         const hit = try c.control(b.keyId(b.id("cli.agent"), kind), card, f.store.connected);
+@@ -363,7 +363,7 @@ fn launchpad(c: *b.C, _: usize, r: b.R) !void {
+     }
+     grid_band.translate(c, clock, 0.30, 1, 12);
+     (try c.memory(target_key)).flag = open;
+-    _ = try w.popover(c, b.id("cli.target.menu"), selector, .{ .w = 268, .h = 226 }, &open, targetMenu);
++    _ = try w.popover(c, b.id("cli.target.menu"), selector, .{ .w = 268, .h = 34 + b.num(launch_order.len) * 32 }, &open, targetMenu);
+     if (!open) (try c.memory(target_key)).flag = false;
+ }
+ 
+diff --git a/gui/src/views/workbench/composer.zig b/gui/src/views/workbench/composer.zig
+index 5981758..62043cb 100644
+--- a/gui/src/views/workbench/composer.zig
++++ b/gui/src/views/workbench/composer.zig
+@@ -173,7 +173,6 @@ const Draft = struct {
+     }
+ };
+ 
+-const default_brands = [_][]const u8{ "codex", "claude", "agy", "dim", "pi" };
+ const default_orch_planners = [_][]const u8{ "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon", "claude-opus-5-5" };
+ const default_orch_executors = [_][]const u8{ "gemini-4-hydrogen", "claude-sonnet-5-5" };
+ 
+@@ -568,12 +567,13 @@ pub fn rowEffort(f: *b.Frame, row: models.Row) ![]const u8 {
+ fn normalizePermissionMode(raw: []const u8) []const u8 {
+     const mode = std.mem.trim(u8, raw, " \t\r\n");
+     for ([_][]const []const u8{
+-        &.{ "approval-required", "default", "ask", "supervised", "plan" },
+-        &.{ "auto-accept-edits", "acceptEdits", "accept-edits", "auto_edit" },
+-        &.{ "auto", "auto-review" },
++        &.{"approval-required", "default", "ask", "supervised", "plan"},
++        &.{"auto-accept-edits", "acceptEdits", "accept-edits", "auto_edit"},
++        &.{"auto", "auto-review"},
+     }, 0..) |aliases, i| {
+         for (aliases) |alias| if (std.ascii.eqlIgnoreCase(mode, alias)) return perm_modes[i].id;
+     }
++    if (std.ascii.eqlIgnoreCase(mode, "full-access") or std.ascii.eqlIgnoreCase(mode, "bypassPermissions") or std.ascii.eqlIgnoreCase(mode, "bypass")) return "full-access";
+     return "full-access";
+ }
+ 
+@@ -1087,7 +1087,7 @@ fn candidates(f: *b.Frame, tr: b.core.editor_core.Trigger) ![]const Choice {
+     const a = f.c.temp();
+     if (tr.kind == .mention) {
+         const tag = f.s.tr("Agent", "智能体");
+-        for (default_brands) |rt| try addChoice(a, &items, .{ .name = rt, .description = tag, .kind = .agent }, tr.query);
++        for (models.runtime_order) |rt| try addChoice(a, &items, .{ .name = rt, .description = tag, .kind = .agent }, tr.query);
+         for (f.s.runtimes) |rt| try addChoice(a, &items, .{ .name = models.runtimeID(rt), .description = tag, .kind = .agent }, tr.query);
+         for (f.s.mention_files) |path| if (b.contains(path, tr.query)) try items.append(a, .{ .name = path, .description = f.s.tr("File", "文件"), .path = path, .kind = .file });
+     } else {
+diff --git a/gui/src/views/workbench/model_catalog.zig b/gui/src/views/workbench/model_catalog.zig
+index fb8584f..e0de37a 100644
+--- a/gui/src/views/workbench/model_catalog.zig
++++ b/gui/src/views/workbench/model_catalog.zig
+@@ -15,7 +15,7 @@ pub fn runtimeID(rt: b.p.RuntimeInfo) Str {
+ pub const runtime_order = policy.runtime_order;
+ 
+ pub fn runtimeName(id: Str) Str {
+-    inline for (.{ .{ "codex", "OpenAI (Codex)" }, .{ "agy", "AGY" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "opencode", "OpenCode" } }) |pair| {
++    inline for (.{ .{ "codex", "OpenAI (Codex)" }, .{ "agy", "AGY" }, .{ "claude", "Claude Code" }, .{ "dim", "DimAgent" }, .{ "pi", "Pi" }, .{ "omp", "oh-my-pi" }, .{ "opencode", "OpenCode" } }) |pair| {
+         if (b.same(id, pair[0])) return pair[1];
+     }
+     return id;
+@@ -373,9 +373,9 @@ test "sameDeployment shares only Codex OAuth and third-party custom providers, n
+     const custom_claude = Row{ .choice = .{ .runtime = "claude", .model = "or/gpt-5.4", .provider = "or" }, .resolved = "gpt-5.4", .label = "GPT-5.4" };
+     try t.expect(custom_codex.sameDeployment(custom_claude));
+ 
+-    // 4. Default agents for any custom provider API are all 5 non-AGY agents.
++    // 4. Default agents for custom providers include oh-my-pi.
+     const agents = b.p.providerAgents(.{ .id = "p", .api = "anthropic-messages" });
+-    try t.expectEqual(@as(usize, 5), agents.len);
++    try t.expectEqual(@as(usize, 6), agents.len);
+     for (agents) |a| try t.expect(!b.same(a, "agy"));
+ }
+ 
+@@ -389,7 +389,7 @@ test "displayName resolves raw OpenCode 2 model IDs into clean titles" {
+     try std.testing.expectEqualStrings("DeepSeek V4.1 Flash 1214 Free", try displayName(ar, "DeepSeek V4.1 Flash 1214 Free", "opencode/deepseek-v4.1-flash-free"));
+ }
+ 
+-test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, and isolates free models" {
++test "OpenCode Go merges into OpenCode when installed, shares with oh-my-pi, and isolates free models" {
+     const t = std.testing;
+     const a = t.allocator;
+     var store = try b.Store.init(a, "oc-merge-test");
+@@ -400,7 +400,7 @@ test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, an
+     defer tester.deinit();
+ 
+     const settings_json =
+-        \\{"settings":{"model_providers":[{"id":"opencode-go","name":"OpenCode Go","api":"multi","base_url":"https://opencode.ai/inference/go","enabled":true,"agents":["codex","claude","pi","dim","opencode"],"models":[{"id":"qwen4-max","name":"Qwen4 Max","enabled":true},{"id":"subq-savant-1.4-free","name":"SubQ Savant 1.4 Free","enabled":true}]}]}}
++        \\{"settings":{"model_providers":[{"id":"opencode-go","name":"OpenCode Go","api":"multi","base_url":"https://opencode.ai/inference/go","enabled":true,"agents":["codex","claude","pi","dim","opencode","omp"],"models":[{"id":"qwen4-max","name":"Qwen4 Max","enabled":true},{"id":"subq-savant-1.4-free","name":"SubQ Savant 1.4 Free","enabled":true}]}]}}
+     ;
+     store.settings = try std.json.parseFromSlice(b.p.SettingsState, a, settings_json, .{ .ignore_unknown_fields = true });
+ 
+@@ -423,8 +423,8 @@ test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, an
+     try t.expect(!g.custom);
+     try t.expectEqualStrings("opencode", g.provider_id);
+ 
+-    // 2 built-in free models (opencode only) + 2 OpenCode Go models * 5 agents = 12 rows.
+-    try t.expectEqual(@as(usize, 12), g.rows.items.len);
++    // Two built-in rows plus six execution agents for each OpenCode Go model.
++    try t.expectEqual(@as(usize, 14), g.rows.items.len);
+ 
+     // Free models stay strictly on opencode (provider == "") and NEVER share with other agents or opencode-go.
+     const free_subq = g.rows.items[1];
+@@ -437,7 +437,7 @@ test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, an
+     }
+     try t.expectEqual(@as(usize, 1), free_matches);
+ 
+-    // OpenCode Go models keep provider == "opencode-go", default to opencode first, and share across all 5 non-AGY agents.
++    // OpenCode Go models keep provider == "opencode-go", default to opencode first, and share across six agents.
+     const go_qwen = g.rows.items[2];
+     try t.expectEqualStrings("opencode", go_qwen.choice.runtime);
+     try t.expectEqualStrings("opencode-go", go_qwen.choice.provider);
+@@ -449,10 +449,14 @@ test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, an
+             go_matches += 1;
          }
      }
-     // 2. If a built-in runtime is selected, force-probe that runtime directly so it gets the full upstream budget.
--    for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode" }) |rid| {
-+    for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode", "omp" }) |rid| {
-         if (root.settings.model_studio.providerId(rid, true) == sel) {
-             d.catalog.model_refresh_ticket = try d.submit("probe", p.ProbeParams{ .Runtime = rid, .Force = true });
-             try d.rpc("settings.get", null);
+-    try t.expectEqual(@as(usize, 5), go_matches);
++    try t.expectEqual(@as(usize, 6), go_matches);
++    const omp_choice = b.Model{ .runtime = "omp", .provider = "opencode-go", .model = "opencode-go/qwen4-max" };
++    const omp_row = cat.find(omp_choice) orelse return error.MissingOmpModel;
++    try t.expect(go_qwen.sameDeployment(omp_row));
++    try t.expectEqualStrings("oh-my-pi", runtimeName(omp_row.choice.runtime));
+ 
+     // Even with identical display/model tail ("subq-savant-1.4-free"), opencode-go NEVER collides with opencode built-in free.
+-    const go_subq = g.rows.items[7];
++    const go_subq = g.rows.items[8];
+     try t.expectEqualStrings("opencode-go", go_subq.choice.provider);
+     try t.expect(!go_subq.sameDeployment(free_subq));
+     try t.expect(!free_subq.sameDeployment(go_subq));
+@@ -468,7 +472,7 @@ test "OpenCode Go merges into OpenCode when installed, keeps 5-agent sharing, an
+         if (grp.custom and b.same(grp.provider_id, "opencode-go")) {
+             found_go_custom = true;
+             try t.expectEqualStrings("OpenCode Go", grp.name);
+-            try t.expectEqual(@as(usize, 10), grp.rows.items.len);
++            try t.expectEqual(@as(usize, 12), grp.rows.items.len);
+         }
+     }
+     try t.expect(found_go_custom);
+diff --git a/gui/src/views/workbench/subagent_card.zig b/gui/src/views/workbench/subagent_card.zig
+--- a/gui/src/views/workbench/subagent_card.zig
++++ b/gui/src/views/workbench/subagent_card.zig
+@@ -34,3 +34,4 @@
+ fn runtimeFrom(e: b.p.Entry, model: []const u8) []const u8 {
++    if (e.Runtime.len > 0) return b.p.canonicalRuntimeId(e.Runtime);
+     const operation = b.p.agent_events.operation(e.Title, e.Text);
+     if (b.contains(model, "claude") or b.contains(model, "sonnet") or b.contains(model, "opus") or b.contains(model, "haiku")) return "claude";
+@@ -39,6 +40,5 @@
+     if (b.contains(model, "gemini")) return "gemini";
+     if (t.oneOf(e.Title, &.{ "agent", "task" })) return "claude";
+-    if (t.oneOf(e.Title, &.{ "codex", "agy", "dim", "pi", "opencode", "claude", "research" })) return e.Title;
+-    if (e.Runtime.len > 0) return b.p.canonicalRuntimeId(e.Runtime);
++    if (t.oneOf(e.Title, &.{ "codex", "agy", "dim", "pi", "opencode", "omp", "claude", "research" })) return e.Title;
+     return "";
+ }
+@@ -1789,4 +1789,12 @@
+ test "subagent runtime detection and inline-to-chat entry normalization preserve thinking, tools, and reply" {
+     const testing = std.testing;
++    var arena = std.heap.ArenaAllocator.init(testing.allocator);
++    defer arena.deinit();
++    for ([_][]const u8{ "", "gpt-6.2-sol", "claude-sonnet-4-6" }) |model| {
++        const args = try std.json.Stringify.valueAlloc(arena.allocator(), .{ .model = model }, .{});
++        const task = try parseSubagent(arena.allocator(), .{ .Kind = "tool", .Title = "task", .Runtime = "omp", .Text = args, .Status = "inProgress" }, true);
++        try testing.expectEqualStrings("omp", task.runtime);
++    }
++    try testing.expectEqualStrings("claude", runtimeFrom(.{ .Title = "Agent" }, ""));
+     try testing.expectEqualStrings("opencode", runtimeFrom(.{ .Title = "opencode" }, ""));
+     try testing.expectEqualStrings("claude", runtimeFrom(.{ .Title = "Agent" }, "claude-sonnet-4-6"));
+--- a/gui/src/views/workbench/chat.zig
++++ b/gui/src/views/workbench/chat.zig
+@@ -5510,6 +5510,17 @@
+     try std.testing.expectEqualStrings("queued", promotion.RunID);
+     queued.Input = "";
+     try std.testing.expectEqualStrings("steer", queuePromotionFor(&f, queued).Mode);
++    f.run.?.Runtime = "omp";
++    try std.testing.expectEqualStrings("steer", queuePromotionFor(&f, queued).Mode);
++    queued.Attachments = &.{.{ .name = "notes.txt", .mimeType = "text/plain" }};
++    try std.testing.expectEqualStrings("steer", queuePromotionFor(&f, queued).Mode);
++    queued.Attachments = null;
++    queued.Input = "change direction";
++    try std.testing.expectEqualStrings("steer", queuePromotionFor(&f, queued).Mode);
++    queued.Skills = &.{.{ .name = "review" }};
++    try std.testing.expectEqualStrings("front", queuePromotionFor(&f, queued).Mode);
++    queued.Skills = null;
++    queued.Attachments = &.{.{ .name = "a.png", .mimeType = "image/png" }};
+     f.run.?.Runtime = "opencode";
+     try std.testing.expectEqualStrings("front", queuePromotionFor(&f, queued).Mode);
+     queued.Attachments = null;
+--- a/gui/src/views/workbench/composer.zig
++++ b/gui/src/views/workbench/composer.zig
+@@ -643,3 +643,3 @@
+ pub fn supportsSteerRuntime(rt: []const u8) bool {
+-    return b.same(rt, "codex") or b.same(rt, "agy") or b.same(rt, "claude") or b.same(rt, "dim") or b.same(rt, "pi") or b.same(rt, "opencode");
++    return b.same(rt, "codex") or b.same(rt, "agy") or b.same(rt, "claude") or b.same(rt, "dim") or b.same(rt, "pi") or b.same(rt, "omp") or b.same(rt, "opencode");
+ }
+@@ -997,7 +997,7 @@
+ /// Drafts and queued messages must use the same runtime capabilities.
+ pub fn steerBlock(runtime: []const u8, attachments: bool, structured: bool) ?SteerBlock {
+     if (structured and !b.same(runtime, "codex")) return .structured;
+-    if (attachments and !(b.same(runtime, "codex") or b.same(runtime, "claude") or b.same(runtime, "pi") or b.same(runtime, "agy"))) return .attachments;
++    if (attachments and !(b.same(runtime, "codex") or b.same(runtime, "claude") or b.same(runtime, "pi") or b.same(runtime, "omp") or b.same(runtime, "agy"))) return .attachments;
+     return null;
+ }
