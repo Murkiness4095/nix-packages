@@ -957,7 +957,7 @@ index 769a930..b28ba61 100644
 +        .name = "oh-my-pi",
 +        .candidates = &.{"omp"},
 +        .env_override = "KEPHAL_OMP",
-+        .capabilities = "{\"multiProvider\":{\"State\":\"supported\",\"Reason\":\"OMP model registry and Kephal custom providers\"},\"stream\":{\"State\":\"supported\",\"Reason\":\"Pi-compatible JSONL RPC\"}}",
++        .capabilities = "{\"multiProvider\":{\"State\":\"supported\",\"Reason\":\"OMP model registry and Kephal custom providers\"},\"steer\":{\"State\":\"supported\",\"Reason\":\"Native mid-turn steer RPC command\"},\"stream\":{\"State\":\"supported\",\"Reason\":\"Pi-compatible JSONL RPC\"}}",
 +    },
      .{
          .id = "opencode",

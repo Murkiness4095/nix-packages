@@ -793,15 +793,66 @@ index fb8584f..e0de37a 100644
      }
      try t.expect(found_go_custom);
 diff --git a/gui/src/views/workbench/subagent_card.zig b/gui/src/views/workbench/subagent_card.zig
-index 4b7f27f..9f33595 100644
 --- a/gui/src/views/workbench/subagent_card.zig
 +++ b/gui/src/views/workbench/subagent_card.zig
-@@ -38,7 +38,7 @@ fn runtimeFrom(e: b.p.Entry, model: []const u8) []const u8 {
-     if (t.nameIs(operation, "invoke_subagent")) return "agy";
+@@ -34,3 +34,4 @@
+ fn runtimeFrom(e: b.p.Entry, model: []const u8) []const u8 {
++    if (e.Runtime.len > 0) return b.p.canonicalRuntimeId(e.Runtime);
+     const operation = b.p.agent_events.operation(e.Title, e.Text);
+     if (b.contains(model, "claude") or b.contains(model, "sonnet") or b.contains(model, "opus") or b.contains(model, "haiku")) return "claude";
+@@ -39,6 +40,5 @@
      if (b.contains(model, "gemini")) return "gemini";
      if (t.oneOf(e.Title, &.{ "agent", "task" })) return "claude";
 -    if (t.oneOf(e.Title, &.{ "codex", "agy", "dim", "pi", "opencode", "claude", "research" })) return e.Title;
+-    if (e.Runtime.len > 0) return b.p.canonicalRuntimeId(e.Runtime);
 +    if (t.oneOf(e.Title, &.{ "codex", "agy", "dim", "pi", "opencode", "omp", "claude", "research" })) return e.Title;
-     if (e.Runtime.len > 0) return b.p.canonicalRuntimeId(e.Runtime);
      return "";
+ }
+@@ -1789,4 +1789,12 @@
+ test "subagent runtime detection and inline-to-chat entry normalization preserve thinking, tools, and reply" {
+     const testing = std.testing;
++    var arena = std.heap.ArenaAllocator.init(testing.allocator);
++    defer arena.deinit();
++    for ([_][]const u8{ "", "gpt-6.2-sol", "claude-sonnet-4-6" }) |model| {
++        const args = try std.json.Stringify.valueAlloc(arena.allocator(), .{ .model = model }, .{});
++        const task = try parseSubagent(arena.allocator(), .{ .Kind = "tool", .Title = "task", .Runtime = "omp", .Text = args, .Status = "inProgress" }, true);
++        try testing.expectEqualStrings("omp", task.runtime);
++    }
++    try testing.expectEqualStrings("claude", runtimeFrom(.{ .Title = "Agent" }, ""));
+     try testing.expectEqualStrings("opencode", runtimeFrom(.{ .Title = "opencode" }, ""));
+     try testing.expectEqualStrings("claude", runtimeFrom(.{ .Title = "Agent" }, "claude-sonnet-4-6"));
+--- a/gui/src/views/workbench/chat.zig
++++ b/gui/src/views/workbench/chat.zig
+@@ -5510,6 +5510,17 @@
+     try std.testing.expectEqualStrings("queued", promotion.RunID);
+     queued.Input = "";
+     try std.testing.expectEqualStrings("steer", queuePromotionFor(&f, queued).Mode);
++    f.run.?.Runtime = "omp";
++    try std.testing.expectEqualStrings("steer", queuePromotionFor(&f, queued).Mode);
++    queued.Attachments = &.{.{ .name = "notes.txt", .mimeType = "text/plain" }};
++    try std.testing.expectEqualStrings("steer", queuePromotionFor(&f, queued).Mode);
++    queued.Attachments = null;
++    queued.Input = "change direction";
++    try std.testing.expectEqualStrings("steer", queuePromotionFor(&f, queued).Mode);
++    queued.Skills = &.{.{ .name = "review" }};
++    try std.testing.expectEqualStrings("front", queuePromotionFor(&f, queued).Mode);
++    queued.Skills = null;
++    queued.Attachments = &.{.{ .name = "a.png", .mimeType = "image/png" }};
+     f.run.?.Runtime = "opencode";
+     try std.testing.expectEqualStrings("front", queuePromotionFor(&f, queued).Mode);
+     queued.Attachments = null;
+--- a/gui/src/views/workbench/composer.zig
++++ b/gui/src/views/workbench/composer.zig
+@@ -643,3 +643,3 @@
+ pub fn supportsSteerRuntime(rt: []const u8) bool {
+-    return b.same(rt, "codex") or b.same(rt, "agy") or b.same(rt, "claude") or b.same(rt, "dim") or b.same(rt, "pi") or b.same(rt, "opencode");
++    return b.same(rt, "codex") or b.same(rt, "agy") or b.same(rt, "claude") or b.same(rt, "dim") or b.same(rt, "pi") or b.same(rt, "omp") or b.same(rt, "opencode");
+ }
+@@ -997,7 +997,7 @@
+ /// Drafts and queued messages must use the same runtime capabilities.
+ pub fn steerBlock(runtime: []const u8, attachments: bool, structured: bool) ?SteerBlock {
+     if (structured and !b.same(runtime, "codex")) return .structured;
+-    if (attachments and !(b.same(runtime, "codex") or b.same(runtime, "claude") or b.same(runtime, "pi") or b.same(runtime, "agy"))) return .attachments;
++    if (attachments and !(b.same(runtime, "codex") or b.same(runtime, "claude") or b.same(runtime, "pi") or b.same(runtime, "omp") or b.same(runtime, "agy"))) return .attachments;
+     return null;
  }
