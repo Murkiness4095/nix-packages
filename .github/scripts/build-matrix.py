@@ -30,7 +30,8 @@ PUBLIC_EXCLUSIONS = {name for name, data in PACKAGES.items() if not data.get("pu
 NIXPAK_BUILDS = set(NIXPAK)
 # Large source builds also use the per-repository GitHub Actions cache to keep
 # CI fast. They are still published to Cachix for device substitution.
-LARGE_CACHE_BUILDS = {"denial", "kephal", "onekey-wallet"}
+LARGE_CACHE_BUILDS = {"denial", "onekey-wallet"}
+LOCAL_ONLY_BUILDS = {"kephal"}
 RELATED_BUILDS = {
     name: {*data.get("relatedBuilds", []), *data.get("dataOutputs", [])}
     for name, data in PACKAGES.items()
@@ -75,6 +76,10 @@ def plan(exports, requested, systems=None):
             raise ValueError(f"Unknown build targets: {', '.join(unknown)}")
     else:
         selected = EXPECTED.keys() - PUBLIC_EXCLUSIONS
+    selected -= LOCAL_ONLY_BUILDS
+    if not selected:
+        return {"include": []}
+
     rows = []
     for system in systems:
         runner = RUNNERS[system]
