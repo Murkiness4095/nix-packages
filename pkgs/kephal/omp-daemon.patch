@@ -695,8 +695,8 @@ index e98cc2b..995c916 100644
 +        return .{ .account = try @import("omp_auth.zig").probe(a, cli_path, &env, @max(timeout_ms, 5000), cancel) };
 +    }
      if (std.mem.eql(u8, runtime_id, "opencode")) {
+         if (!allow_cli or cli_path.len == 0) return .{};
          var env = try buildRuntimeEnvAlloc(a, base_env, settings, runtime_id, &.{});
-         defer env.deinit();
 @@ -3024,6 +3030,9 @@ pub const RuntimeAuthManager = struct {
          output: std.ArrayList(u8) = .empty,
          session: ?*pty_mod.PtySession = null,
@@ -1355,15 +1355,15 @@ index 769a930..b28ba61 100644
              } else if (self.spec.models_argv.len > 0) {
                  self.out = probeListModelsJsonAlloc(self.a, self.spec, self.path, self.env, self.data_dir, self.timeout_ms, self.cancel) catch &.{};
              }
-@@ -2576,7 +2641,7 @@ fn probeRuntimeAlloc(
-     const want_models = probe_auth_cli and (std.mem.eql(u8, spec.id, "agy") or
+@@ -2596,7 +2661,7 @@ fn probeRuntimeAlloc(
+     const want_models = probe_auth_cli and (is_agy or
          std.mem.eql(u8, spec.id, "codex") or
          std.mem.eql(u8, spec.id, "claude") or
 -        std.mem.eql(u8, spec.id, "pi") or
 +        pi.isRpcRuntime(spec.id) or
          spec.models_argv.len > 0);
-     const latest_th = if (probe_network) std.Thread.spawn(shared.worker_thread, LatestJob.run, .{&latest_job}) catch null else null;
-     // Dim reads one local file. Its path depends on the verified CLI channel.
+     defer latest_job.out.deinit(a);
+     defer auth_job.out.deinit(a);
 @@ -3132,7 +3197,7 @@ pub fn availableAgentsJsonAlloc(a: Allocator, catalog: []const u8) ![]u8 {
      defer parsed.deinit();
      var ids: std.ArrayList([]const u8) = .empty;

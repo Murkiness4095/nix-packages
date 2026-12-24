@@ -7,8 +7,8 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-22";
-  rev = "3883babea3b9edc0cff37a94980abdea78b058e4";
+  version = "0-unstable-2026-12-24";
+  rev = "9a4040285887d089d0bd7554df18fff40d1cc212";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-CHuDpkLwaj23kwe8YG//TI7haiTVCBi47Bm/SUUJteM=";
+    hash = "sha256-FlrNk6T6x59C5YygDTvwxCd0m7LTuXnFzwM2v5uUMwc=";
   };
 
   # Match the CEF 158 runtime bundled by upstream's Linux release package.
@@ -363,7 +363,6 @@ let
     pname = "kephal-gui";
     inherit version src;
     patches = [
-      ./steer-queued-attachments.patch
       ./zui-path.patch
       ./omp-gui.patch
     ];

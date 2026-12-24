@@ -1,8 +1,8 @@
 --- a/gui/build.zig.zon
 +++ b/gui/build.zig.zon
-@@ -6,9 +6,6 @@
-     .dependencies = .{
+@@ -7,9 +7,6 @@
          .shared = .{ .path = "../shared" },
+         .third_party = .{ .path = "../third_party" },
 -        .zui = .{
 -            .url = "https://github.com/bintis/zui/releases/download/v0.1.2/zui-0.1.2.tar.gz",
 -            .hash = "zui-0.1.2-lz4cWg_xBgDAeL_AJpaTCToS5zYT9FDR2eWo7lykMZAq",
