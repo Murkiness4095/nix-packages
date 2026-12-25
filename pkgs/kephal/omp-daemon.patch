@@ -1446,7 +1446,7 @@ index 5d7ed67..46a734d 100644
      defer a.free(pool_key);
  
      var reused_warm = false;
-@@ -4885,14 +4892,13 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
+@@ -4885,14 +4892,21 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
                  break :blk warm;
              }
          }
@@ -1460,6 +1460,14 @@ index 5d7ed67..46a734d 100644
 -            try env.put("PI_CODING_AGENT_DIR", r.agent_dir);
 -        }
 +        if (pi_route) |r| try r.applyEnv(spec.runtime, &env);
++        if (daemon.self_exe.len > 0 and daemon.data_dir.len > 0) {
++            var grant_raw: [32]u8 = undefined;
++            try io.randomSecure(&grant_raw);
++            const grant = std.fmt.bytesToHex(grant_raw, .lower);
++            try reg.pi.applyWorkspaceMcpGrant(&env, &grant, spec.thread_id);
++        } else {
++            try reg.pi.applyWorkspaceMcpGrant(&env, "", "");
++        }
  
          const launch = try warm_pool.resolvePiDirectLaunchAlloc(a, io, exe, &env);
          defer launch.deinit(a);
@@ -1574,7 +1582,7 @@ new file mode 100644
 index 0000000..f2a4b0a
 --- /dev/null
 +++ b/daemon/src/runtime/omp_auth.zig
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,149 @@
 +//! OMP's native provider catalogue and account RPC. Credentials stay in OMP.
 +const std = @import("std");
 +const auth = @import("auth.zig");
@@ -1643,23 +1651,11 @@ index 0000000..f2a4b0a
 +    return if (field == .array) field.array.items else error.OmpAuthResponseInvalid;
 +}
 +
-+fn showProvider(id: []const u8, connected: bool) bool {
-+    // The device flow shares credentials with the browser-based Codex entry.
-+    if (std.mem.eql(u8, id, "openai-codex-device")) return false;
-+    if (connected) return true;
-+    for (auth.pi_builtin_oauth_providers) |spec| {
-+        const omp_id = if (std.mem.eql(u8, spec.id, "xai")) "xai-oauth" else if (std.mem.eql(u8, spec.id, "kimi-coding")) "kimi-code" else spec.id;
-+        if (std.mem.eql(u8, id, omp_id)) return true;
-+    }
-+    return false;
-+}
-+
 +fn appendProvider(a: Allocator, entries: *std.ArrayList(auth.OAuthProviderStatus), provider: std.json.Value, account: ?std.json.Value, live: bool) !void {
 +    const id = str(provider, "id");
 +    const name = str(provider, "name");
 +    if (id.len == 0 or name.len == 0) return;
 +    const connected = boolField(provider, "authenticated");
-+    if (!showProvider(id, connected)) return;
 +    var entry: auth.OAuthProviderStatus = .{ .connected = connected };
 +    errdefer entry.deinit(a);
 +    entry.id = try a.dupe(u8, id);
@@ -1740,10 +1736,24 @@ diff --git a/daemon/src/runtime/pi.zig b/daemon/src/runtime/pi.zig
 index dbee883..eac1a0b 100644
 --- a/daemon/src/runtime/pi.zig
 +++ b/daemon/src/runtime/pi.zig
-@@ -9,6 +9,45 @@ const Allocator = std.mem.Allocator;
+@@ -9,6 +9,73 @@
  
  pub const runtime_id = "pi";
  
++pub fn applyWorkspaceMcpGrant(env: *std.process.Environ.Map, grant: []const u8, thread_id: []const u8) !void {
++    if (grant.len == 0) {
++        _ = env.swapRemove("KEPHAL_WORKSPACE_TOKEN");
++        _ = env.swapRemove("KEPHAL_THREAD_ID");
++        return;
++    }
++    try env.put("KEPHAL_WORKSPACE_TOKEN", grant);
++    if (thread_id.len > 0) {
++        try env.put("KEPHAL_THREAD_ID", thread_id);
++    } else {
++        _ = env.swapRemove("KEPHAL_THREAD_ID");
++    }
++}
++
 +pub fn isRpcRuntime(id: []const u8) bool {
 +    return std.mem.eql(u8, id, runtime_id) or std.mem.eql(u8, id, "omp");
 +}
@@ -1760,8 +1770,7 @@ index dbee883..eac1a0b 100644
 +pub fn liveArgs(id: []const u8, permission_mode: []const u8) []const []const u8 {
 +    if (std.mem.eql(u8, id, "omp")) {
 +        const base = [_][]const u8{ "--mode", "rpc", "--no-title", "--approval-mode" };
-+        // Keep a direct auto-approve override so OMP cannot fall back to profile defaults.
-+        if (std.mem.eql(u8, permission_mode, "full-access")) return &(base ++ [_][]const u8{ "yolo", "--auto-approve" });
++        if (std.mem.eql(u8, permission_mode, "full-access")) return &(base ++ [_][]const u8{"yolo"});
 +        if (std.mem.eql(u8, permission_mode, "auto-accept-edits")) return &(base ++ [_][]const u8{"write"});
 +        return &(base ++ [_][]const u8{"always-ask"});
 +    }
@@ -1773,7 +1782,7 @@ index dbee883..eac1a0b 100644
 +    const safe = liveArgs("omp", "approval-required");
 +    const full = liveArgs("omp", "full-access");
 +    try t.expectEqualStrings("always-ask", safe[safe.len - 1]);
-+    try t.expectEqualStrings("--auto-approve", full[full.len - 1]);
++    try t.expectEqualStrings("yolo", full[full.len - 1]);
 +    var disabled = false;
 +    for (safe) |arg| disabled = disabled or std.mem.eql(u8, arg, "--no-extensions");
 +    try t.expect(!disabled);
@@ -1781,6 +1790,21 @@ index dbee883..eac1a0b 100644
 +    disabled = false;
 +    for (pi_args) |arg| disabled = disabled or std.mem.eql(u8, arg, "--no-extensions");
 +    try t.expect(disabled);
++}
++
++test "Pi RPC child receives and clears its Kephal MCP session grant" {
++    const a = std.testing.allocator;
++    const grant = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
++    var env = std.process.Environ.Map.init(a);
++    defer env.deinit();
++    try env.put("KEPHAL_WORKSPACE_TOKEN", "stale-token");
++    try env.put("KEPHAL_THREAD_ID", "stale-thread");
++    try applyWorkspaceMcpGrant(&env, grant, "thread-1");
++    try std.testing.expectEqualStrings(grant, env.get("KEPHAL_WORKSPACE_TOKEN").?);
++    try std.testing.expectEqualStrings("thread-1", env.get("KEPHAL_THREAD_ID").?);
++    try applyWorkspaceMcpGrant(&env, "", "");
++    try std.testing.expect(env.get("KEPHAL_WORKSPACE_TOKEN") == null);
++    try std.testing.expect(env.get("KEPHAL_THREAD_ID") == null);
 +}
 +
  pub const PiImageInput = struct {
@@ -1842,7 +1866,7 @@ index 77b28ef..32fb43b 100644
 +        const command = p.value.object.get("command_line").?.string;
 +        const arg = try std.fmt.allocPrint(a, "--approval-mode {s}", .{case.approval});
 +        defer a.free(arg);
-+        try t.expect(std.mem.indexOf(u8, command, arg) != null);
++        try t.expect(std.mem.endsWith(u8, command, arg));
 +    }
 +}
 +
@@ -2017,3 +2041,23 @@ index 4504e21..8844d09 100644
          \\UPDATE runs
          \\SET data = CAST(
          \\      CASE
+diff --git a/daemon/src/runtime/executor.zig b/daemon/src/runtime/executor.zig
+--- a/daemon/src/runtime/executor.zig
++++ b/daemon/src/runtime/executor.zig
+@@ -1474,5 +1474,4 @@ pub fn appendComputerUseContextAlloc(
+     if (!has_computer_mcp or !computer_use_enabled or !driver_installed) return null;
+     if (!isInteractiveRole(role)) return null;
+     if (std.mem.eql(u8, permission_mode, "plan")) return null;
+-    if (std.ascii.eqlIgnoreCase(runtime, "pi")) return null;
+     if (warm_pool.markComputerUseHintSent(thread_id, runtime)) return null;
+@@ -7409,6 +7408,8 @@
+-    // Skipped when disabled, driver missing, subagent, plan mode, or pi runtime.
++    // Skipped when disabled, driver missing, subagent, or plan mode.
+     try std.testing.expectEqual(@as(?[]u8, null), try appendComputerUseContextAlloc(a, "codex", "", "full-access", "cua-hint-t2", true, false, true, "hi"));
+     try std.testing.expectEqual(@as(?[]u8, null), try appendComputerUseContextAlloc(a, "codex", "", "full-access", "cua-hint-t3", true, true, false, "hi"));
+     try std.testing.expectEqual(@as(?[]u8, null), try appendComputerUseContextAlloc(a, "claude", "subagent", "full-access", "cua-hint-t4", true, true, true, "hi"));
+     try std.testing.expectEqual(@as(?[]u8, null), try appendComputerUseContextAlloc(a, "claude", "", "plan", "cua-hint-t5", true, true, true, "hi"));
+-    try std.testing.expectEqual(@as(?[]u8, null), try appendComputerUseContextAlloc(a, "pi", "", "full-access", "cua-hint-t6", true, true, true, "hi"));
++    const pi_hint = (try appendComputerUseContextAlloc(a, "pi", "", "full-access", "cua-hint-t6", true, true, true, "hi")).?;
++    defer a.free(pi_hint);
++    try std.testing.expect(std.mem.indexOf(u8, pi_hint, "<kephal_computer_use>") != null);
