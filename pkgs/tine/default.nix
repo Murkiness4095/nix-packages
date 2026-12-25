@@ -85,6 +85,7 @@ lib.optionalAttrs
           ++ lib.optionals isDarwin [
             pkgs.apple-sdk
             pkgs.openssl
+            pkgs.zstd
           ];
 
         # libappindicator-sys dlopens the tray library, so it never shows up
