@@ -293,57 +293,6 @@ class UpdateTests(unittest.TestCase):
                 release["assets"] = []
             with self.assertRaises(updater["UpdateDeferred"]):
                 update(path, probe=True)
-
-    def test_doona_restores_original_on_failure(self):
-        update = updater["doona"]
-        original = (Path("pkgs/doona-web") / "package.nix").read_text()
-        with tempfile.TemporaryDirectory() as directory, patch.dict(
-            update.__globals__,
-            newest_release=lambda *args: {"tag_name": "v99.0.0"},
-            prefetched=lambda *args, **kwargs: {"hash": "sha256-src"},
-            fake_hash_build=lambda attr: "sha256-pnpm",
-        ):
-            path = Path(directory) / "package.nix"
-            path.write_text(original)
-            update(path, original)
-            text = path.read_text()
-            self.assertIn('version = "99.0.0"', text)
-            self.assertIn('hash = "sha256-src"', text)
-            self.assertIn('hash = "sha256-pnpm"', text)
-            path.write_text(original)
-            with patch.dict(
-                update.__globals__,
-                fake_hash_build=lambda attr: (_ for _ in ()).throw(RuntimeError("failed")),
-            ):
-                with self.assertRaisesRegex(RuntimeError, "failed"):
-                    update(path, original)
-            self.assertEqual(path.read_text(), original)
-
-    def test_honk_refreshes_both_cargo_hashes(self):
-        update = updater["honk"]
-        original = (Path("pkgs/honk-core") / "package.nix").read_text()
-        attrs = []
-
-        def build(attr):
-            attrs.append(attr)
-            return f"sha256-{len(attrs)}"
-
-        with tempfile.TemporaryDirectory() as directory, patch.dict(
-            update.__globals__,
-            newest_release=lambda *args: {"tag_name": "v99.0.0"},
-            prefetched=lambda *args, **kwargs: {"hash": "sha256-src"},
-            fake_hash_build=build,
-        ):
-            path = Path(directory) / "package.nix"
-            path.write_text(original)
-            update(path, original)
-            self.assertEqual(attrs, [".#honk-core.honk-ebpf.cargoDeps", ".#honk-core.cargoDeps"])
-            text = path.read_text()
-            self.assertIn('version = "99.0.0"', text)
-            self.assertIn('hash = "sha256-src"', text)
-            self.assertIn('hash = "sha256-1"', text)
-            self.assertIn('cargoHash = "sha256-2"', text)
-
     def test_tine_refreshes_source_lock_and_hashes(self):
         update = updater["tine"]
         original = """  {

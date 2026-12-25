@@ -1,0 +1,16 @@
+diff --git a/src-tauri/src/graph.rs b/src-tauri/src/graph.rs
+--- a/src-tauri/src/graph.rs
++++ b/src-tauri/src/graph.rs
+@@ -216,5 +216,11 @@ fn open_graph_for_load(
+             approved_external_assets: approved_assets.map(std::path::PathBuf::from),
+             watch,
+-            launch_checkpoint: app_data.map(|dir| launch_checkpoint_path(dir, Path::new(root))),
++            // The affected Linux 0.9.3 graph opens with its saved session when
++            // this cache is skipped. Keep checkpoint behavior unchanged on macOS.
++            launch_checkpoint: if cfg!(target_os = "linux") {
++                None
++            } else {
++                app_data.map(|dir| launch_checkpoint_path(dir, Path::new(root)))
++            },
+         },
+     )
