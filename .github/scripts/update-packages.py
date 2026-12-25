@@ -20,10 +20,8 @@ def targets():
         "dengshell",
         "denial",
         "dimcode",
-        "doona-web",
         "flclash",
         "helium",
-        "honk-core",
         "librewolf",
         "libreoffice",
         "onekey-wallet",
@@ -79,14 +77,6 @@ def main(package, probe=False):
         if package == "flclash":
             path = pkg_dir / "package.nix"
             flclash(path, path.read_text(), probe)
-            return
-        if package == "doona-web":
-            path = pkg_dir / "package.nix"
-            doona(path, path.read_text(), probe)
-            return
-        if package == "honk-core":
-            path = pkg_dir / "package.nix"
-            honk(path, path.read_text(), probe)
             return
         path = pkg_dir / "default.nix"
         text = path.read_text()

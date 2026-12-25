@@ -30,17 +30,16 @@ published to the binary cache without rebuilding against your nixpkgs:
 ```nix
 {
   nixpkgs.overlays = [ inputs.nix-packages.overlays.default ];
-  imports = [ inputs.nix-packages.nixosModules.honk-core ];
+  imports = [ inputs.nix-packages.nixosModules.flclash ];
 }
 ```
 
 The package set is also available as `inputs.nix-packages.overlays.default`,
 `inputs.nix-packages.lib` and `inputs.nix-packages.packageMetadata`.
 
-Platform support is declared per package: `honk-core`, `doona-web` and the
-`dae` / `honk-core` NixOS modules are Linux-only, and `denial` plus its
-`programs.denial` NixOS module are currently x86_64-linux only. `sing-box-app`
-ships the Electron desktop client on Linux and the SFM app on macOS.
+Platform support is declared per package: the `programs.denial` NixOS module is
+currently x86_64-linux only. `sing-box-app` ships the Electron desktop client on
+Linux and the SFM app on macOS.
 
 ## Contributing
 

@@ -425,66 +425,6 @@ def update_thorium(path, probe=False):
     )
 
 
-def doona(path, text, probe=False):
-    repo = "Zakkaus/doona"
-    release = newest_release(
-        repo, r"v\d+\.\d+\.\d+(?:-[A-Za-z]+\.\d+)?", lambda tag: prerelease_key(tag[1:])
-    )
-    version = release["tag_name"][1:]
-    if prerelease_key(version) <= prerelease_key(read_field(text, "version")):
-        return
-    require_update(probe)
-    original = text
-    text = field(text, "version", version)
-    text = replace(
-        text,
-        r'(src = fetchFromGitHub \{[\s\S]*?hash = ")[^"]+(")',
-        prefetched(f"https://github.com/{repo}/archive/v{version}.tar.gz", unpack=True)["hash"],
-    )
-    fake = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-    pnpm_pattern = r'(pnpmDeps = fetchPnpmDeps \{[\s\S]*?hash = ")[^"]+(")'
-    text = replace(text, pnpm_pattern, fake)
-    try:
-        path.write_text(text)
-        text = replace(text, pnpm_pattern, fake_hash_build(".#doona-web.pnpmDeps"))
-        path.write_text(text)
-    except BaseException:
-        path.write_text(original)
-        raise
-
-
-def honk(path, text, probe=False):
-    repo = "daeuniverse/honk"
-    release = newest_release(
-        repo, r"v\d+\.\d+\.\d+(?:[.-][A-Za-z]+[.-]\d+)?", lambda tag: prerelease_key(tag[1:])
-    )
-    version = release["tag_name"][1:]
-    if prerelease_key(version) <= prerelease_key(read_field(text, "version")):
-        return
-    require_update(probe)
-    original = text
-    text = field(text, "version", version)
-    text = replace(
-        text,
-        r'(src = fetchFromGitHub \{[\s\S]*?hash = ")[^"]+(")',
-        prefetched(f"https://github.com/{repo}/archive/v{version}.tar.gz", unpack=True)["hash"],
-    )
-    fake = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-    ebpf_pattern = r'(cargoDeps = rustPlatform\.fetchCargoVendor \{[\s\S]*?hash = ")[^"]+(")'
-    cargo_pattern = r'(\n  cargoHash = ")[^"]+(")'
-    text = replace(text, ebpf_pattern, fake)
-    text = replace(text, cargo_pattern, fake)
-    try:
-        path.write_text(text)
-        text = replace(text, ebpf_pattern, fake_hash_build(".#honk-core.honk-ebpf.cargoDeps"))
-        path.write_text(text)
-        text = replace(text, cargo_pattern, fake_hash_build(".#honk-core.cargoDeps"))
-        path.write_text(text)
-    except BaseException:
-        path.write_text(original)
-        raise
-
-
 def tine(text, probe=False):
     repo = "martinkoutecky/tine"
     release = latest(repo)

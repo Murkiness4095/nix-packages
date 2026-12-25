@@ -51,15 +51,6 @@
     checkLauncher = true;
   };
 
-  doona-web = {
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-    ];
-    updates = "custom";
-    mainProgram = false;
-  };
-
   flclash = {
     platforms = [
       "x86_64-linux"
@@ -77,14 +68,6 @@
     updates = "custom";
     checkLauncher = true;
     linuxDesktop = "helium";
-  };
-
-  honk-core = {
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-    ];
-    updates = "custom";
   };
 
   hyprism = {

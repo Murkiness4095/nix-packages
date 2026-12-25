@@ -6,37 +6,6 @@
 }:
 let
   cases = {
-    dae = {
-      system = "x86_64-linux";
-      option = [
-        "services"
-        "dae"
-      ];
-      options = {
-        doona.secret = "0123456789abcdef";
-        doona.openFirewall = true;
-        initialConfigFiles."dns.dae".text = "dns { }";
-      };
-      extraCheck =
-        config: evaluate:
-        let
-          readOnly = evaluate {
-            enable = true;
-            doona.enable = true;
-          };
-        in
-        builtins.elem 9527 config.networking.firewall.allowedTCPPorts
-        && lib.hasInfix "secret: '0123456789abcdef'" config.environment.etc."dae/api.dae".text
-        && lib.hasInfix "config_write: true" config.environment.etc."dae/api.dae".text
-        && !(lib.hasInfix "config_write" readOnly.environment.etc."dae/api.dae".text)
-        && lib.any (rule: lib.hasPrefix "C /etc/dae/config.d/dns.dae" rule) config.systemd.tmpfiles.rules
-        && lib.any (
-          rule: lib.hasPrefix "C /etc/dae/config.d/routing.dae" rule
-        ) config.systemd.tmpfiles.rules
-        && lib.hasInfix "-c /etc/dae/config.dae" (
-          lib.concatStrings config.systemd.services.dae.serviceConfig.ExecStart
-        );
-    };
     denial = {
       system = "x86_64-linux";
       option = [
@@ -67,21 +36,6 @@ let
         && tun.programs.flclash.owner == "tester"
         && tun.systemd.services.flclash-helper.serviceConfig.Group == "users"
         && builtins.elem "FlClash" tun.networking.firewall.trustedInterfaces;
-    };
-    honk-core = {
-      system = "x86_64-linux";
-      option = [
-        "services"
-        "honk-core"
-      ];
-      extraCheck =
-        config: _:
-        let
-          generated = config.environment.etc."honk/config.d/10-nix.dae".text;
-        in
-        builtins.elem "nfnetlink_queue" config.boot.kernelModules
-        && lib.hasInfix "native_api" generated
-        && lib.hasInfix "ui:" generated;
     };
     sing-box-app = {
       system = "x86_64-linux";
