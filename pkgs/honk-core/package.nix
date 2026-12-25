@@ -2,6 +2,7 @@
   lib,
   stdenv,
   rustPlatform,
+  llvmPackages,
   cargo,
   rustc,
   rustLibVendorSrc,
@@ -61,6 +62,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
       cargo
       rustc
       bpf-linker
+      llvmPackages.llvm
     ];
 
     # `-Z build-std` compiles core under <sysroot>/lib/rustlib/src/rust/library,

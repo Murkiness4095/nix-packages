@@ -5,11 +5,11 @@ index 5dbaf27..ae108ad 100755
 @@ -60,1 +60,1 @@ build() {
 -        cargo "+$channel" build --release -Zbuild-std=core --target bpfel-unknown-none "$@"
 +        cargo build --release -Zbuild-std=core --target bpfel-unknown-none "$@"
-@@ -68,2 +68,2 @@ build() {
+@@ -68,3 +68,1 @@ build() {
 -            sysroot=$(rustc "+$channel" --print sysroot)
 -            host=$(rustc "+$channel" --print host-tuple)
-+            sysroot=$(rustc --print sysroot)
-+            host=$(rustc --print host-tuple)
+-            "$sysroot/lib/rustlib/$host/bin/llvm-objcopy" --strip-debug "$raw/$name" "$staged"
++            llvm-objcopy --strip-debug "$raw/$name" "$staged"
 diff --git a/crates/honk-outbound/src/proxy/shadowsocks/gro.rs b/crates/honk-outbound/src/proxy/shadowsocks/gro.rs
 index 921a17b..912e71f 100644
 --- a/crates/honk-outbound/src/proxy/shadowsocks/gro.rs
