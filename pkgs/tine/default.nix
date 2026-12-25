@@ -17,7 +17,12 @@ lib.optionalAttrs
     packages.tine =
       let
         version = "0.9.3";
-        srcHash = "sha256-d9MapqjCmiDL2gKcSUo+LLCyPGHvkuZyR61df7qXfSY=";
+        # CI observes different fetchFromGitHub hashes on Linux and macOS.
+        srcHash =
+          if isDarwin then
+            "sha256-mk08YHa9tEntSZeo/o1qaVPRqulZUHJwpRJtIJP4s6U="
+          else
+            "sha256-d9MapqjCmiDL2gKcSUo+LLCyPGHvkuZyR61df7qXfSY=";
         npmDepsHash = "sha256-LhRtpv8ZDXbsbUhDh6PqgUDy3VFaBa9OdcWLx0yL580=";
       in
       pkgs.rustPlatform.buildRustPackage (finalAttrs: {
