@@ -583,7 +583,7 @@ index 8a5b2cf..1d2daab 100644
      const multi_has_expired = multi_oauth and account.hasExpiredOAuthProvider();
      const supports_oauth_card = rt.Available and !multi_oauth and (rt.Account != null or rt.Quota != null or m.equal(key, "codex") or m.equal(key, "claude") or m.equal(key, "agy") or m.equal(key, "dim"));
      const is_default_rt = m.equal(s.data.selected_model.provider, key);
-@@ -1026,6 +1121,11 @@ fn agents"}(p: *Pane) !void {
+@@ -1026,6 +1121,11 @@ fn agents(p: *Pane) !void {
              const btn = rect(right_edge - 112, btn_y, 112, 28);
              _ = try l.accentButton(c, m.keyed(id("runtime.busy"), key), btn, label, null, false);
              right_edge = btn.x - 8;
@@ -595,7 +595,7 @@ index 8a5b2cf..1d2daab 100644
          } else if (!rt.Available) {
              const inst_lbl = s.local("Install", "安装");
              const inst_w = @min(96, try l.buttonWidth(c, inst_lbl, .download));
-@@ -1277,12 +1341,15 @@ fn agents"}(p: *Pane) !void {
+@@ -1277,12 +1341,15 @@ fn agents(p: *Pane) !void {
          try p.endSection();
      }
  
