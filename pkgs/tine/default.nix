@@ -68,25 +68,22 @@ lib.optionalAttrs
         ]
         ++ lib.optionals isDarwin [ pkgs.darwin.autoSignDarwinBinariesHook ];
 
-        buildInputs =
-          lib.optionals isLinux [
-            pkgs.dbus
-            pkgs.glib-networking
-            pkgs.gtk3
-            pkgs.libayatana-appindicator
-            pkgs.libgit2
-            pkgs.librsvg
-            pkgs.libsoup_3
-            pkgs.openssl
-            pkgs.webkitgtk_4_1
-            pkgs.zlib
-            pkgs.zstd
-          ]
-          ++ lib.optionals isDarwin [
-            pkgs.apple-sdk
-            pkgs.openssl
-            pkgs.zstd
-          ];
+        buildInputs = [
+          pkgs.libgit2
+          pkgs.openssl
+          pkgs.zlib
+          pkgs.zstd
+        ]
+        ++ lib.optionals isLinux [
+          pkgs.dbus
+          pkgs.glib-networking
+          pkgs.gtk3
+          pkgs.libayatana-appindicator
+          pkgs.librsvg
+          pkgs.libsoup_3
+          pkgs.webkitgtk_4_1
+        ]
+        ++ lib.optionals isDarwin [ pkgs.apple-sdk ];
 
         # libappindicator-sys dlopens the tray library, so it never shows up
         # as a NEEDED entry; keep it in the closure and on the RPATH.
