@@ -1582,7 +1582,7 @@ new file mode 100644
 index 0000000..f2a4b0a
 --- /dev/null
 +++ b/daemon/src/runtime/omp_auth.zig
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,161 @@
 +//! OMP's native provider catalogue and account RPC. Credentials stay in OMP.
 +const std = @import("std");
 +const auth = @import("auth.zig");
@@ -1651,11 +1651,23 @@ index 0000000..f2a4b0a
 +    return if (field == .array) field.array.items else error.OmpAuthResponseInvalid;
 +}
 +
++fn showProvider(id: []const u8, connected: bool) bool {
++    // The device flow shares credentials with the browser-based Codex entry.
++    if (std.mem.eql(u8, id, "openai-codex-device")) return false;
++    if (connected) return true;
++    for (auth.pi_builtin_oauth_providers) |spec| {
++        const omp_id = if (std.mem.eql(u8, spec.id, "xai")) "xai-oauth" else if (std.mem.eql(u8, spec.id, "kimi-coding")) "kimi-code" else spec.id;
++        if (std.mem.eql(u8, id, omp_id)) return true;
++    }
++    return false;
++}
++
 +fn appendProvider(a: Allocator, entries: *std.ArrayList(auth.OAuthProviderStatus), provider: std.json.Value, account: ?std.json.Value, live: bool) !void {
 +    const id = str(provider, "id");
 +    const name = str(provider, "name");
 +    if (id.len == 0 or name.len == 0) return;
 +    const connected = boolField(provider, "authenticated");
++    if (!showProvider(id, connected)) return;
 +    var entry: auth.OAuthProviderStatus = .{ .connected = connected };
 +    errdefer entry.deinit(a);
 +    entry.id = try a.dupe(u8, id);
@@ -1736,7 +1748,7 @@ diff --git a/daemon/src/runtime/pi.zig b/daemon/src/runtime/pi.zig
 index dbee883..eac1a0b 100644
 --- a/daemon/src/runtime/pi.zig
 +++ b/daemon/src/runtime/pi.zig
-@@ -9,6 +9,73 @@
+@@ -9,6 +9,74 @@
  
  pub const runtime_id = "pi";
  
@@ -1770,7 +1782,8 @@ index dbee883..eac1a0b 100644
 +pub fn liveArgs(id: []const u8, permission_mode: []const u8) []const []const u8 {
 +    if (std.mem.eql(u8, id, "omp")) {
 +        const base = [_][]const u8{ "--mode", "rpc", "--no-title", "--approval-mode" };
-+        if (std.mem.eql(u8, permission_mode, "full-access")) return &(base ++ [_][]const u8{"yolo"});
++        // Keep a direct auto-approve override so OMP cannot fall back to profile defaults.
++        if (std.mem.eql(u8, permission_mode, "full-access")) return &(base ++ [_][]const u8{ "yolo", "--auto-approve" });
 +        if (std.mem.eql(u8, permission_mode, "auto-accept-edits")) return &(base ++ [_][]const u8{"write"});
 +        return &(base ++ [_][]const u8{"always-ask"});
 +    }
@@ -1782,7 +1795,7 @@ index dbee883..eac1a0b 100644
 +    const safe = liveArgs("omp", "approval-required");
 +    const full = liveArgs("omp", "full-access");
 +    try t.expectEqualStrings("always-ask", safe[safe.len - 1]);
-+    try t.expectEqualStrings("yolo", full[full.len - 1]);
++    try t.expectEqualStrings("--auto-approve", full[full.len - 1]);
 +    var disabled = false;
 +    for (safe) |arg| disabled = disabled or std.mem.eql(u8, arg, "--no-extensions");
 +    try t.expect(!disabled);
@@ -1866,7 +1879,7 @@ index 77b28ef..32fb43b 100644
 +        const command = p.value.object.get("command_line").?.string;
 +        const arg = try std.fmt.allocPrint(a, "--approval-mode {s}", .{case.approval});
 +        defer a.free(arg);
-+        try t.expect(std.mem.endsWith(u8, command, arg));
++        try t.expect(std.mem.indexOf(u8, command, arg) != null);
 +    }
 +}
 +
