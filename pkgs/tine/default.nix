@@ -39,7 +39,11 @@ lib.optionalAttrs
         };
 
         # Close to tray: https://github.com/martinkoutecky/tine/issues/1103
-        patches = [ ./close-to-tray.patch ];
+        patches = [
+          ./close-to-tray.patch
+          ./graph-load-stack.patch
+          ./linux-launch-checkpoint.patch
+        ];
 
         npmDeps = pkgs.fetchNpmDeps {
           inherit (finalAttrs) src;

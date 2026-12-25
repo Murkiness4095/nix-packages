@@ -1,0 +1,13 @@
+diff --git a/src/App.tsx b/src/App.tsx
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -712,5 +712,7 @@ export function App() {
+       // No graph configured (fresh install), or it failed to open. Fall through to
+       // the onboarding Welcome screen instead of leaving a blank app; don't toast
+       // on first run (the empty/`""` path legitimately has no graph yet).
+-      dbg(`graph load failed: ${String(e)}`);
++      const detail = e instanceof Error && e.stack ? e.stack : String(e);
++      // TINE_DEBUG is opt-in; the stack identifies the failing startup callsite.
++      dbg(`graph load failed: ${detail}`);
+       if (graphPath) setStartupOpenFailure({ path: graphPath, message: String(e) });
+     } finally {
