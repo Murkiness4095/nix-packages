@@ -17,7 +17,7 @@ lib.optionalAttrs
     packages.tine =
       let
         version = "0.9.3";
-        srcHash = "sha256-d9MapqjCmiDL2gKcSUo+LLCyPGHvkuZyR61df7qXfSY=";
+        srcHash = "sha256-mk08YHa9tEntSZeo/o1qaVPRqulZUHJwpRJtIJP4s6U=";
         npmDepsHash = "sha256-LhRtpv8ZDXbsbUhDh6PqgUDy3VFaBa9OdcWLx0yL580=";
       in
       pkgs.rustPlatform.buildRustPackage (finalAttrs: {
