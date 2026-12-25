@@ -479,7 +479,7 @@ index 8a5b2cf..1d2daab 100644
          else if (is_expired)
              m.fallback(op.status_message, s.local("Expired — sign in again", "登录已失效，请重新登录"))
          else if (is_connected)
-@@ -543,33 +607,40 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
+@@ -543,33 +607,41 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
          else
              s.local("Not connected", "未连接");
  
@@ -529,6 +529,7 @@ index 8a5b2cf..1d2daab 100644
 +    if (is_omp) {
 +        try list_pane.finish();
 +        p.y += list_h;
++        list_pane.restore();
 +    }
      p.y += 4;
      try p.endSection();
