@@ -1,0 +1,34 @@
+diff --git a/ci/ebpf-objects.sh b/ci/ebpf-objects.sh
+index 5dbaf27..ae108ad 100755
+--- a/ci/ebpf-objects.sh
++++ b/ci/ebpf-objects.sh
+@@ -60,1 +60,1 @@ build() {
+-        cargo "+$channel" build --release -Zbuild-std=core --target bpfel-unknown-none "$@"
++        cargo build --release -Zbuild-std=core --target bpfel-unknown-none "$@"
+@@ -68,2 +68,2 @@ build() {
+-            sysroot=$(rustc "+$channel" --print sysroot)
+-            host=$(rustc "+$channel" --print host-tuple)
++            sysroot=$(rustc --print sysroot)
++            host=$(rustc --print host-tuple)
+diff --git a/crates/honk-outbound/src/proxy/shadowsocks/gro.rs b/crates/honk-outbound/src/proxy/shadowsocks/gro.rs
+index 921a17b..912e71f 100644
+--- a/crates/honk-outbound/src/proxy/shadowsocks/gro.rs
++++ b/crates/honk-outbound/src/proxy/shadowsocks/gro.rs
+@@ -11,7 +11,16 @@ use std::task::Poll;
+-#[derive(Default)]
+ pub(super) struct Receiver {
+     queue: OnceLock<Option<Mutex<Queue>>>,
+     full: AtomicBool,
+     tuned: Once,
+ }
+ 
++impl Default for Receiver {
++    fn default() -> Self {
++        Self {
++            queue: OnceLock::new(),
++            full: AtomicBool::new(false),
++            tuned: Once::new(),
++        }
++    }
++}
++

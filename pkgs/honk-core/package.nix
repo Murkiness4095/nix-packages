@@ -37,6 +37,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
     pname = "honk-ebpf";
     inherit (finalAttrs) version src;
 
+    patches = [ ./beta8-nix.patch ];
+
     __structuredAttrs = true;
     strictDeps = true;
     # The output is an eBPF object: strip/patchelf/audit-tmpdir must not touch
@@ -89,9 +91,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     buildPhase = ''
       runHook preBuild
 
-      pushd crates/honk-ebpf
-      cargo build --offline --release -Zbuild-std=core --target bpfel-unknown-none
-      popd
+      ci/ebpf-objects.sh build packet-ebpf
 
       runHook postBuild
     '';
@@ -102,7 +102,9 @@ rustPlatform.buildRustPackage (finalAttrs: {
       runHook preCheck
 
       # aya refuses objects without .BTF ("no BTF parsed for object")
-      readelf -S crates/honk-ebpf/target/bpfel-unknown-none/release/honk-ebpf | grep -q '\.BTF'
+      for object in honk-host honk-tun; do
+        readelf -S "crates/honk-ebpf/target/bpfel-unknown-none/release/prebuilt/$object" | grep -q '\.BTF'
+      done
 
       runHook postCheck
     '';
@@ -110,13 +112,19 @@ rustPlatform.buildRustPackage (finalAttrs: {
     installPhase = ''
       runHook preInstall
 
-      install -Dm444 crates/honk-ebpf/target/bpfel-unknown-none/release/honk-ebpf $out/honk-ebpf
+      mkdir -p "$out/prebuilt"
+      for object in honk-host honk-tun; do
+        install -m444 "crates/honk-ebpf/target/bpfel-unknown-none/release/prebuilt/$object" "$out/prebuilt/$object"
+        install -m444 "crates/honk-ebpf/target/bpfel-unknown-none/release/prebuilt/$object.receipt" "$out/prebuilt/$object.receipt"
+      done
 
       runHook postInstall
     '';
   });
 
   cargoHash = "sha256-LFdWmwWBvBlq3RrqCp/R4qTNNVhezofB0cGT3cudzwA=";
+
+  patches = [ ./beta8-nix.patch ];
 
   __structuredAttrs = true;
   strictDeps = true;
@@ -171,17 +179,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   # boring-sys reaches cmake through cmake-rs, which forwards this to `cmake -G`.
   env.CMAKE_GENERATOR = "Ninja";
-
-  preBuild = ''
-    # honk-core's build.rs embeds the eBPF object and rejects one that is stale
-    # or not stamped with the toolchain pin of crates/honk-ebpf.
-    objDir=crates/honk-ebpf/target/bpfel-unknown-none/release
-    mkdir -p $objDir
-    cp ${finalAttrs.honk-ebpf}/honk-ebpf $objDir/honk-ebpf
-    channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' crates/honk-ebpf/rust-toolchain.toml)
-    printf %s "$channel" > $objDir/honk-ebpf.toolchain
-    touch $objDir/honk-ebpf $objDir/honk-ebpf.toolchain
-  '';
+  env.HONK_EBPF_PREBUILT_DIR = "${finalAttrs.honk-ebpf}/prebuilt";
 
   # Installed as honk-core.service — the name doona's restart notice uses.
   # The NixOS module consumes it through systemd.packages.
