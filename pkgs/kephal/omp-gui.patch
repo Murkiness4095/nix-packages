@@ -354,12 +354,35 @@ index 8a5b2cf..1d2daab 100644
      return switch (idx) {
          0 => s.local("Follows CLI default policy without auto-approval.", "遵循 CLI 默认策略，不自动批准操作。"),
          1 => s.local("Auto-approves file edits; other actions follow policy.", "自动批准文件编辑，其他操作遵循默认策略。"),
-@@ -470,25 +477,47 @@ const default_opencode_oauth_providers = blk: {
-     break :blk list;
- };
- 
+diff --git a/gui/src/views/settings/mod.zig b/gui/src/views/settings/mod.zig
+--- a/gui/src/views/settings/mod.zig
++++ b/gui/src/views/settings/mod.zig
+@@ -570,4 +570,5 @@ pub const SettingsState = struct {
+     provider_scroll: Scroll = .{},
++    omp_accounts_scroll: Scroll = .{},
+     model_scroll: Scroll = .{},
+     font_picker_open: ?u64 = null,
+     font_picker_scroll: Scroll = .{},
+
+diff --git a/gui/src/views/settings/tabs_general.zig b/gui/src/views/settings/tabs_general.zig
+index 8a5b2cf..1d2daab 100644
+--- a/gui/src/views/settings/tabs_general.zig
++++ b/gui/src/views/settings/tabs_general.zig
+@@ -473,22 +480,64 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.AccountInfo, auth_job: ?m.protocol.AuthJob) !void {
 +fn hasProviderAccounts(key: m.Str) bool {
 +    return m.equal(key, "pi") or m.equal(key, "opencode") or m.equal(key, "omp");
++}
++
++fn ompVisibleRows(count: usize, cols: usize) usize {
++    return (@min(count, 10) + cols - 1) / cols;
++}
++
++test "OMP account viewport shows at most ten providers" {
++    const t = std.testing;
++    try t.expectEqual(@as(usize, 10), ompVisibleRows(10, 1));
++    try t.expectEqual(@as(usize, 5), ompVisibleRows(10, 2));
++    try t.expectEqual(@as(usize, 4), ompVisibleRows(7, 2));
++    try t.expectEqual(@as(usize, 0), ompVisibleRows(0, 2));
 +}
 +
  fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.AccountInfo, auth_job: ?m.protocol.AuthJob) !void {
@@ -397,17 +420,28 @@ index 8a5b2cf..1d2daab 100644
  
 -    const cols: usize = if (p.body.w >= 480) 2 else 1;
 +    const cols: usize = if (p.body.w >= (if (is_omp) @as(f32, 740) else 480)) 2 else 1;
++    const visible_rows = if (is_omp) ompVisibleRows(providers.len, cols) else 0;
++    const list_h = if (visible_rows > 0) l.num(visible_rows) * 60 + 8 else 0;
++    var omp_pane: Pane = undefined;
++    var list_pane: *Pane = p;
++    if (is_omp) {
++        omp_pane = try Pane.begin(f, rect(p.body.x, p.y, p.body.w, list_h), p.body.w, id("omp.accounts.scroll"), &s.omp_accounts_scroll);
++        list_pane = &omp_pane;
++    }
      var row_r: w.Rect = undefined;
--    for (providers, 0..) |op, idx| {
 +    var matched: usize = 0;
+-    for (providers, 0..) |op, idx| {
 +    for (providers) |op| {
 +        if (query.len > 0 and std.ascii.findIgnoreCase(op.name, query) == null and std.ascii.findIgnoreCase(op.id, query) == null) continue;
 +        const idx = matched;
 +        matched += 1;
-         if (idx % cols == 0) row_r = p.spacedRow(52, 8);
-         const cell = l.column(row_r, idx % cols, cols, 10);
-         if (cell.intersect(p.view).isEmpty()) continue;
-@@ -497,6 +526,9 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
+-        if (idx % cols == 0) row_r = p.spacedRow(52, 8);
++        if (idx % cols == 0) row_r = list_pane.spacedRow(52, 8);
+-        const cell = l.column(row_r, idx % cols, cols, 10);
++        const cell = l.column(row_r, idx % cols, cols, 10);
+-        if (cell.intersect(p.view).isEmpty()) continue;
++        if (cell.intersect(list_pane.view).isEmpty()) continue;
+@@ -497,6 +579,9 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
          const is_expired = op.isExpired();
          const is_connected = op.isUsable();
          const is_env = is_connected and std.ascii.eqlIgnoreCase(op.auth_type, "env");
@@ -417,7 +451,7 @@ index 8a5b2cf..1d2daab 100644
          const border_col = if (is_busy)
              ui.theme.withAlpha(pal.accent, 0.45)
          else if (is_expired)
-@@ -515,6 +547,8 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
+@@ -515,6 +600,8 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
              (if (active_is_logout) s.local("Signing out…", "退出中…") else s.local("Signing in…", "登录中…"))
          else if (is_env)
              "ENV"
@@ -426,7 +460,7 @@ index 8a5b2cf..1d2daab 100644
          else if (is_expired)
              s.local("Re-login", "重新登录")
          else if (is_connected)
-@@ -527,10 +561,16 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
+@@ -527,10 +614,16 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
          const tx = ci.x + 14;
          const tw = @max(40, btn_r.x - tx - 8);
          const title = m.fallback(op.name, oauthDisplayName(key, op.id));
@@ -445,7 +479,7 @@ index 8a5b2cf..1d2daab 100644
          else if (is_expired)
              m.fallback(op.status_message, s.local("Expired — sign in again", "登录已失效，请重新登录"))
          else if (is_connected)
-@@ -543,33 +583,36 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
+@@ -543,33 +607,40 @@ fn oauthAccountsCard(p: *Pane, key: m.Str, available: bool, account: m.protocol.
          else
              s.local("Not connected", "未连接");
  
@@ -491,11 +525,15 @@ index 8a5b2cf..1d2daab 100644
              }
          }
      }
-+    if (matched == 0) try p.note(s.local("No matching providers.", "没有匹配的供应商。"));
++    if (matched == 0) try list_pane.note(s.local("No matching providers.", "没有匹配的供应商。"));
++    if (is_omp) {
++        try list_pane.finish();
++        p.y += list_h;
++    }
      p.y += 4;
      try p.endSection();
  }
-@@ -590,10 +633,8 @@ fn authFlowCard(p: *Pane, key: m.Str, job: m.protocol.AuthJob) !void {
+@@ -590,10 +661,8 @@ fn authFlowCard(p: *Pane, key: m.Str, job: m.protocol.AuthJob) !void {
          s.local("Failed", "失败")
      else
          m.fallback(job.state, s.local("Pending", "等待中"));
@@ -504,11 +542,11 @@ index 8a5b2cf..1d2daab 100644
 -    else
 -        s.local("Interactive OAuth", "交互式 OAuth 登录");
 +    const title = if (m.equal(key, "omp")) s.local("OMP account", "OMP 账号") else s.local("Interactive OAuth", "交互式 OAuth 登录");
-+    const title_lbl = if (job.provider.len > 0) try f.fmt("{s} · {s}", .{ title, oauthDisplayName(key, job.provider) }) else title;
++    const title_lbl = if (job.provider.len > 0) try f.fmt("{s} · {s}", .{ title, if (m.equal(key, "omp")) job.provider else oauthDisplayName(key, job.provider) }) else title;
  
      const message = if (failed and m.equal(job.message, "Could not sync the Codex login. Check file permissions and retry."))
          s.local(job.message, "无法同步 Codex 登录状态。请检查文件权限后重试。")
-@@ -631,14 +672,15 @@ fn authFlowCard(p: *Pane, key: m.Str, job: m.protocol.AuthJob) !void {
+@@ -631,14 +700,15 @@ fn authFlowCard(p: *Pane, key: m.Str, job: m.protocol.AuthJob) !void {
              }
          }
      }
@@ -526,7 +564,7 @@ index 8a5b2cf..1d2daab 100644
                  .font = .{ .px = 12.5 },
              });
              const trimmed = std.mem.trim(u8, draft.text(), " \t\r\n");
-@@ -922,7 +964,7 @@ fn agents(p: *Pane) !void {
+@@ -922,7 +1017,7 @@ fn agents(p: *Pane) !void {
  
          const detail = tile.inset(.{ .left = 42, .right = 8 });
          const card_acct = rt.Account orelse m.protocol.AccountInfo{};
@@ -535,7 +573,7 @@ index 8a5b2cf..1d2daab 100644
          const card_expired = rt.Available and (card_acct.isExpired() or (card_is_multi and card_acct.hasExpiredOAuthProvider()));
          // Top-right status indicator: expired dot, circled up-arrow badge when update available, else status dot
          const show_upd = rt.Available and rt.UpdateAvailable and !job_running and !card_expired;
-@@ -976,7 +1018,7 @@ fn agents(p: *Pane) !void {
+@@ -976,7 +1071,7 @@ fn agents(p: *Pane) !void {
      const account = rt.Account orelse m.protocol.AccountInfo{};
      const expired = account.isExpired();
      const logged = account.isUsable();
@@ -544,7 +582,7 @@ index 8a5b2cf..1d2daab 100644
      const multi_has_expired = multi_oauth and account.hasExpiredOAuthProvider();
      const supports_oauth_card = rt.Available and !multi_oauth and (rt.Account != null or rt.Quota != null or m.equal(key, "codex") or m.equal(key, "claude") or m.equal(key, "agy") or m.equal(key, "dim"));
      const is_default_rt = m.equal(s.data.selected_model.provider, key);
-@@ -1026,6 +1068,11 @@ fn agents(p: *Pane) !void {
+@@ -1026,6 +1121,11 @@ fn agents"}(p: *Pane) !void {
              const btn = rect(right_edge - 112, btn_y, 112, 28);
              _ = try l.accentButton(c, m.keyed(id("runtime.busy"), key), btn, label, null, false);
              right_edge = btn.x - 8;
@@ -556,7 +594,7 @@ index 8a5b2cf..1d2daab 100644
          } else if (!rt.Available) {
              const inst_lbl = s.local("Install", "安装");
              const inst_w = @min(96, try l.buttonWidth(c, inst_lbl, .download));
-@@ -1277,12 +1324,15 @@ fn agents(p: *Pane) !void {
+@@ -1277,12 +1341,15 @@ fn agents"}(p: *Pane) !void {
          try p.endSection();
      }
  
