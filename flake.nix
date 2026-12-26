@@ -17,7 +17,7 @@
       inputs.nixpkgs-lib.follows = "nixpkgs";
     };
     nixpak = {
-      url = "github:nixpak/nixpak/96ed60e76e8f78fffc5a3e9db1309a92f72c1615";
+      url = "github:nixpak/nixpak/b85d3406420f79b4b41e964da0fca48b6a2bd90e";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
