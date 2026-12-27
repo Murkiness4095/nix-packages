@@ -7,8 +7,8 @@
   ...
 }:
 let
-  version = "0-unstable-2026-12-24";
-  rev = "9a4040285887d089d0bd7554df18fff40d1cc212";
+  version = "0-unstable-2026-12-27";
+  rev = "b0a63807524f66c05fa6cdc116b5b0a668c7687e";
   platforms = [
     "x86_64-linux"
     "aarch64-linux"
@@ -21,7 +21,7 @@ let
     owner = "Viking602";
     repo = "Kephal";
     inherit rev;
-    hash = "sha256-FlrNk6T6x59C5YygDTvwxCd0m7LTuXnFzwM2v5uUMwc=";
+    hash = "sha256-I4C3QsUACfUu3CKovF1WaqlWzPYyI6kpxmXvWrl43vM=";
   };
 
   # Match the CEF 158 runtime bundled by upstream's Linux release package.
@@ -293,15 +293,7 @@ let
   daemon = pkgs.stdenv.mkDerivation {
     pname = "kephal-daemon";
     inherit version src;
-    patches = [
-      ./anthropic-bridge-protocol.patch
-      ./omp-daemon.patch
-      ./omp-retry.patch
-      ./auto-effort.patch
-      ./history-usage.patch
-      ./queued-run-recovery.patch
-      ./watchdog-tool-end.patch
-    ];
+    patches = [ ./compat.patch ];
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
 
@@ -367,11 +359,7 @@ let
   gui = pkgs.stdenv.mkDerivation {
     pname = "kephal-gui";
     inherit version src;
-    patches = [
-      ./zui-path.patch
-      ./omp-gui.patch
-      ./auto-effort.patch
-    ];
+    patches = [ ./compat.patch ];
 
     nativeBuildInputs = guiNativeBuildInputs ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = guiBuildInputs;
