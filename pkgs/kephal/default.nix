@@ -296,6 +296,7 @@ let
     patches = [
       ./anthropic-bridge-protocol.patch
       ./omp-daemon.patch
+      ./omp-retry.patch
       ./auto-effort.patch
       ./history-usage.patch
       ./queued-run-recovery.patch
