@@ -1,0 +1,15 @@
+--- a/daemon/src/runtime/executor.zig
++++ b/daemon/src/runtime/executor.zig
+@@ -773,8 +773,10 @@
+                 if (ev.exit_code) |ec| gop.value_ptr.exit_code = ec;
+                 const is_done = ev.kind == .tool_end;
+                 if (is_done) gop.value_ptr.done = true;
+-                if (!gop.found_existing) {
+-                    if (self.watchdog) |wd| wd.noteWorkingEvent();
++                if (self.watchdog) |wd| {
++                    // A completed tool hands the turn back to the model. Do not leave the
++                    // watchdog in `assistant_reply` while the next model request is in flight.
++                    if (!gop.found_existing or is_done) wd.noteWorkingEvent();
+                 }
+                 self.syncWatchdogOpenTools();
+ 

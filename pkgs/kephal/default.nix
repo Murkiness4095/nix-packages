@@ -300,6 +300,7 @@ let
       ./auto-effort.patch
       ./history-usage.patch
       ./queued-run-recovery.patch
+      ./watchdog-tool-end.patch
     ];
     nativeBuildInputs = [ pkgs.zig ] ++ lib.optionals isLinux [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.curl ];
