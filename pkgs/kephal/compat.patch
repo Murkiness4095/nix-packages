@@ -1276,6 +1276,19 @@ index 0000000..c8ba169
 +    try std.testing.expectEqualStrings("xhigh", complex.level);
 +    try std.testing.expectEqualStrings("complex", complex.reason);
 +}
+diff --git a/daemon/src/runtime/core.zig b/daemon/src/runtime/core.zig
+index 521e2c0..487211d 100644
+--- a/daemon/src/runtime/core.zig
++++ b/daemon/src/runtime/core.zig
+@@ -136,6 +136,8 @@ pub const TurnEvent = struct {
+     /// True for out-of-band/background tool activity (e.g. Codex `subAgentActivity`)
+     /// that must never split an actively streaming assistant/reasoning message.
+     background: bool = false,
++    /// Marks a runtime pause that resumes work (e.g. OMP automatic retry).
++    working: bool = false,
+     /// A completed progress item is still part of the work. Preserve the
+     /// absence of a phase for providers that only report text boundaries.
+     phase: ?shared.protocol.AssistantPhase = null,
 diff --git a/daemon/src/runtime/discover.zig b/daemon/src/runtime/discover.zig
 index d164000..fb21251 100644
 --- a/daemon/src/runtime/discover.zig
@@ -1855,7 +1868,7 @@ index 9f4e3bb..e8d4293 100644
      const parsed = std.json.parseFromSlice(Probe, a, probe, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
          error.OutOfMemory => return err,
 diff --git a/daemon/src/runtime/executor.zig b/daemon/src/runtime/executor.zig
-index 2bf3fc9..35d3204 100644
+index 2bf3fc9..cfbf524 100644
 --- a/daemon/src/runtime/executor.zig
 +++ b/daemon/src/runtime/executor.zig
 @@ -72,6 +72,7 @@ pub const LiveTurnSpec = struct {
@@ -1866,7 +1879,18 @@ index 2bf3fc9..35d3204 100644
      permission_mode: []u8,
      service_tier: []u8,
      role: []u8 = &.{},
-@@ -788,8 +789,10 @@ const LiveSink = struct {
+@@ -473,7 +474,9 @@ const LiveSink = struct {
+             .stream_pause => {
+                 self.closeStreamSpan();
+                 self.flushDirtyStreaming();
+-                if (self.watchdog) |wd| wd.noteActivity();
++                if (self.watchdog) |wd| {
++                    if (ev.working) wd.noteWorkingEvent() else wd.noteActivity();
++                }
+             },
+             .text_delta => {
+                 if (ev.text.len == 0) return;
+@@ -788,8 +791,10 @@ const LiveSink = struct {
                  if (ev.exit_code) |ec| gop.value_ptr.exit_code = ec;
                  const is_done = ev.kind == .tool_end;
                  if (is_done) gop.value_ptr.done = true;
@@ -1879,7 +1903,7 @@ index 2bf3fc9..35d3204 100644
                  }
                  self.syncWatchdogOpenTools();
  
-@@ -1523,7 +1526,6 @@ pub fn appendComputerUseContextAlloc(
+@@ -1523,7 +1528,6 @@ pub fn appendComputerUseContextAlloc(
      if (!has_computer_mcp or !computer_use_enabled or !driver_installed) return null;
      if (!isInteractiveRole(role)) return null;
      if (std.mem.eql(u8, permission_mode, "plan")) return null;
@@ -1887,7 +1911,7 @@ index 2bf3fc9..35d3204 100644
      if (warm_pool.markComputerUseHintSent(thread_id, runtime)) return null;
  
      const note = if (std.ascii.eqlIgnoreCase(runtime, "agy"))
-@@ -5036,21 +5038,31 @@ fn runDimLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []c
+@@ -5036,21 +5040,31 @@ fn runDimLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []c
  fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []const u8, sink: *LiveSink) !void {
      const io = @import("../workspace/workspace.zig").sharedProcIo();
      const thinking = mapEffortToPiThinking(spec.effort);
@@ -1924,7 +1948,7 @@ index 2bf3fc9..35d3204 100644
      });
      defer a.free(pool_key);
  
-@@ -5062,12 +5074,26 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
+@@ -5062,12 +5076,26 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
                  break :blk warm;
              }
          }
@@ -1952,7 +1976,7 @@ index 2bf3fc9..35d3204 100644
  
          const launch = try warm_pool.resolvePiDirectLaunchAlloc(a, io, exe, &env);
          defer launch.deinit(a);
-@@ -5076,8 +5102,14 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
+@@ -5076,8 +5104,14 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
          defer argv.deinit(a);
          try argv.append(a, launch.exe);
          if (launch.prefix_arg) |pa| try argv.append(a, pa);
@@ -1969,7 +1993,7 @@ index 2bf3fc9..35d3204 100644
          if (pi_route) |r| try argv.appendSlice(a, &.{ "--provider", r.provider_id });
          if (eff_model.len > 0) try argv.appendSlice(a, &.{ "--model", eff_model });
          if (thinking.len > 0) try argv.appendSlice(a, &.{ "--thinking", thinking });
-@@ -5143,7 +5175,7 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
+@@ -5143,7 +5177,7 @@ fn runPiLive(a: Allocator, daemon: *Daemon, spec: *const LiveTurnSpec, exe: []co
      const stdin_f = &(entry.child.stdin orelse return error.MissingStdin);
      const stdout_f = &(entry.child.stdout orelse return error.MissingStdout);
  
@@ -1978,7 +2002,7 @@ index 2bf3fc9..35d3204 100644
      const Ctx = struct {
          a: Allocator,
          io: std.Io,
-@@ -5603,7 +5635,7 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
+@@ -5603,7 +5637,7 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
                      runAgyLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
                  } else if (std.mem.eql(u8, rt, "claude")) {
                      runClaudeLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
@@ -1987,7 +2011,7 @@ index 2bf3fc9..35d3204 100644
                      runPiLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
                  } else if (std.mem.eql(u8, rt, opencode.runtime_id)) {
                      runOpenCodeLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
-@@ -5731,6 +5763,10 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
+@@ -5731,6 +5765,10 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
                      try b.fieldString(alloc, &rf, "Kind", "agent");
                      try b.fieldString(alloc, &rf, "Runtime", runtime_name);
                      if (sp.model.len > 0) try b.fieldString(alloc, &rf, "Model", sp.model);
@@ -1998,7 +2022,7 @@ index 2bf3fc9..35d3204 100644
                      try b.fieldString(alloc, &rf, "Input", sp.prompt);
                      try b.fieldString(alloc, &rf, "ProviderID", bound_sid);
                      try b.fieldString(alloc, &rf, "WriterID", sp.writer_id);
-@@ -5892,7 +5928,7 @@ pub fn executeSubprocessTurn(
+@@ -5892,7 +5930,7 @@ pub fn executeSubprocessTurn(
                  c.runtimes.codex_rt.handleNotificationLine(line, ts, &c.codex_usage) catch {};
              } else if (std.mem.eql(u8, c.runtime_id, "claude")) {
                  c.runtimes.claude_rt.handleStreamLine(line, ts) catch {};
@@ -2007,7 +2031,7 @@ index 2bf3fc9..35d3204 100644
                  c.runtimes.pi_rt.handleEventLine(line, ts) catch {};
              } else if (std.mem.eql(u8, c.runtime_id, "agy")) {
                  if (c.acp_local) |ar| ar.handleAcpLine(line, ts) catch {};
-@@ -7519,12 +7555,14 @@ test "CUA proactive guidance, Claude allowlists, and desktop-input guard hooks"
+@@ -7519,12 +7557,14 @@ test "CUA proactive guidance, Claude allowlists, and desktop-input guard hooks"
      defer a.free(agy_after_reset);
      try std.testing.expect(std.mem.indexOf(u8, agy_after_reset, "<kephal_computer_use>") != null);
  
@@ -2250,7 +2274,7 @@ index 0000000..f2a4b0a
 +    return str(data, "signOutError").len == 0;
 +}
 diff --git a/daemon/src/runtime/pi.zig b/daemon/src/runtime/pi.zig
-index dbee883..903d78e 100644
+index dbee883..cf63140 100644
 --- a/daemon/src/runtime/pi.zig
 +++ b/daemon/src/runtime/pi.zig
 @@ -9,6 +9,74 @@ const Allocator = std.mem.Allocator;
@@ -2328,7 +2352,7 @@ index dbee883..903d78e 100644
  pub const PiImageInput = struct {
      mime_type: []const u8,
      base64_data: []const u8,
-@@ -419,8 +487,12 @@ pub const PiAdapter = struct {
+@@ -419,8 +487,18 @@ pub const PiAdapter = struct {
              if (!ok) self.setErrorMsg(getStr(obj, "finalError"));
          } else if (std.mem.eql(u8, kind, "agent_end") or std.mem.eql(u8, kind, "agent_settled")) {
              const will_retry = if (obj.get("willRetry")) |v| (v == .bool and v.bool) else false;
@@ -2336,13 +2360,19 @@ index dbee883..903d78e 100644
 +            // isTerminal/yielded=false and emits a terminal agent_end when the run ends.
 +            const non_terminal = if (obj.get("isTerminal")) |v| (v == .bool and !v.bool) else false;
 +            const not_yielded = if (obj.get("yielded")) |v| (v == .bool and !v.bool) else false;
++            if (std.mem.eql(u8, kind, "agent_end") and (will_retry or non_terminal or not_yielded)) {
++                // OMP pauses the loop for auto-retry/compaction and resumes work in
++                // the same run. Tell the executor to keep the watchdog in `working`.
++                sink.emit(.{ .kind = .stream_pause, .working = true });
++                return;
++            }
              // Older RPC versions only send agent_end.
 -            if (std.mem.eql(u8, kind, "agent_end") and (self.wait_for_settled or will_retry)) return;
-+            if (std.mem.eql(u8, kind, "agent_end") and (self.wait_for_settled or will_retry or non_terminal or not_yielded)) return;
++            if (std.mem.eql(u8, kind, "agent_end") and self.wait_for_settled) return;
              const is_err = std.mem.eql(u8, self.last_stop_reason, "error") or
                  (self.last_error_msg.len > 0 and !std.mem.eql(u8, self.last_stop_reason, "stop") and !std.mem.eql(u8, self.last_stop_reason, "toolUse"));
              if (is_err) {
-@@ -619,6 +691,44 @@ test "Pi prompts wait for settled across intermediate agent ends unless handled"
+@@ -619,6 +697,48 @@ test "Pi prompts wait for settled across intermediate agent ends unless handled"
      try std.testing.expectEqual(1, completed);
  }
  
@@ -2353,9 +2383,11 @@ index dbee883..903d78e 100644
 +
 +    var completed: usize = 0;
 +    var failed: usize = 0;
++    var working_pauses: usize = 0;
 +    const Rec = struct {
 +        completed: *usize,
 +        failed: *usize,
++        working_pauses: *usize,
 +
 +        fn sink(self: *@This()) core.TurnSink {
 +            return .{ .ctx = self, .emit_fn = emit };
@@ -2365,9 +2397,10 @@ index dbee883..903d78e 100644
 +            const self: *@This() = @ptrCast(@alignCast(ctx));
 +            if (ev.kind == .completed) self.completed.* += 1;
 +            if (ev.kind == .failed) self.failed.* += 1;
++            if (ev.kind == .stream_pause and ev.working) self.working_pauses.* += 1;
 +        }
 +    };
-+    var rec = Rec{ .completed = &completed, .failed = &failed };
++    var rec = Rec{ .completed = &completed, .failed = &failed, .working_pauses = &working_pauses };
 +    const sink = rec.sink();
 +
 +    try adapter.handleEventLine("{\"type\":\"agent_start\"}", sink);
@@ -2375,6 +2408,7 @@ index dbee883..903d78e 100644
 +    try adapter.handleEventLine("{\"type\":\"agent_end\",\"isTerminal\":false,\"yielded\":false}", sink);
 +    try std.testing.expectEqual(@as(usize, 0), failed);
 +    try std.testing.expectEqual(@as(usize, 0), completed);
++    try std.testing.expectEqual(@as(usize, 1), working_pauses);
 +
 +    // Auto-retry succeeds; the stale attempt error must not fail the terminal end.
 +    try adapter.handleEventLine("{\"type\":\"agent_start\"}", sink);
