@@ -169,10 +169,10 @@ index 9c47f1c..4919c3f 100644
      const a = t.allocator;
      var tmp = t.tmpDir(.{});
 diff --git a/daemon/src/core/actor.zig b/daemon/src/core/actor.zig
-index be2033b..f2d598a 100644
+index 898fe35..cb367ef 100644
 --- a/daemon/src/core/actor.zig
 +++ b/daemon/src/core/actor.zig
-@@ -1362,9 +1362,16 @@ pub const Daemon = struct {
+@@ -1365,9 +1365,16 @@ pub const Daemon = struct {
          const worktree_str = jsonGetStr(t_obj, "Worktree");
          const rt = jsonGetStr(t_obj, "Runtime");
          const model = jsonGetStr(t_obj, "Model");
@@ -191,7 +191,7 @@ index be2033b..f2d598a 100644
          const perm = if (bot_id.len > 0 and !std.mem.eql(u8, saved_permission, "plan")) "approval-required" else saved_permission;
          const tier = jsonGetStr(t_obj, "ServiceTier");
          const prov_id = jsonGetStr(t_obj, "ProviderID");
-@@ -1419,6 +1426,10 @@ pub const Daemon = struct {
+@@ -1422,6 +1429,10 @@ pub const Daemon = struct {
          try rrb.fieldString(a, &rf, "ThreadID", thread_id);
          try rrb.fieldString(a, &rf, "Kind", "agent");
          try rrb.fieldString(a, &rf, "Runtime", effective_rt);
@@ -202,7 +202,7 @@ index be2033b..f2d598a 100644
          if (bot_id.len > 0) try rrb.fieldString(a, &rf, "BotID", bot_id);
          if (model.len > 0) try rrb.fieldString(a, &rf, "Model", model);
          try rrb.fieldString(a, &rf, "Input", text);
-@@ -1499,6 +1510,7 @@ pub const Daemon = struct {
+@@ -1502,6 +1513,7 @@ pub const Daemon = struct {
                  .runtime = try a.dupe(u8, if (rt.len > 0) rt else "codex"),
                  .model = try a.dupe(u8, model),
                  .effort = try a.dupe(u8, effort),
@@ -210,7 +210,7 @@ index be2033b..f2d598a 100644
                  .permission_mode = try a.dupe(u8, perm),
                  .service_tier = try a.dupe(u8, tier),
                  .role = try a.dupe(u8, jsonGetStr(t_obj, "Role")),
-@@ -1893,11 +1905,13 @@ pub const Daemon = struct {
+@@ -1943,11 +1955,13 @@ pub const Daemon = struct {
          var orig_thread_json: []u8 = &.{};
          var worktree_copy: []u8 = &.{};
          var probe_copy: []u8 = &.{};
@@ -224,7 +224,7 @@ index be2033b..f2d598a 100644
              if (prompt_source.len > 0) a.free(prompt_source);
              target.deinit(a);
          }
-@@ -1947,6 +1961,7 @@ pub const Daemon = struct {
+@@ -1997,6 +2011,7 @@ pub const Daemon = struct {
              }
              if (t_wt.len > 0) worktree_copy = try a.dupe(u8, t_wt);
              probe_copy = try a.dupe(u8, self.probe_json);
@@ -232,7 +232,7 @@ index be2033b..f2d598a 100644
          }
  
          // Phase 2: Lock-free read-only `Role: "title"` inference
-@@ -1958,7 +1973,7 @@ pub const Daemon = struct {
+@@ -2008,7 +2023,7 @@ pub const Daemon = struct {
                  return .{ .codec = .json, .body = orig_thread_json };
              }
          else if (!std.mem.eql(u8, self.data_dir, ":memory:"))
@@ -241,7 +241,7 @@ index be2033b..f2d598a 100644
                  return .{ .codec = .json, .body = orig_thread_json };
              }
          else
-@@ -3510,7 +3525,8 @@ pub const Daemon = struct {
+@@ -3565,7 +3580,8 @@ pub const Daemon = struct {
              if (raw_prov.len > 0) return error.InvalidParams;
  
              const norm_perm_in = rt_preview.parseMode(raw_perm) orelse return error.InvalidParams;
@@ -251,7 +251,7 @@ index be2033b..f2d598a 100644
              const norm_tier_in = normalizeServiceTier(raw_tier) orelse return error.InvalidParams;
              const norm_ws_in = normalizeWorkspaceMode(raw_ws) orelse return error.InvalidParams;
  
-@@ -3534,7 +3550,7 @@ pub const Daemon = struct {
+@@ -3589,7 +3605,7 @@ pub const Daemon = struct {
                  const cfg_m = rt_preview.parseMode(cfg.mode) orelse "";
                  break :blk if (cfg_m.len > 0) cfg_m else "full-access";
              };
@@ -445,10 +445,10 @@ index 86a93bf..6000360 100644
      const a = std.testing.allocator;
      const io = getIo();
 diff --git a/daemon/src/main.zig b/daemon/src/main.zig
-index 9d4fa25..f7fb5d4 100644
+index 432cc56..bc18acd 100644
 --- a/daemon/src/main.zig
 +++ b/daemon/src/main.zig
-@@ -455,6 +455,7 @@ test {
+@@ -458,6 +458,7 @@ test {
      _ = mcp_bridge;
      _ = mcp_external;
      _ = cli;
@@ -480,10 +480,10 @@ index 9e2ec9c..6b5833f 100644
      // A failed probe changes nothing.
      try std.testing.expect(!try apply(ar, &s3.object, .{ .running = false, .base_url = "http://127.0.0.1:3425", .models = &found }));
 diff --git a/daemon/src/providers/providers.zig b/daemon/src/providers/providers.zig
-index 763698c..478dde7 100644
+index 7706258..29ca993 100644
 --- a/daemon/src/providers/providers.zig
 +++ b/daemon/src/providers/providers.zig
-@@ -20,7 +20,7 @@ pub const default_codex_oauth_upstream = "https://chatgpt.com/backend-api";
+@@ -22,7 +22,7 @@ pub const default_codex_oauth_upstream = "https://chatgpt.com/backend-api";
  pub const default_codex_api_upstream = "https://api.openai.com/v1";
  
  /// Canonical agents eligible for third-party custom providers: every agent except `agy`.
@@ -492,7 +492,7 @@ index 763698c..478dde7 100644
  
  /// Agents allowed to receive shared Codex OAuth sessions (never `agy`).
  pub const codex_oauth_shared_agents = [_][]const u8{ "pi", "dim", "opencode" };
-@@ -31,6 +31,7 @@ pub fn canonicalAgentId(raw: []const u8) []const u8 {
+@@ -33,6 +33,7 @@ pub fn canonicalAgentId(raw: []const u8) []const u8 {
      if (std.ascii.eqlIgnoreCase(s, "claude") or std.ascii.eqlIgnoreCase(s, "claude-code") or std.ascii.eqlIgnoreCase(s, "claude code")) return "claude";
      if (std.ascii.eqlIgnoreCase(s, "dim") or std.ascii.eqlIgnoreCase(s, "dimagent")) return "dim";
      if (std.ascii.eqlIgnoreCase(s, "pi") or std.ascii.eqlIgnoreCase(s, "pi coding agent")) return "pi";
@@ -500,7 +500,7 @@ index 763698c..478dde7 100644
      if (std.ascii.eqlIgnoreCase(s, "opencode") or std.ascii.eqlIgnoreCase(s, "opencode2") or std.ascii.eqlIgnoreCase(s, "oc")) return "opencode";
      if (std.ascii.eqlIgnoreCase(s, "agy") or std.ascii.eqlIgnoreCase(s, "antigravity")) return "agy";
      return s;
-@@ -689,12 +690,16 @@ pub const ProviderProxy = struct {
+@@ -793,12 +794,16 @@ pub const ProviderProxy = struct {
                  return;
              };
              defer resp.deinit(a);
@@ -523,9 +523,9 @@ index 763698c..478dde7 100644
              return;
          }
          // Codex Responses -> Anthropic Messages bridge (`/_kephal/codex-anthropic/{providerID}/...`)
-@@ -2195,14 +2200,33 @@ fn nextAnthropicMessageId() AnthropicMessageId {
-     return "msg_".* ++ std.fmt.bytesToHex(bytes, .lower);
- }
+@@ -2585,6 +2590,19 @@ const ChatStop = enum {
+     }
+ };
  
 +/// Surface a non-chat upstream body as a valid Anthropic error instead of
 +/// relaying arbitrary JSON with a 200 status that Claude cannot parse.
@@ -543,64 +543,36 @@ index 763698c..478dde7 100644
  fn translateChatResponseToAnthropicAlloc(a: Allocator, chat_body: []const u8) ![]u8 {
      const parsed = try std.json.parseFromSlice(std.json.Value, a, chat_body, .{});
      defer parsed.deinit();
-     if (parsed.value != .object) return error.InvalidChatBody;
+@@ -2595,9 +2613,11 @@ fn translateChatResponseToAnthropicAlloc(a: Allocator, chat_body: []const u8) ![
+     var thinking: []const u8 = "";
      var text: []const u8 = "";
-+    var model: []const u8 = "kephal";
      var tool_calls: ?[]const std.json.Value = null;
 +    var saw_message = false;
-+    if (parsed.value.object.get("model")) |m| {
-+        if (m == .string and m.string.len > 0) model = m.string;
-+    }
      if (parsed.value.object.get("choices")) |ch| if (ch == .array and ch.array.items.len > 0 and ch.array.items[0] == .object) {
+         stop = ChatStop.from(ch.array.items[0].object);
          if (ch.array.items[0].object.get("message")) |m| if (m == .object) {
 +            saw_message = true;
-             if (m.object.get("content")) |c| if (c == .string) {
-                 text = c.string;
-             };
-@@ -2211,6 +2235,7 @@ fn translateChatResponseToAnthropicAlloc(a: Allocator, chat_body: []const u8) ![
+             thinking = chatReasoning(m.object);
+             text = chatText(m.object);
+             if (m.object.get("tool_calls")) |tc| if (tc == .array and tc.array.items.len > 0) {
+@@ -2605,6 +2625,7 @@ fn translateChatResponseToAnthropicAlloc(a: Allocator, chat_body: []const u8) ![
              };
          };
      };
 +    if (!saw_message) return error.InvalidChatBody;
      var rb: shared.json_raw.RawBuilder = .{};
      errdefer rb.deinit(a);
-     const message_id = nextAnthropicMessageId();
-@@ -2250,9 +2275,11 @@ fn translateChatResponseToAnthropicAlloc(a: Allocator, chat_body: []const u8) ![
-             has_tools = true;
-         }
-     }
--    try rb.appendRaw(a, "],\"stop_reason\":");
-+    try rb.appendRaw(a, "],\"model\":");
-+    try rb.appendQuoted(a, model);
-+    try rb.appendRaw(a, ",\"stop_reason\":");
-     try rb.appendQuoted(a, if (has_tools) "tool_use" else "end_turn");
--    try rb.appendByte(a, '}');
-+    try rb.appendRaw(a, ",\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}");
-     return rb.buf.toOwnedSlice(a);
- }
+     const message_id = nextWireId("msg_");
+@@ -2698,7 +2719,7 @@ fn addChatToolCall(a: Allocator, slots: *std.ArrayList(ChatToolSlot), obj: std.j
  
-@@ -2262,9 +2289,9 @@ fn translateChatResponseToAnthropicAlloc(a: Allocator, chat_body: []const u8) ![
- /// `tool_use` content blocks.
  const ChatToAnthropicSse = struct {
      const start_prefix = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"";
 -    const start_suffix = "\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\n";
 +    const start_suffix = "\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"kephal\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\n";
  
--    fn initialEvent() [start_prefix.len + @sizeOf(AnthropicMessageId) + start_suffix.len]u8 {
-+    pub fn initialEvent() [start_prefix.len + @sizeOf(AnthropicMessageId) + start_suffix.len]u8 {
-         return start_prefix.* ++ nextAnthropicMessageId() ++ start_suffix.*;
-     }
- 
-@@ -2415,7 +2442,7 @@ const ChatToAnthropicSse = struct {
-         }
-         const stop_reason = if (self.has_tool_use) "tool_use" else "end_turn";
-         var buf: [256]u8 = undefined;
--        const msg = try std.fmt.bufPrint(&buf, "event: message_delta\ndata: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"{s}\"}},\"usage\":{{\"output_tokens\":0}}}}\n\nevent: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n", .{stop_reason});
-+        const msg = try std.fmt.bufPrint(&buf, "event: message_delta\ndata: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"{s}\",\"stop_sequence\":null}},\"usage\":{{\"output_tokens\":0}}}}\n\nevent: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n", .{stop_reason});
-         try out.appendSlice(self.a, msg);
-     }
- };
-@@ -3146,7 +3173,7 @@ pub fn claudeRouteAlloc(
+     fn initialEvent() [start_prefix.len + @sizeOf(AnthropicMessageId) + start_suffix.len]u8 {
+         return start_prefix.* ++ nextWireId("msg_") ++ start_suffix.*;
+@@ -3562,7 +3583,7 @@ pub fn claudeRouteAlloc(
      return null;
  }
  
@@ -609,7 +581,7 @@ index 763698c..478dde7 100644
  /// a third-party custom provider or shared Codex OAuth (`bridge_codex_to_pi`).
  pub const PiRoute = struct {
      agent_dir: []u8,
-@@ -3154,6 +3181,15 @@ pub const PiRoute = struct {
+@@ -3570,6 +3591,15 @@ pub const PiRoute = struct {
      upstream_model: []u8,
      fingerprint: u64 = 0,
  
@@ -625,7 +597,7 @@ index 763698c..478dde7 100644
      pub fn deinit(self: PiRoute, a: Allocator) void {
          a.free(self.agent_dir);
          a.free(self.provider_id);
-@@ -3165,29 +3201,38 @@ fn stageIsolatedPiDirAlloc(
+@@ -3581,29 +3611,38 @@ fn stageIsolatedPiDirAlloc(
      a: Allocator,
      data_dir: []const u8,
      child_env: *const std.process.Environ.Map,
@@ -678,7 +650,7 @@ index 763698c..478dde7 100644
      return dir;
  }
  
-@@ -3195,11 +3240,12 @@ pub fn piRouteAlloc(
+@@ -3611,11 +3650,12 @@ pub fn piRouteAlloc(
      a: Allocator,
      data_dir: []const u8,
      settings_json: []const u8,
@@ -692,7 +664,7 @@ index 763698c..478dde7 100644
  }
  
  pub fn piRouteWithCodexAlloc(
-@@ -3210,6 +3256,19 @@ pub fn piRouteWithCodexAlloc(
+@@ -3626,6 +3666,19 @@ pub fn piRouteWithCodexAlloc(
      session_hint: []const u8,
      child_env: ?*const std.process.Environ.Map,
      selection: codex_oauth.Selection,
@@ -712,7 +684,7 @@ index 763698c..478dde7 100644
  ) !?PiRoute {
      if (model.len == 0 or data_dir.len == 0 or std.mem.eql(u8, data_dir, ":memory:")) return null;
  
-@@ -3222,7 +3281,8 @@ pub fn piRouteWithCodexAlloc(
+@@ -3638,7 +3691,8 @@ pub fn piRouteWithCodexAlloc(
          break :blk &fallback_env.?;
      };
  
@@ -722,7 +694,7 @@ index 763698c..478dde7 100644
      if (std.json.parseFromSlice(std.json.Value, a, std.mem.trim(u8, settings_json, " \t\r\n"), .{})) |parsed_val| {
          var parsed = parsed_val;
          defer parsed.deinit();
-@@ -3230,7 +3290,7 @@ pub fn piRouteWithCodexAlloc(
+@@ -3646,7 +3700,7 @@ pub fn piRouteWithCodexAlloc(
              const root_obj = if (parsed.value.object.get("settings")) |sv| (if (sv == .object) sv.object else parsed.value.object) else parsed.value.object;
              if (root_obj.get("model_providers")) |mp_v| if (mp_v == .array) {
                  for (mp_v.array.items) |item| {
@@ -731,7 +703,7 @@ index 763698c..478dde7 100644
                      const pid = qJsonStr(item.object, "id");
                      if (!safeProviderKey(pid)) continue;
                      const api_raw = qJsonStr(item.object, "api");
-@@ -3243,10 +3303,10 @@ pub fn piRouteWithCodexAlloc(
+@@ -3659,10 +3713,10 @@ pub fn piRouteWithCodexAlloc(
                      var matched_obj: ?std.json.ObjectMap = null;
                      var matched_id: []const u8 = "";
                      for (models.array.items) |m| {
@@ -744,7 +716,7 @@ index 763698c..478dde7 100644
                              matched_obj = m.object;
                              matched_id = mid;
                              break;
-@@ -3407,7 +3467,8 @@ pub fn piRouteWithCodexAlloc(
+@@ -3823,7 +3877,8 @@ pub fn piRouteWithCodexAlloc(
                      const fp = std.hash.Wyhash.hash(0x9191c0de, rb.bytes());
                      const slug = try std.fmt.allocPrint(a, "{s}-{x}", .{ pid, fp });
                      defer a.free(slug);
@@ -754,7 +726,7 @@ index 763698c..478dde7 100644
                      return .{
                          .agent_dir = agent_dir,
                          .provider_id = pi_prov_id,
-@@ -3419,6 +3480,9 @@ pub fn piRouteWithCodexAlloc(
+@@ -3835,6 +3890,9 @@ pub fn piRouteWithCodexAlloc(
          }
      } else |_| {}
  
@@ -764,7 +736,7 @@ index 763698c..478dde7 100644
      // 2. Shared Codex OAuth bridge (ONLY Codex OAuth is allowed to be shared with other agents).
      if (selection.resolve(model)) |codex_mid| {
          if (try codexOAuthProxyEndpointAlloc(a, data_dir, settings_json, env_ptr)) |ep| {
-@@ -3453,7 +3517,7 @@ pub fn piRouteWithCodexAlloc(
+@@ -3869,7 +3927,7 @@ pub fn piRouteWithCodexAlloc(
              const fp = std.hash.Wyhash.hash(0x91c0de0a, config);
              const slug = try std.fmt.allocPrint(a, "codex-oauth-{x}", .{fp});
              defer a.free(slug);
@@ -773,7 +745,16 @@ index 763698c..478dde7 100644
              errdefer a.free(agent_dir);
              return .{
                  .agent_dir = agent_dir,
-@@ -4413,7 +4477,7 @@ test "Pi routing mirrors the selected agent directory and clears stale credentia
+@@ -5186,7 +5244,7 @@ test "provider policy: custom providers serve all agents except agy and sanitize
+     const a = std.testing.allocator;
+     const raw =
+         \\{"model_providers":[
+-        \\  {"id":"custom-all","api":"openai-completions","base_url":"https://api.example.com/v1","api_key":"sk-1","enabled":true,"agents":["codex","agy","claude","dim","pi","opencode"],"models":[{"id":"m1","enabled":true,"agents":["agy","claude"]}]}
++        \\  {"id":"custom-all","api":"openai-completions","base_url":"https://api.example.com/v1","api_key":"sk-1","enabled":true,"agents":["codex","agy","claude","dim","pi","omp","opencode"],"models":[{"id":"m1","enabled":true,"agents":["agy","claude"]}]}
+         \\]}
+     ;
+     const parsed = try std.json.parseFromSlice(std.json.Value, a, raw, .{});
+@@ -5245,7 +5303,7 @@ test "Pi routing mirrors the selected agent directory and clears stale credentia
      for ([_][]const u8{ "default", "selected", "" }, 0..) |want, step| {
          if (step == 1) try env.put("PI_CODING_AGENT_DIR", selected);
          if (step == 2) try tmp.dir.deleteFile(io, "selected pi/auth.json");
@@ -782,7 +763,7 @@ index 763698c..478dde7 100644
          defer a.free(dir);
          if (want.len == 0) {
              try t.expectError(error.FileNotFound, tmp.dir.access(io, path, .{}));
-@@ -4791,7 +4855,7 @@ test "Issue #59: OpenCode Go routes inject x-opencode-session for Claude, Codex,
+@@ -5623,7 +5681,7 @@ test "Issue #59: OpenCode Go routes inject x-opencode-session for Claude, Codex,
      defer tmp.cleanup();
      const tmp_dir = try tmp.dir.realPathFileAlloc(io, ".", a);
      defer a.free(tmp_dir);
@@ -1868,7 +1849,7 @@ index 9f4e3bb..e8d4293 100644
      const parsed = std.json.parseFromSlice(Probe, a, probe, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
          error.OutOfMemory => return err,
 diff --git a/daemon/src/runtime/executor.zig b/daemon/src/runtime/executor.zig
-index 2bf3fc9..cfbf524 100644
+index 68a1235..6250ae3 100644
 --- a/daemon/src/runtime/executor.zig
 +++ b/daemon/src/runtime/executor.zig
 @@ -72,6 +72,7 @@ pub const LiveTurnSpec = struct {
@@ -2002,7 +1983,7 @@ index 2bf3fc9..cfbf524 100644
      const Ctx = struct {
          a: Allocator,
          io: std.Io,
-@@ -5603,7 +5637,7 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
+@@ -5607,7 +5641,7 @@ fn runLiveTurnWithWatchdog(daemon: *Daemon, spec: *LiveTurnSpec, watchdog_config
                      runAgyLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
                  } else if (std.mem.eql(u8, rt, "claude")) {
                      runClaudeLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
@@ -2011,7 +1992,7 @@ index 2bf3fc9..cfbf524 100644
                      runPiLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
                  } else if (std.mem.eql(u8, rt, opencode.runtime_id)) {
                      runOpenCodeLive(a, daemon, spec, exe, &sink) catch |err| break :blk err;
-@@ -5731,6 +5765,10 @@ pub fn runLiveTurnThread(daemon: *Daemon, spec: *LiveTurnSpec) void {
+@@ -5735,6 +5769,10 @@ fn runLiveTurnWithWatchdog(daemon: *Daemon, spec: *LiveTurnSpec, watchdog_config
                      try b.fieldString(alloc, &rf, "Kind", "agent");
                      try b.fieldString(alloc, &rf, "Runtime", runtime_name);
                      if (sp.model.len > 0) try b.fieldString(alloc, &rf, "Model", sp.model);
@@ -2022,7 +2003,7 @@ index 2bf3fc9..cfbf524 100644
                      try b.fieldString(alloc, &rf, "Input", sp.prompt);
                      try b.fieldString(alloc, &rf, "ProviderID", bound_sid);
                      try b.fieldString(alloc, &rf, "WriterID", sp.writer_id);
-@@ -5892,7 +5930,7 @@ pub fn executeSubprocessTurn(
+@@ -5896,7 +5934,7 @@ pub fn executeSubprocessTurn(
                  c.runtimes.codex_rt.handleNotificationLine(line, ts, &c.codex_usage) catch {};
              } else if (std.mem.eql(u8, c.runtime_id, "claude")) {
                  c.runtimes.claude_rt.handleStreamLine(line, ts) catch {};
@@ -2031,7 +2012,7 @@ index 2bf3fc9..cfbf524 100644
                  c.runtimes.pi_rt.handleEventLine(line, ts) catch {};
              } else if (std.mem.eql(u8, c.runtime_id, "agy")) {
                  if (c.acp_local) |ar| ar.handleAcpLine(line, ts) catch {};
-@@ -7519,12 +7557,14 @@ test "CUA proactive guidance, Claude allowlists, and desktop-input guard hooks"
+@@ -7523,12 +7561,14 @@ test "CUA proactive guidance, Claude allowlists, and desktop-input guard hooks"
      defer a.free(agy_after_reset);
      try std.testing.expect(std.mem.indexOf(u8, agy_after_reset, "<kephal_computer_use>") != null);
  
@@ -2647,7 +2628,7 @@ index 8c56b36..96fa990 100644
  pub const opencode_release = "https://opencode.ai/update/api/latest/cli/opencode";
  
 diff --git a/daemon/src/store/db.zig b/daemon/src/store/db.zig
-index dabb5ce..efb7052 100644
+index dabb5ce..228e11b 100644
 --- a/daemon/src/store/db.zig
 +++ b/daemon/src/store/db.zig
 @@ -813,6 +813,22 @@ pub const Store = struct {
@@ -2768,7 +2749,7 @@ index dabb5ce..efb7052 100644
 +        defer a.free(row);
 +        try st.upsertTimelineEntry(id, "src", "r", 1, row);
 +    }
-+    const image = try st.exportHistory("src", 3);
++    const image = try st.exportHistory("src", std.math.maxInt(i64), false);
 +    defer a.free(image);
 +    var lines = try archive.decodeRangeAlloc(a, image, 0, 3);
 +    defer {
@@ -2784,7 +2765,7 @@ index dabb5ce..efb7052 100644
 +    defer arena.deinit();
 +    const copied = try @import("fork.zig").copyTimeline(&st, arena.allocator(), "src", "dst", "", .latest);
 +    try std.testing.expectEqual(2, copied.entries);
-+    const branch = try st.exportHistory("dst", 3);
++    const branch = try st.exportHistory("dst", std.math.maxInt(i64), false);
 +    defer a.free(branch);
 +}
 +
@@ -2866,10 +2847,10 @@ index 23c2942..8cf57f6 100644
  
  pub fn runtimeID(rt: proto.RuntimeInfo) Str {
 diff --git a/gui/src/app/protocol.zig b/gui/src/app/protocol.zig
-index b0ad35d..195dbfa 100644
+index 3927463..3d629da 100644
 --- a/gui/src/app/protocol.zig
 +++ b/gui/src/app/protocol.zig
-@@ -216,6 +216,8 @@ pub const Run = struct {
+@@ -218,6 +218,8 @@ pub const Run = struct {
      Runtime: String = "",
      Model: String = "",
      Input: String = "",
@@ -2878,7 +2859,7 @@ index b0ad35d..195dbfa 100644
      AskReply: ?QuestionReply = null,
      ProviderID: String = "",
      InstanceID: String = "",
-@@ -367,10 +369,11 @@ pub const RuntimeBrand = enum(u8) {
+@@ -369,10 +371,11 @@ pub const RuntimeBrand = enum(u8) {
      dim,
      pi,
      opencode,
@@ -2891,7 +2872,7 @@ index b0ad35d..195dbfa 100644
              inline for (aliases) |alias| if (std.ascii.eqlIgnoreCase(name, alias)) return @field(RuntimeBrand, aliases[0]);
          }
          return .unknown;
-@@ -387,7 +390,7 @@ pub fn canonicalRuntimeId(raw: String) String {
+@@ -389,7 +392,7 @@ pub fn canonicalRuntimeId(raw: String) String {
  }
  
  /// Canonical agents eligible for third-party custom providers: every agent except `agy`.
@@ -2900,12 +2881,25 @@ index b0ad35d..195dbfa 100644
  
  pub const isJevApi = wire.isJevApi;
  pub const isJevRunner = wire.isJevRunner;
+diff --git a/gui/src/app/quota_display.zig b/gui/src/app/quota_display.zig
+index 30b399e..90add33 100644
+--- a/gui/src/app/quota_display.zig
++++ b/gui/src/app/quota_display.zig
+@@ -4,7 +4,7 @@ const protocol = @import("protocol.zig");
+ const Provider = protocol.ProviderQuotaInfo;
+ const eql = std.ascii.eqlIgnoreCase;
+ 
+-pub const order = [_][]const u8{ "codex", "claude", "agy", "pi", "dim", "opencode" };
++pub const order = [_][]const u8{ "codex", "claude", "agy", "pi", "omp", "dim", "opencode" };
+ 
+ pub fn indices(comptime ids: anytype) [order.len]usize {
+     var result: [order.len]usize = undefined;
 diff --git a/gui/src/desktop/actions.zig b/gui/src/desktop/actions.zig
-index 9713171..bf70890 100644
+index 48525c6..d521814 100644
 --- a/gui/src/desktop/actions.zig
 +++ b/gui/src/desktop/actions.zig
-@@ -1535,7 +1535,7 @@ pub fn refreshModels(d: *D) !void {
-         }
+@@ -1620,7 +1620,7 @@ pub fn refreshModels(d: *D) !void {
+         return fetchProviderModelsEx(d, cfg, true);
      }
      // 2. If a built-in runtime is selected, force-probe that runtime directly so it gets the full upstream budget.
 -    for ([_]Str{ "codex", "agy", "claude", "dim", "pi", "opencode" }) |rid| {
@@ -2914,10 +2908,10 @@ index 9713171..bf70890 100644
              d.catalog.model_refresh_ticket = try d.submit("probe", p.ProbeParams{ .Runtime = rid, .Force = true });
              try d.rpc("settings.get", null);
 diff --git a/gui/src/desktop/desktop.zig b/gui/src/desktop/desktop.zig
-index 8d6199a..c912d9f 100644
+index 6591ae1..5975df1 100644
 --- a/gui/src/desktop/desktop.zig
 +++ b/gui/src/desktop/desktop.zig
-@@ -1042,15 +1042,16 @@ pub const Desktop = struct {
+@@ -1026,15 +1026,16 @@ pub const Desktop = struct {
              if (wb.same(pr.ID, project) and (pr.DefaultRuntime.len > 0 or pr.DefaultModel.len > 0 or pr.DefaultEffort.len > 0)) return;
          };
          const pref = &d.prefs.value;
@@ -2936,7 +2930,7 @@ index 8d6199a..c912d9f 100644
              d.changed();
          }
      }
-@@ -1411,7 +1412,7 @@ pub const Desktop = struct {
+@@ -1419,7 +1420,7 @@ pub const Desktop = struct {
  
          // Core official runtime & brand logos at rail (19px tile), header (15px tile),
          // model row (18px), and effort badge (12px) sizes.
@@ -2946,7 +2940,7 @@ index 8d6199a..c912d9f 100644
              d.c.icons.warmAgentTileBrand(rt, 15, scale, dark);
              d.c.icons.warmRuntimeBrand(rt, 12, scale, dark);
 diff --git a/gui/src/ui/effort_slider.zig b/gui/src/ui/effort_slider.zig
-index 935d015..cd1a8f7 100644
+index 1b45948..ab74207 100644
 --- a/gui/src/ui/effort_slider.zig
 +++ b/gui/src/ui/effort_slider.zig
 @@ -404,6 +404,40 @@ fn slider(c: *C, id: u64, r: Rect, o: EffortSliderOptions, ticks: []const Rect)
@@ -2990,8 +2984,8 @@ index 935d015..cd1a8f7 100644
  pub fn effortControlHeight(show_desc: bool) f32 {
      return if (show_desc) 108 else 84;
  }
-@@ -693,6 +727,20 @@ fn flowTrack(c: *C, id: u64, r: Rect, opts: FlowCapsuleOptions) !EffortSliderRes
-     return .{ .index = index, .changed = index != initial };
+@@ -820,6 +854,20 @@ test "persistent mode keeps its own colors, readable ink and a high contrast fal
+     }
  }
  
 +test "effort choices keep Auto distinct from CLI default and Persistent" {
@@ -3035,7 +3029,7 @@ index 0be7305..2882354 100644
      try testkit.expectEqualStrings("", s.tasks.thread_id);
  }
 diff --git a/gui/src/views/settings/extensions_tab.zig b/gui/src/views/settings/extensions_tab.zig
-index 649cf99..a5bc206 100644
+index 2e03c00..f47c5c7 100644
 --- a/gui/src/views/settings/extensions_tab.zig
 +++ b/gui/src/views/settings/extensions_tab.zig
 @@ -11,6 +11,7 @@ const agents = [_]struct { rid: m.Str, label: m.Str }{
@@ -3059,7 +3053,7 @@ index 649cf99..a5bc206 100644
              if (m.equal(event, supported)) return true;
          }
          return false;
-@@ -1482,8 +1483,11 @@ test "extension lens, item scope, search and host import use the visible tab" {
+@@ -1577,8 +1578,11 @@ test "extension lens, item scope, search and host import use the visible tab" {
      try View.click(a, m.keyed(skill, "pi"));
      const changed = view.last.?.extensions_save_settings.managed_skills.?[0];
      try t.expectEqualStrings("review", changed.id);
@@ -3073,10 +3067,10 @@ index 649cf99..a5bc206 100644
      try t.expect(view.state.ext_scope_menu != null);
      try a.keyDown(.escape, .{});
 diff --git a/gui/src/views/settings/mod.zig b/gui/src/views/settings/mod.zig
-index d6bec98..fc64c28 100644
+index 9b33e45..ac48398 100644
 --- a/gui/src/views/settings/mod.zig
 +++ b/gui/src/views/settings/mod.zig
-@@ -654,6 +654,7 @@ pub const SettingsState = struct {
+@@ -684,6 +684,7 @@ pub const SettingsState = struct {
      rail_scroll: Scroll = .{},
      pages: [14]Scroll = @splat(.{}),
      provider_scroll: Scroll = .{},
@@ -3085,7 +3079,7 @@ index d6bec98..fc64c28 100644
      font_picker_open: ?u64 = null,
      font_picker_scroll: Scroll = .{},
 diff --git a/gui/src/views/settings/model_picker.zig b/gui/src/views/settings/model_picker.zig
-index aadb400..e600f67 100644
+index f189b9a..ac849df 100644
 --- a/gui/src/views/settings/model_picker.zig
 +++ b/gui/src/views/settings/model_picker.zig
 @@ -182,6 +182,7 @@ pub fn runtimeName(id: Str) Str {
@@ -3096,7 +3090,7 @@ index aadb400..e600f67 100644
          .{ "opencode", "OpenCode" },
      }) |pair| {
          if (m.equal(id, pair[0])) return pair[1];
-@@ -915,7 +916,14 @@ fn paintListHoverBg(c: *w.UiContext, area: Rect) !void {
+@@ -914,7 +915,14 @@ fn paintListHoverBg(c: *w.UiContext, area: Rect) !void {
  fn selectRow(ctx: *MenuCtx, row: Row) void {
      const active = row.matches(ctx.selected, ctx.opts.scoped_runtime);
      ctx.result = row.choice();
@@ -3112,20 +3106,7 @@ index aadb400..e600f67 100644
      ctx.open = false;
      ctx.frame.c.requestFrame();
  }
-@@ -946,11 +954,7 @@ fn paintItem(c: *w.UiContext, index: usize, r: Rect) !void {
-             try c.icon(.plus, rect(row.x + 9, row.y + (row.h - 13) / 2, 13, 13), c.palette.accent);
-             const label = try std.fmt.allocPrint(c.temp(), "{s}: {s}", .{ s.local("Use custom model", "使用自定义模型"), cm.model });
-             try c.labelWeight(rect(row.x + 28, row.y, @max(0, row.w - 37), row.h), label, 12, w.numericWeight(560), c.palette.accent, false);
--            if (hit.clicked) {
--                ctx.result = .{ .provider = cm.runtime, .model = cm.model, .effort = "" };
--                ctx.open = false;
--                c.requestFrame();
--            }
-+            if (hit.clicked) selectCustom(ctx, cm.runtime, cm.model);
-         },
-         .model => |item| {
-             const row = item.row;
-@@ -1059,13 +1063,12 @@ fn paintContent(ctx: *MenuCtx, r: Rect) !void {
+@@ -1059,13 +1067,12 @@ fn paintContent(ctx: *MenuCtx, r: Rect) !void {
      }
  
      // Effort capsule slider at the bottom (only when allow_effort == true, e.g. Project Defaults).
@@ -3145,7 +3126,7 @@ index aadb400..e600f67 100644
      const mode_h = ui.effort_slider.modeHeight(levels);
      const footer_h: f32 = if (has_effort) 58 + mode_h else 6;
      const area = rect(right_x + 6, r.y + 46, @max(0, right_w - 8), @max(0, r.h - 46 - footer_h));
-@@ -1111,11 +1114,7 @@ fn paintContent(ctx: *MenuCtx, r: Rect) !void {
+@@ -1111,11 +1118,7 @@ fn paintContent(ctx: *MenuCtx, r: Rect) !void {
              if (target_idx) |ti| {
                  switch (items.items[ti]) {
                      .model => |mi| selectRow(ctx, mi.row),
@@ -3158,7 +3139,7 @@ index aadb400..e600f67 100644
                      .header => {},
                  }
              }
-@@ -1169,7 +1168,7 @@ fn paintContent(ctx: *MenuCtx, r: Rect) !void {
+@@ -1169,7 +1172,7 @@ fn paintContent(ctx: *MenuCtx, r: Rect) !void {
              .levels = levels,
              .labels = labels,
              .mode_label = s.local("Persistent mode", "持续模式"),
@@ -3168,7 +3149,7 @@ index aadb400..e600f67 100644
              .compact = true,
          });
 diff --git a/gui/src/views/settings/model_studio.zig b/gui/src/views/settings/model_studio.zig
-index 3e14ddb..8869240 100644
+index 2f13fc0..f57a731 100644
 --- a/gui/src/views/settings/model_studio.zig
 +++ b/gui/src/views/settings/model_studio.zig
 @@ -405,6 +405,7 @@ fn shortAgentName(rid: m.Str) m.Str {
@@ -3204,7 +3185,7 @@ index 3e14ddb..8869240 100644
      const acc = rt.Account orelse return true;
      if (std.ascii.eqlIgnoreCase(rid, "opencode")) {
          return rt.Available and !pcol.modelBelongsToExpiredOAuthProvider(rid, rt_model.id, acc);
-@@ -680,6 +683,7 @@ fn providerCardEx(p: *l.Pane, prov: Provider, current: u64, r: w.Rect, paint_act
+@@ -710,6 +713,7 @@ fn paintProviderCard(p: *l.Pane, row: ProviderRow, current: u64, paint_active_bg
  
      const is_pi = prov.builtin and std.ascii.eqlIgnoreCase(prov.config.id, "pi");
      const is_opencode = prov.builtin and std.ascii.eqlIgnoreCase(prov.config.id, "opencode");
@@ -3212,7 +3193,7 @@ index 3e14ddb..8869240 100644
      const is_expired = if (prov.builtin)
          (runtimeAccountExpired(prov.config.id, rt) or attached_expired)
      else
-@@ -690,7 +694,7 @@ fn providerCardEx(p: *l.Pane, prov: Provider, current: u64, r: w.Rect, paint_act
+@@ -720,7 +724,7 @@ fn paintProviderCard(p: *l.Pane, row: ProviderRow, current: u64, paint_active_bg
  
      const is_connected = if (is_expired)
          false
@@ -3221,7 +3202,7 @@ index 3e14ddb..8869240 100644
          rt.Available
      else if (prov.builtin)
          (runtimeLoggedIn(rt) or (rt.Available and rt.Account == null))
-@@ -716,7 +720,7 @@ fn providerCardEx(p: *l.Pane, prov: Provider, current: u64, r: w.Rect, paint_act
+@@ -746,7 +750,7 @@ fn paintProviderCard(p: *l.Pane, row: ProviderRow, current: u64, paint_active_bg
              break :blk s.local("Expired · Sign in again", "登录已失效，请重新登录");
          }
          if (prov.builtin) {
@@ -3230,7 +3211,7 @@ index 3e14ddb..8869240 100644
                  if (rt.Account) |acc| {
                      if (acc.isUsable()) {
                          if (acc.email.len > 0) break :blk acc.email;
-@@ -732,7 +736,7 @@ fn providerCardEx(p: *l.Pane, prov: Provider, current: u64, r: w.Rect, paint_act
+@@ -762,7 +766,7 @@ fn paintProviderCard(p: *l.Pane, row: ProviderRow, current: u64, paint_active_bg
                  break :blk try f.fmt("Go · {d} {s}", .{ count, s.local(if (count == 1) "model" else "models", "个模型") });
              }
              if (count > 0) break :blk try f.fmt("{d} {s}", .{ count, s.local(if (count == 1) "model" else "models", "个模型") });
@@ -3239,7 +3220,7 @@ index 3e14ddb..8869240 100644
                  break :blk s.local("Signed out", "未登录");
              }
              break :blk if (rt.Available) s.local("Installed", "已安装") else s.local("Not installed", "未安装");
-@@ -1277,7 +1281,10 @@ test "OpenCode Go preset binds its canonical endpoint, agents and advertised mod
+@@ -1241,7 +1245,10 @@ test "OpenCode Go preset binds its canonical endpoint, agents and advertised mod
      const cfg = try readDraftConfig(&s, c, .{ .key = key, .config = .{ .id = saved_id }, .creating = true });
      try t.expectEqualStrings("multi", cfg.api);
      try t.expectEqualStrings("https://opencode.ai/inference/go", cfg.base_url);
@@ -3251,7 +3232,7 @@ index 3e14ddb..8869240 100644
      try t.expectEqual(@as(usize, 6), cfg.models.?.len);
      const proto = try s.editor(w.childId(key, 7), "openai-responses", false);
      const url = try s.editor(w.childId(key, 1), "", false);
-@@ -2027,7 +2034,8 @@ fn editor(p: *l.Pane, prov: Provider) !pcol.ProviderConfig {
+@@ -1980,7 +1987,8 @@ fn editor(p: *l.Pane, prov: Provider) !pcol.ProviderConfig {
      return cfg;
  }
  
@@ -3261,7 +3242,7 @@ index 3e14ddb..8869240 100644
  
  fn context(f: *m.Frame, tokens: i64) !m.Str {
      if (tokens <= 0) return "";
-@@ -2062,6 +2070,7 @@ const Model = struct {
+@@ -2015,6 +2023,7 @@ const Model = struct {
      reasoning: bool,
      vision: bool,
      tools: bool,
@@ -3269,7 +3250,7 @@ index 3e14ddb..8869240 100644
      fast: bool = false,
      ultrafast: bool = false,
      is_group: bool = false,
-@@ -2082,6 +2091,7 @@ fn fromRuntime(a: std.mem.Allocator, model: pcol.ModelInfo) !Model {
+@@ -2035,6 +2044,7 @@ fn fromRuntime(a: std.mem.Allocator, model: pcol.ModelInfo) !Model {
          .reasoning = model.reasoning orelse (if (model.efforts) |list| list.len > 0 else false),
          .vision = model.input_images orelse false,
          .tools = model.tool_calling orelse false,
@@ -3277,7 +3258,7 @@ index 3e14ddb..8869240 100644
          .fast = spd.fast,
          .ultrafast = spd.ultrafast,
          .default = model.is_default,
-@@ -2767,16 +2777,17 @@ fn paintModelCardContent(p: *l.Pane, prov: Provider, item: CardModelItem, slot:
+@@ -2720,16 +2730,17 @@ fn paintModelCardContent(p: *l.Pane, prov: Provider, item: CardModelItem, slot:
          s.menu = menu_key;
          c.requestFrame();
      }
@@ -3300,7 +3281,7 @@ index 3e14ddb..8869240 100644
              try saveDefault(f, updated);
              c.requestFrame();
          }
-@@ -2784,6 +2795,13 @@ fn paintModelCardContent(p: *l.Pane, prov: Provider, item: CardModelItem, slot:
+@@ -2737,6 +2748,13 @@ fn paintModelCardContent(p: *l.Pane, prov: Provider, item: CardModelItem, slot:
      return edit_action;
  }
  
@@ -3314,7 +3295,7 @@ index 3e14ddb..8869240 100644
  fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_height: bool) !void {
      const f = p.f;
      const s = f.s;
-@@ -2949,10 +2967,8 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
+@@ -2901,10 +2919,8 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
                  m.equal(cfg.model, qualified)
              else
                  model.default;
@@ -3327,7 +3308,7 @@ index 3e14ddb..8869240 100644
              var fav = false;
              for (s.data.favorites) |v| {
                  if ((m.equal(v.provider, builtin_target) and m.equal(v.model, qualified)) or (m.equal(v.provider, prov.config.id) and m.equal(v.model, model.key))) {
-@@ -3002,10 +3018,8 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
+@@ -2954,10 +2970,8 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
                  m.equal(cfg.model, qualified)
              else
                  model.default;
@@ -3340,7 +3321,7 @@ index 3e14ddb..8869240 100644
              var fav = false;
              for (s.data.favorites) |v| {
                  if ((m.equal(v.provider, custom_target) and m.equal(v.model, qualified)) or (m.equal(v.provider, cp.config.id) and m.equal(v.model, model.key))) {
-@@ -3061,6 +3075,7 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
+@@ -3011,6 +3025,7 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
      var grid_doc_bottom: f32 = 0;
      var selected_idx: ?usize = null;
      var pressed_idx: ?usize = null;
@@ -3348,7 +3329,7 @@ index 3e14ddb..8869240 100644
  
      var idx: usize = 0;
      while (idx < visible.items.len) : (idx += cols) {
-@@ -3082,6 +3097,7 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
+@@ -3032,6 +3047,7 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
              const card_target = if (item.from_custom) custom_target else builtin_target;
              slots[mi] = try prepareModelCard(p, card_target, item, card_r, rel_r);
              if (item.selected and item.model.enabled and selected_idx == null) selected_idx = mi;
@@ -3356,7 +3337,7 @@ index 3e14ddb..8869240 100644
              if (slots[mi].can_select and slots[mi].card_in.pressed) pressed_idx = mi;
          }
      }
-@@ -3335,6 +3351,16 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
+@@ -3288,6 +3304,16 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
              c.requestFrame();
          }
      }
@@ -3373,7 +3354,7 @@ index 3e14ddb..8869240 100644
  
      if (visible.items.len == 0) {
          try p.beginSection();
-@@ -3349,7 +3375,7 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
+@@ -3302,7 +3328,7 @@ fn catalog(p: *l.Pane, prov: Provider, draft_cfg: *pcol.ProviderConfig, fill_hei
              const br = p.spacedRow(30, 6);
              if (!br.intersect(p.view).isEmpty()) {
                  if (try l.accentButton(c, m.keyed(id("studio.relogin"), prov.config.id), rect(br.x, br.y, @min(br.w, rw), 28), relogin_lbl, null, true)) {
@@ -3382,7 +3363,7 @@ index 3e14ddb..8869240 100644
                      if (is_multi) {
                          s.runtime_index = l.selected(&g.runtime_ids, prov.config.id);
                          s.show(.agents);
-@@ -3409,6 +3435,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
+@@ -3394,6 +3420,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
      const rt = prov.runtime orelse pcol.RuntimeInfo{};
      const is_pi = prov.builtin and std.ascii.eqlIgnoreCase(prov.config.id, "pi");
      const is_opencode = prov.builtin and std.ascii.eqlIgnoreCase(prov.config.id, "opencode");
@@ -3390,7 +3371,7 @@ index 3e14ddb..8869240 100644
      const acc = rt.Account orelse pcol.AccountInfo{};
      const custom_prov = prov.customProvider();
      const attached_expired = if (prov.attached_custom) |ac| pcol.providerOAuthExpired(ac, s.data.provider_oauth) else false;
-@@ -3418,7 +3445,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
+@@ -3403,7 +3430,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
          pcol.providerOAuthExpired(prov.config, s.data.provider_oauth);
      const is_connected = if (is_expired)
          false
@@ -3399,7 +3380,7 @@ index 3e14ddb..8869240 100644
          rt.Available
      else if (prov.builtin)
          (runtimeLoggedIn(rt) or (rt.Available and rt.Account == null))
-@@ -3485,7 +3512,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
+@@ -3471,7 +3498,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
              const rel_w = @min(124, try l.buttonWidth(c, rel_lbl, null));
              const rel_r = rect(actions_left - rel_w, card.y + 19, rel_w, 26);
              if (try l.accentButton(c, w.childId(prov.key, 13), rel_r, rel_lbl, null, true)) {
@@ -3408,7 +3389,7 @@ index 3e14ddb..8869240 100644
                      s.runtime_index = l.selected(&g.runtime_ids, prov.config.id);
                      s.show(.agents);
                      try f.emit(.{ .select_tab = .agents });
-@@ -3503,7 +3530,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
+@@ -3489,7 +3516,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
      const name_w = @min(avail_w, try textWidth(c, title, 13.5, .semibold));
      try c.labelWeight(rect(text_x, card.y + 12, name_w + 4, 22), title, 13.5, .semibold, pal.text, false);
  
@@ -3417,7 +3398,7 @@ index 3e14ddb..8869240 100644
      const identity = if ((is_pi or is_opencode) and rt.Available) try g.oauthSummary(acc).text(f) else "";
      var bx = text_x + name_w + 8;
      if (show_account_identity and acc.isUsable() and acc.plan.len > 0 and bx + 42 < actions_left) {
-@@ -3514,7 +3541,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
+@@ -3500,7 +3527,7 @@ fn paintProviderHero(p: *l.Pane, prov: Provider) !HeroActions {
          s.local("Some accounts expired", "部分账号失效")
      else if (is_expired)
          (if (acc.isVerificationRequired()) s.local("Verify required", "需要验证") else s.local("Expired", "登录已失效"))
@@ -3426,7 +3407,7 @@ index 3e14ddb..8869240 100644
          (if (rt.Available) s.local("Ready", "已就绪") else s.local("Not installed", "未安装"))
      else if (prov.builtin)
          (if (is_connected) s.local("Connected", "已连接") else if (rt.Available) s.local("Signed out", "未登录") else s.local("Not installed", "未安装"))
-@@ -3843,7 +3870,7 @@ fn compactProviders(p: *l.Pane) !void {
+@@ -3845,7 +3872,7 @@ fn compactProviders(p: *l.Pane) !void {
      for (g.runtime_ids, g.runtime_names) |rid, name| {
          const rt = g.runtime(&s.data, rid) orelse continue;
          const attached = if (m.equal(rid, "opencode")) mergedOpenCodeGoConfig(&s.data) else null;
@@ -3435,7 +3416,7 @@ index 3e14ddb..8869240 100644
              if (!rt.Available) continue;
          } else if (!runtimeLoggedIn(rt) and !runtimeAccountExpired(rid, rt)) continue;
          if (selected_agent.len > 0) {
-@@ -4071,14 +4098,15 @@ test "provider agent policy: only Codex OAuth shares across agents and custom pr
+@@ -4122,14 +4149,15 @@ test "provider agent policy: only Codex OAuth shares across agents and custom pr
      var s = m.SettingsState.init(t.allocator);
      defer s.deinit();
  
@@ -3453,7 +3434,7 @@ index 3e14ddb..8869240 100644
          try t.expect(hasAgent(agents, "opencode"));
          try t.expect(!hasAgent(agents, "agy"));
      }
-@@ -4104,7 +4132,7 @@ test "provider agent policy: only Codex OAuth shares across agents and custom pr
+@@ -4155,7 +4183,7 @@ test "provider agent policy: only Codex OAuth shares across agents and custom pr
      try t.expect(!hasAgent(shared, "agy"));
  
      // All non-Codex OAuth runtimes NEVER share.
@@ -3463,7 +3444,7 @@ index 3e14ddb..8869240 100644
          const res = resolveCardAgents(&s, prov, dummy_model, &buf);
          try t.expectEqual(@as(usize, 1), res.len);
 diff --git a/gui/src/views/settings/tabs_general.zig b/gui/src/views/settings/tabs_general.zig
-index 2603615..66ca5cb 100644
+index 0457bc1..6688ba6 100644
 --- a/gui/src/views/settings/tabs_general.zig
 +++ b/gui/src/views/settings/tabs_general.zig
 @@ -10,8 +10,8 @@ const rect = w.rect;
@@ -3477,7 +3458,7 @@ index 2603615..66ca5cb 100644
  pub fn runtime(data: *const m.SettingsData, name: m.Str) ?m.protocol.RuntimeInfo {
      for (data.runtimes) |rt| {
          if (m.equal(m.protocol.canonicalRuntimeId(m.fallback(rt.ID, rt.Name)), name)) return rt;
-@@ -224,17 +224,18 @@ fn shortVersion(raw: m.Str) m.Str {
+@@ -224,15 +224,16 @@ fn shortVersion(raw: m.Str) m.Str {
  fn unavailableLabel(s: *const m.SettingsState, key: m.Str, rt: m.protocol.RuntimeInfo) m.Str {
      if (m.equal(key, "opencode") and std.mem.startsWith(u8, shortVersion(rt.Version), "1."))
          return s.local("Requires v2", "需要 v2");
@@ -3494,10 +3475,7 @@ index 2603615..66ca5cb 100644
 -// Visual order on the Agent Providers tab: Codex | Claude Code | AGY | Pi | DimAgent | OpenCode
 +// Visual order on the Agent Providers tab: Codex | Claude Code | AGY | Pi | oh-my-pi | DimAgent | OpenCode
  // while preserving `runtime_ids` indices for widget IDs (`agents[0]=codex`, `agents[1]=agy`, ...).
--const agent_display_order = [_]usize{ 0, 2, 1, 4, 3, 5 };
-+const agent_display_order = [_]usize{ 0, 2, 1, 4, 6, 3, 5 };
- 
- const perm_mode_values = [_]m.Str{ "approval-required", "auto-accept-edits", "auto", "full-access" };
+ const agent_display_order = @import("app").quota_display.indices(runtime_ids);
  
 @@ -283,6 +284,12 @@ fn permModeDesc(s: *const m.SettingsState, key: m.Str, idx: usize) m.Str {
          2 => s.local("Auto-approves routine edits and safe commands; confirms destructive shell commands.", "自动批准常规编辑与安全命令，破坏性命令仍需确认。"),
@@ -3709,7 +3687,7 @@ index 2603615..66ca5cb 100644
                  .font = .{ .px = 12.5 },
              });
              const trimmed = std.mem.trim(u8, draft.text(), " \t\r\n");
-@@ -883,7 +965,7 @@ fn agentTabs(p: *Pane) !usize {
+@@ -880,7 +962,7 @@ fn agentTabs(p: *Pane) !void {
          const job_running = op.busy();
          const failed = op.phase == .failed;
          const card_acct = rt.Account orelse m.protocol.AccountInfo{};
@@ -3718,7 +3696,7 @@ index 2603615..66ca5cb 100644
          const card_expired = rt.Available and (card_acct.isExpired() or (card_is_multi and card_acct.hasExpiredOAuthProvider()));
          const partial = card_expired and card_is_multi and partiallyExpired(card_acct);
          // Top-right status indicator: expired dot, circled up-arrow badge when update available, else status dot
-@@ -1078,7 +1160,7 @@ fn agents(p: *Pane) !void {
+@@ -1071,7 +1153,7 @@ fn agents(p: *Pane) !void {
      const account = rt.Account orelse m.protocol.AccountInfo{};
      const expired = account.isExpired();
      const logged = account.isUsable();
@@ -3727,7 +3705,7 @@ index 2603615..66ca5cb 100644
      const multi_has_expired = multi_oauth and account.hasExpiredOAuthProvider();
      const partial = multi_has_expired and partiallyExpired(account);
      const supports_oauth_card = rt.Available and !multi_oauth and (rt.Account != null or rt.Quota != null or m.equal(key, "codex") or m.equal(key, "claude") or m.equal(key, "agy") or m.equal(key, "dim"));
-@@ -1132,6 +1214,11 @@ fn agents(p: *Pane) !void {
+@@ -1125,6 +1207,11 @@ fn agents(p: *Pane) !void {
              const btn = rect(right_edge - width, btn_y, width, 28);
              _ = try l.accentButtonState(c, m.keyed(id("runtime.busy"), key), btn, label, null, false, true);
              right_edge = btn.x - 8;
@@ -3739,7 +3717,7 @@ index 2603615..66ca5cb 100644
          } else if (!rt.Available) {
              const inst_lbl = s.local("Install", "安装");
              const inst_w = @min(96, try l.buttonWidth(c, inst_lbl, .download));
-@@ -1476,7 +1563,14 @@ fn agents(p: *Pane) !void {
+@@ -1469,7 +1556,14 @@ fn agents(p: *Pane) !void {
          .empty_label = s.local("CLI default", "CLI 默认模型"),
          .show_add_provider = true,
      })) |picked| {
@@ -3755,7 +3733,7 @@ index 2603615..66ca5cb 100644
      }
  
      // Row 3: Speed tier (3-segment icon pill for speed-capable runtimes)
-@@ -1531,12 +1625,10 @@ fn agents(p: *Pane) !void {
+@@ -1524,12 +1618,10 @@ fn agents(p: *Pane) !void {
          const draft = try s.editor(m.keyed(track, cfg.model), cfg.effort, false);
          const advertised = active_meta.efforts;
          const fallback_levels = [_]m.Str{ "low", "medium", "high", "xhigh", if (m.equal(cfg.effort, "persistent")) "" else cfg.effort };
@@ -3773,7 +3751,7 @@ index 2603615..66ca5cb 100644
      }
  
 diff --git a/gui/src/views/settings/thinking_level.zig b/gui/src/views/settings/thinking_level.zig
-index b18505f..71f6564 100644
+index b9b110f..cf2155e 100644
 --- a/gui/src/views/settings/thinking_level.zig
 +++ b/gui/src/views/settings/thinking_level.zig
 @@ -6,6 +6,7 @@ const l = @import("controls.zig");
@@ -3841,17 +3819,8 @@ index b18505f..71f6564 100644
      const next_selected = choice.index;
      const pill = choice.lens.bounds;
      try choice.paintTrack(c, area, if (lines > 1) 14 else area.h / 2);
-@@ -100,7 +97,7 @@ pub fn controlResolved(p: *l.Pane, id: u64, advertised: []const m.Str, current:
-     const pink = ui.theme.hex(if (c.palette.dark) 0xf472b6 else 0xbe185d);
-     if (tint > 0.01) try c.border(pill, 13, ui.theme.withAlpha(pink, 0.14 * tint), ui.theme.withAlpha(pink, 0.38 * tint), 1);
-     const hov_bg = ui.theme.withAlpha(c.palette.text, if (c.palette.dark) 0.06 else 0.045);
--    for (tiles, hits, labels, values[0..n], 0..) |tile, input, name, key, i| {
-+    for (tiles, hits, labels, values, 0..) |tile, input, name, key, i| {
-         const ultra = m.equal(key, "ultra");
-         const active = i == next_selected;
-         const ink = if (ultra) ui.theme.hex(if (c.palette.dark) 0xf472b6 else 0xbe185d) else c.palette.text;
 diff --git a/gui/src/views/studio/dag_canvas.zig b/gui/src/views/studio/dag_canvas.zig
-index 6a349bc..6c99bfd 100644
+index aaadf1c..fa19554 100644
 --- a/gui/src/views/studio/dag_canvas.zig
 +++ b/gui/src/views/studio/dag_canvas.zig
 @@ -1215,7 +1215,7 @@ const Pick = enum { runner, model, effort, sandbox };
@@ -3863,7 +3832,7 @@ index 6a349bc..6c99bfd 100644
  
  /// The node sandbox modes that the daemon names (daemon/src/sandbox/launch.zig NodeSandbox).
  const sandbox_modes = [_][]const u8{ "readonly", "blackboard", "container", "host" };
-@@ -2075,7 +2075,7 @@ fn paintTemplate(c: *g.C, stage: Rect, r: Rect, narrow: bool, s: *studio.StudioS
+@@ -2079,7 +2079,7 @@ fn paintTemplate(c: *g.C, stage: Rect, r: Rect, narrow: bool, s: *studio.StudioS
  fn launchCapsule(c: *g.C, cap: Rect, s: *studio.StudioState) !void {
      const d = &s.dag;
      const lang = s.language;
@@ -3873,7 +3842,7 @@ index 6a349bc..6c99bfd 100644
      const runner = rect(cap.x + 6, cap.y + 3, @min(89, cap.w * 0.27), 24);
      if (d.launch_flow != null) {
 diff --git a/gui/src/views/studio/kanban_board.zig b/gui/src/views/studio/kanban_board.zig
-index a4f3dc5..45551a8 100644
+index 0cd82b2..5feae30 100644
 --- a/gui/src/views/studio/kanban_board.zig
 +++ b/gui/src/views/studio/kanban_board.zig
 @@ -10,8 +10,8 @@ const Editor = core.editor_core.EditorCore;
@@ -3888,10 +3857,10 @@ index a4f3dc5..45551a8 100644
  const columns = [_]Column{ .backlog, .in_progress, .review, .done };
  
 diff --git a/gui/src/views/workbench/chat.zig b/gui/src/views/workbench/chat.zig
-index 880e108..0e74847 100644
+index b9eff62..b41d64c 100644
 --- a/gui/src/views/workbench/chat.zig
 +++ b/gui/src/views/workbench/chat.zig
-@@ -1778,7 +1778,7 @@ fn emitBranch(f: *b.Frame, entry_id: []const u8, text: ?[]const u8, files: ?[]co
+@@ -1844,7 +1844,7 @@ fn emitBranch(f: *b.Frame, entry_id: []const u8, text: ?[]const u8, files: ?[]co
  }
  
  pub fn assistantName(id: []const u8) ?[]const u8 {
@@ -3900,7 +3869,7 @@ index 880e108..0e74847 100644
          if (b.same(id, pair[0])) return pair[1];
      }
      return null;
-@@ -6598,6 +6598,17 @@ test "queue promotion targets the active agent and preserves Claude image steeri
+@@ -6874,6 +6874,17 @@ test "queue promotion targets the active agent and preserves Claude image steeri
      try std.testing.expectEqualStrings("queued", promotion.RunID);
      queued.Input = "";
      try std.testing.expectEqualStrings("steer", queuePromotionFor(&f, queued).Mode);
@@ -3919,10 +3888,10 @@ index 880e108..0e74847 100644
      try std.testing.expectEqualStrings("front", queuePromotionFor(&f, queued).Mode);
      queued.Attachments = null;
 diff --git a/gui/src/views/workbench/cli_stage.zig b/gui/src/views/workbench/cli_stage.zig
-index 4a6901a..752e93c 100644
+index 24c2816..e823de3 100644
 --- a/gui/src/views/workbench/cli_stage.zig
 +++ b/gui/src/views/workbench/cli_stage.zig
-@@ -239,7 +239,7 @@ pub fn tabRow(c: *b.C, i: usize, r: b.R) !void {
+@@ -238,7 +238,7 @@ pub fn tabRow(c: *b.C, i: usize, r: b.R) !void {
      } else try c.box(rect(close.x + 9, close.y + 9, 6, 6), 3, dot);
  }
  
@@ -3931,7 +3900,7 @@ index 4a6901a..752e93c 100644
  const launch_tile_size = 28;
  
  pub fn warmLaunchpad(c: *b.C) void {
-@@ -314,7 +314,7 @@ const LaunchLayout = struct {
+@@ -313,7 +313,7 @@ const LaunchLayout = struct {
          const width = @min(760, @max(1, stage_width - 56));
          const cols: usize = if (width >= 660) 3 else 2;
          const header_h: f32 = if (width < 450) 84 else 44;
@@ -3940,7 +3909,7 @@ index 4a6901a..752e93c 100644
          return .{ .width = width, .columns = cols, .height = header_h + 18 + 48 + 18 + 26 + grid_h + (if (s.cli_tabs.len > 0) @as(f32, 36) else 0) };
      }
  };
-@@ -431,7 +431,7 @@ fn launchpad(c: *b.C, _: usize, r: b.R) !void {
+@@ -430,7 +430,7 @@ fn launchpad(c: *b.C, _: usize, r: b.R) !void {
      if (shortcuts_w > 0) try c.labelStyled(rect(x + width - shortcuts_w - 2, y, shortcuts_w, 16), shortcuts, .{ .px = 10.5, .mono = true, .align_x = .right, .color = c.palette.text_subtle });
      y += 26;
      const cw = (width - 10 * b.num(layout.columns - 1)) / b.num(layout.columns);
@@ -3949,7 +3918,7 @@ index 4a6901a..752e93c 100644
      for (launch_order, desc, 0..) |kind, explanation, i| {
          const card = rect(x + b.num(i % layout.columns) * (cw + 10), y + b.num(i / layout.columns) * 88, cw, 78);
          const hit = try c.control(b.keyId(b.id("cli.agent"), kind), card, f.store.connected);
-@@ -448,7 +448,7 @@ fn launchpad(c: *b.C, _: usize, r: b.R) !void {
+@@ -447,7 +447,7 @@ fn launchpad(c: *b.C, _: usize, r: b.R) !void {
      }
      grid_band.translate(c, clock, 0.30, 1, 12);
      (try c.memory(target_key)).flag = open;
@@ -3959,7 +3928,7 @@ index 4a6901a..752e93c 100644
  }
  
 diff --git a/gui/src/views/workbench/composer.zig b/gui/src/views/workbench/composer.zig
-index 4b66b28..6cf8494 100644
+index 925187d..98350c2 100644
 --- a/gui/src/views/workbench/composer.zig
 +++ b/gui/src/views/workbench/composer.zig
 @@ -173,7 +173,6 @@ const Draft = struct {
@@ -3979,7 +3948,7 @@ index 4b66b28..6cf8494 100644
              draft_state.effort_pending = false;
              draft_state.effort_bytes.clearRetainingCapacity();
          }
-@@ -539,32 +538,40 @@ pub fn selection(f: *b.Frame) b.Model {
+@@ -552,32 +551,40 @@ pub fn selection(f: *b.Frame) b.Model {
  fn savedEffort(f: *b.Frame, row: models.Row) !?[]const u8 {
      const saved = f.thread.ModelEfforts orelse return null;
      const key = try std.fmt.allocPrint(f.c.temp(), "{s}/{s}", .{ row.choice.runtime, row.choice.model });
@@ -4038,7 +4007,7 @@ index 4b66b28..6cf8494 100644
  }
  
  fn normalizePermissionMode(raw: []const u8) []const u8 {
-@@ -576,6 +583,7 @@ fn normalizePermissionMode(raw: []const u8) []const u8 {
+@@ -589,6 +596,7 @@ fn normalizePermissionMode(raw: []const u8) []const u8 {
      }, 0..) |aliases, i| {
          for (aliases) |alias| if (std.ascii.eqlIgnoreCase(mode, alias)) return perm_modes[i].id;
      }
@@ -4046,7 +4015,7 @@ index 4b66b28..6cf8494 100644
      return "full-access";
  }
  
-@@ -643,7 +651,7 @@ fn supportsSpeedRuntime(rt: []const u8) bool {
+@@ -656,7 +664,7 @@ fn supportsSpeedRuntime(rt: []const u8) bool {
  }
  
  pub fn supportsSteerRuntime(rt: []const u8) bool {
@@ -4055,7 +4024,7 @@ index 4b66b28..6cf8494 100644
  }
  
  pub fn activeRunRuntime(f: *const b.Frame) []const u8 {
-@@ -999,7 +1007,7 @@ pub const SteerBlock = enum {
+@@ -1012,7 +1020,7 @@ pub const SteerBlock = enum {
  /// Drafts and queued messages must use the same runtime capabilities.
  pub fn steerBlock(runtime: []const u8, attachments: bool, structured: bool) ?SteerBlock {
      if (structured and !b.same(runtime, "codex")) return .structured;
@@ -4064,7 +4033,7 @@ index 4b66b28..6cf8494 100644
      return null;
  }
  
-@@ -1113,7 +1121,7 @@ fn submitMode(f: *b.Frame, force_steer: bool) !void {
+@@ -1226,7 +1234,7 @@ fn submitMode(f: *b.Frame, force_steer: bool) !void {
              d.effort_bytes.items
          else
              f.s.last_effort;
@@ -4073,7 +4042,7 @@ index 4b66b28..6cf8494 100644
      }
      const msg = b.p.TextParams{
          .ThreadID = f.store.active_thread,
-@@ -1158,7 +1166,7 @@ fn candidates(f: *b.Frame, tr: b.core.editor_core.Trigger) ![]const Choice {
+@@ -1271,7 +1279,7 @@ fn candidates(f: *b.Frame, tr: b.core.editor_core.Trigger) ![]const Choice {
      const a = f.c.temp();
      if (tr.kind == .mention) {
          const tag = f.s.tr("Agent", "智能体");
@@ -4082,7 +4051,7 @@ index 4b66b28..6cf8494 100644
          for (f.s.runtimes) |rt| try addChoice(a, &items, .{ .name = models.runtimeID(rt), .description = tag, .kind = .agent }, tr.query);
          for (f.s.mention_files) |path| if (b.contains(path, tr.query)) try items.append(a, .{ .name = path, .description = f.s.tr("File", "文件"), .path = path, .kind = .file });
      } else {
-@@ -1607,7 +1615,7 @@ fn chipConfigContent(c: *b.C, r: b.R) !void {
+@@ -1727,7 +1735,7 @@ fn chipConfigContent(c: *b.C, r: b.R) !void {
      try c.labelWeight(rect(r.x + 12, y, r.w - 24, 18), f.s.tr("Thinking effort", "思考深度"), 11, .medium, p.text_muted, false);
      y += 20;
      if (chipModeModel(f)) |mi| {
@@ -4091,7 +4060,7 @@ index 4b66b28..6cf8494 100644
          const height = b.ui.effort_slider.flowCapsuleHeight(true) + b.ui.effort_slider.modeHeight(steps.levels);
          const result = try b.ui.effort_slider.flowCapsuleSlider(c, b.keyId(b.id("chip.cfg.depth"), m.id), rect(r.x + 12, y, r.w - 24, height), .{
              .levels = steps.levels,
-@@ -1773,7 +1781,7 @@ fn orchPopoverContent(c: *b.C, r: b.R) !void {
+@@ -1893,7 +1901,7 @@ fn orchPopoverContent(c: *b.C, r: b.R) !void {
  
          const row = roleRow(catalog, selected, mid.*);
          level.* = row.effort(level.*);
@@ -4100,10 +4069,10 @@ index 4b66b28..6cf8494 100644
          y += 28;
          if (steps.levels.len == 0) {
              try c.label(rect(selector.x, y, selector.w, 20), models.effortLabel(f.s, ""), 10.5, p.text_muted, true);
-@@ -1817,10 +1825,11 @@ fn orchPopoverContent(c: *b.C, r: b.R) !void {
- pub fn selectRow(f: *b.Frame, row: models.Row, explicit_effort: ?[]const u8) !void {
-     const s = &f.s.compose;
-     const changing = !row.matches(selection(f));
+@@ -1939,10 +1947,11 @@ pub fn selectRow(f: *b.Frame, row: models.Row, explicit_effort: ?[]const u8) !vo
+     const prev = selection(f);
+     const changing = !row.matches(prev);
+     const switching_runtime = changing and !b.same(models.canonical(prev.runtime), models.canonical(row.choice.runtime));
 -    const inherited = (try savedEffort(f, row)) orelse b.fallback(s.draft().effort_bytes.items, f.thread.Effort);
 -    const level = explicit_effort orelse try rowEffort(f, row);
 -    const switching_mode = b.same(level, "persistent") or b.same(inherited, "persistent") or b.same(s.draft().effort_bytes.items, "persistent") or b.same(f.s.last_effort, "persistent");
@@ -4116,7 +4085,7 @@ index 4b66b28..6cf8494 100644
      if (changing) {
          try s.draft().setModel(row.choice);
          s.draft().effort_bytes.clearRetainingCapacity();
-@@ -1832,6 +1841,28 @@ pub fn selectRow(f: *b.Frame, row: models.Row, explicit_effort: ?[]const u8) !vo
+@@ -1955,6 +1964,28 @@ pub fn selectRow(f: *b.Frame, row: models.Row, explicit_effort: ?[]const u8) !vo
      f.c.requestFrame();
  }
  
@@ -4145,7 +4114,7 @@ index 4b66b28..6cf8494 100644
  pub fn chooseEffort(f: *b.Frame, level: []const u8) !void {
      const d = f.s.compose.draft();
      const owned = try f.c.temp().dupe(u8, level);
-@@ -2020,7 +2051,7 @@ fn effortGaugeRatio(f: *b.Frame, row: models.Row, active_level: []const u8) !str
+@@ -2135,7 +2166,7 @@ fn effortGaugeRatio(f: *b.Frame, row: models.Row, active_level: []const u8) !str
      var active_idx: ?usize = null;
      const effective = if (active_level.len > 0) active_level else try rowEffort(f, row);
      for (row.levels) |lvl| {
@@ -4154,7 +4123,7 @@ index 4b66b28..6cf8494 100644
          if (b.same(lvl, effective)) active_idx = count;
          count += 1;
      }
-@@ -2193,6 +2224,40 @@ test "composer toolbar keeps complete menu targets and centered icons at narrow
+@@ -2422,6 +2453,40 @@ test "composer toolbar keeps complete menu targets and centered icons at narrow
      }
  }
  
@@ -4195,7 +4164,7 @@ index 4b66b28..6cf8494 100644
  fn paintUnifiedCapsule(
      f: *b.Frame,
      capsule: b.R,
-@@ -2226,6 +2291,10 @@ fn paintUnifiedCapsule(
+@@ -2456,6 +2521,10 @@ fn paintUnifiedCapsule(
      else
          .{};
  
@@ -4206,17 +4175,17 @@ index 4b66b28..6cf8494 100644
      const group = try w.ButtonPress.begin(c, b.id("composer.capsule"), .{
          .hovered = left_hit.hovered or right_hit.hovered,
          .pressed = left_hit.pressed or right_hit.pressed,
-@@ -2591,8 +2660,8 @@ pub fn paint(f: *b.Frame, r: b.R) !void {
+@@ -2815,8 +2884,8 @@ pub fn paint(f: *b.Frame, r: b.R) !void {
      const current = catalog.find(selected);
-     const model_label = if (current) |row| row.label else models.runtimeName(selected.runtime);
-     const effort_level = if (current) |row| composerEffort(f, row) else "";
+     const model_label = if (f.s.machines.new_project.len != 0) f.s.tr("Project default", "项目默认") else if (current) |row| row.label else if (f.s.machines.host != null and f.thread.Model.len > 0) f.thread.Model else models.runtimeName(selected.runtime);
+     const effort_level = if (f.s.machines.host != null) f.thread.Effort else if (current) |row| composerEffort(f, row) else "";
 -    if (f.thread.ID.len == 0) s.recordResolved(selected, effort_level);
 -    const effort_label = models.effortLabel(f.s, effort_level);
 +    if (f.thread.ID.len == 0) s.recordResolved(selected, createEffort(d, if (current != null or !d.effort_pending) effort_level else d.effort_bytes.items));
 +    const effort_label = try turnEffortLabel(f.s, c.temp(), effort_level, f.run);
-     const ready = std.mem.trim(u8, d.editor.text(), " \t\r\n").len > 0 or hasStructuredDraft(d) or f.s.timeline.annotations.items.items.len > 0;
- 
-     // 4a. Bottom-RIGHT actions: Send circle (30x30 r=15), Stop circle (30x30 r=15) left of Send, optional Steer.
+     const remote_view = f.s.machines;
+     const on_host = remote_view.host != null;
+     const ready = if (on_host) remote_view.can_send and std.mem.trim(u8, d.editor.text(), " \t\r\n").len > 0 else std.mem.trim(u8, d.editor.text(), " \t\r\n").len > 0 or hasStructuredDraft(d) or f.s.timeline.annotations.items.items.len > 0;
 diff --git a/gui/src/views/workbench/model_catalog.zig b/gui/src/views/workbench/model_catalog.zig
 index fb8584f..a06a364 100644
 --- a/gui/src/views/workbench/model_catalog.zig
@@ -4347,10 +4316,10 @@ index fb8584f..a06a364 100644
      }
      try t.expect(found_go_custom);
 diff --git a/gui/src/views/workbench/model_picker.zig b/gui/src/views/workbench/model_picker.zig
-index c634c6f..95430bd 100644
+index 139b67c..33d2db3 100644
 --- a/gui/src/views/workbench/model_picker.zig
 +++ b/gui/src/views/workbench/model_picker.zig
-@@ -351,24 +351,16 @@ pub const Steps = struct {
+@@ -347,24 +347,16 @@ pub const Steps = struct {
      levels: []const Str,
      labels: []const Str,
  
@@ -4381,7 +4350,7 @@ index c634c6f..95430bd 100644
          return null;
      }
  };
-@@ -377,7 +369,7 @@ pub fn effortMenu(f: *b.Frame, row: models.Row, anchor: b.R) !void {
+@@ -373,7 +365,7 @@ pub fn effortMenu(f: *b.Frame, row: models.Row, anchor: b.R) !void {
      const c = f.c;
      const s = &f.s.compose;
      const key = b.id("effort.menu");
@@ -4390,7 +4359,7 @@ index c634c6f..95430bd 100644
      const descriptions = try c.temp().alloc(Str, steps.levels.len);
      for (steps.levels, descriptions) |level, *desc| desc.* = models.effortDescription(f.s, level);
      const builtin = row.builtinEffort();
-@@ -424,6 +416,7 @@ const ConfigCard = struct {
+@@ -420,6 +412,7 @@ const ConfigCard = struct {
      f: *b.Frame,
      key: u64,
      row: models.Row,
@@ -4398,7 +4367,7 @@ index c634c6f..95430bd 100644
      provider: Str,
      chips: []AgentChip,
      tray_h: f32,
-@@ -495,6 +488,7 @@ const ConfigCard = struct {
+@@ -491,6 +484,7 @@ const ConfigCard = struct {
                      const picked = card.chips[ch.index];
                      if (card.row.matches(composer.selection(f))) try composer.selectRow(f, picked.row, null);
                      card.row = picked.row;
@@ -4406,7 +4375,7 @@ index c634c6f..95430bd 100644
                      config.config_model = composer.modelKey(picked.row.choice);
                      config.config_effort = null;
                      if (scrollable) {
-@@ -591,7 +585,7 @@ const ConfigCard = struct {
+@@ -587,7 +581,7 @@ const ConfigCard = struct {
              try c.box(rect(tray.right() - 5, thumb_y, 3, thumb_h), 1.5, b.ui.theme.withAlpha(p.text_subtle, 0.42));
          }
  
@@ -4415,7 +4384,7 @@ index c634c6f..95430bd 100644
          var index = steps.index(try composer.rowEffort(f, card.row)) orelse 0;
          if (!active) if (config.config_effort) |selected| {
              for (steps.levels, 0..) |level, i| if (b.keyId(card.key, level) == selected) {
-@@ -620,7 +614,7 @@ const ConfigCard = struct {
+@@ -616,7 +610,7 @@ const ConfigCard = struct {
                  .default_label = f.s.tr("Effort default", "默认深度"),
                  .mode_label = f.s.tr("Persistent mode", "持续模式"),
              });
@@ -4424,7 +4393,7 @@ index c634c6f..95430bd 100644
              if (result.changed) {
                  config.config_effort = b.keyId(card.key, level);
                  if (active) try composer.chooseEffort(f, level);
-@@ -665,7 +659,7 @@ const ConfigCard = struct {
+@@ -663,7 +657,7 @@ const ConfigCard = struct {
          }
          if (hit.clicked) {
              if (!active) {
@@ -4433,7 +4402,7 @@ index c634c6f..95430bd 100644
                  f.s.compose.picker_open = false;
              }
              card.open = false;
-@@ -775,11 +769,12 @@ fn renderQuickConfig(
+@@ -773,11 +767,12 @@ fn renderQuickConfig(
          }
      }
      const agents_bottom = agent_tray_top + tray_h;
@@ -4450,7 +4419,7 @@ index c634c6f..95430bd 100644
          return false;
      }
      defer c.popOverlay();
-@@ -787,6 +782,7 @@ fn renderQuickConfig(
+@@ -785,6 +780,7 @@ fn renderQuickConfig(
          .f = f,
          .row = row,
          .key = key,
@@ -4458,43 +4427,17 @@ index c634c6f..95430bd 100644
          .provider = provider,
          .chips = chips.items,
          .tray_h = tray_h,
-@@ -850,22 +846,6 @@ pub fn quickConfigPopover(f: *b.Frame, catalog: models.Catalog, opener: models.R
-     if (!keep_open) s.effort_open = false;
- }
- 
--fn countConcreteEfforts(row: models.Row) usize {
--    var count: usize = 0;
--    for (row.levels, 0..) |lvl, i| {
--        if (models.isDefault(lvl)) continue;
--        var dup = false;
--        for (row.levels[0..i]) |prev| {
--            if (b.same(prev, lvl)) {
--                dup = true;
--                break;
--            }
--        }
--        if (!dup) count += 1;
--    }
--    return count;
--}
--
- fn countEligibleAgents(f: *b.Frame, row: models.Row) usize {
-     const cat = f.s.compose.picker.catalog orelse return 1;
-     var seen: std.ArrayList(Str) = .empty;
-@@ -995,10 +975,7 @@ fn paintItem(c: *b.C, index: usize, r: b.R) !void {
-             const selected = row.matches(composer.selection(f));
-             const config_open = s.picker.row_effort == key;
-             const read_only = f.thread.TaskID.len > 0;
--            const is_orch = row.orchestrator != null;
--            const concrete_efforts = countConcreteEfforts(row);
--            const eligible_agents = countEligibleAgents(f, row);
+@@ -1001,7 +997,7 @@ fn paintItem(c: *b.C, index: usize, r: b.R) !void {
+             const is_orch = row.orchestrator != null;
+             const concrete_efforts = countConcreteEfforts(row);
+             const eligible_agents = countEligibleAgents(f, row);
 -            const can_config = !read_only and ((!s.picker.model_only and (concrete_efforts > 1 or is_orch)) or eligible_agents > 1);
-+            const can_config = !read_only and (!s.picker.model_only or countEligibleAgents(f, row) > 1);
-             const effort_text = try rowEffortText(f, row, s.picker.model_only);
++            const can_config = !read_only and ((!s.picker.model_only and (concrete_efforts > 0 or is_orch)) or eligible_agents > 1);
+             const badge = try rowEffortBadge(f, row, s.picker.model_only);
              const subtitle = try rowSubtitle(f, row, item.group_name, item.show_provider);
              const painted = try w.modelRow(c, key, row_r.inset(.{ .bottom = 2 }), .{
-@@ -1424,6 +1401,45 @@ test "rowEffortText shows Default label for default-only models instead of blank
-     try std.testing.expectEqualStrings("Dual", try rowEffortText(&frame, orch, false));
+@@ -1430,6 +1426,45 @@ test "row effort badge shows Default for default-only models and reserves its ti
+     try std.testing.expectEqualStrings("Dual", (try rowEffortBadge(&frame, orch, false)).text);
  }
  
 +test "composer keeps Auto separate from Default across model changes and manual overrides" {
@@ -4539,7 +4482,7 @@ index c634c6f..95430bd 100644
  test "persistent follows native model capabilities, labels and changes of runtime" {
      const t = std.testing;
      var store = try b.Store.init(t.allocator, "persistent-mode");
-@@ -1443,7 +1459,7 @@ test "persistent follows native model capabilities, labels and changes of runtim
+@@ -1449,7 +1484,7 @@ test "persistent follows native model capabilities, labels and changes of runtim
      try work.compose.bind(&frame);
      const catalog = try models.Catalog.init(&frame, composer.selection(&frame), true);
      const astra = catalog.find(composer.selection(&frame)).?;
@@ -4549,7 +4492,7 @@ index c634c6f..95430bd 100644
      try t.expectEqualStrings("极致", steps.labels[5]);
      try t.expectEqualStrings("持续", steps.labels[6]);
 diff --git a/gui/src/views/workbench/subagent_card.zig b/gui/src/views/workbench/subagent_card.zig
-index cc9cf21..b6ba066 100644
+index be739f2..c8fb51e 100644
 --- a/gui/src/views/workbench/subagent_card.zig
 +++ b/gui/src/views/workbench/subagent_card.zig
 @@ -34,14 +34,14 @@ pub const SubagentData = struct {
