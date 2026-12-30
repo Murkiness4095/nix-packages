@@ -10,7 +10,7 @@
 
   inputs = {
     denial = {
-      url = "github:denialwm/denial/eb28f48d79efa9296ad2760bcd88ca803c914d2a";
+      url = "github:denialwm/denial/66938f648fd7c24134a5d5785a2374ff64d99d9f";
     };
     flake-parts = {
       url = "github:hercules-ci/flake-parts";
