@@ -9,34 +9,34 @@
         "nixpkgsUnstable": "nixpkgsUnstable"
       },
       "locked": {
-        "lastModified": 1798587974,
-        "narHash": "sha256-bEaKHSqXyL+LmBYkx56671O7QNXqM5dL8mayH9Il2Gw=",
+        "lastModified": 1798680634,
+        "narHash": "sha256-2CAKA5pwKTPE3VQEOg8d1JpgeAZeh3rtqWHia/zJO+4=",
         "owner": "denialwm",
         "repo": "denial",
-        "rev": "66938f648fd7c24134a5d5785a2374ff64d99d9f",
+        "rev": "1d77c01830ea1192d3a581d9fec9f9ca40331ce4",
         "type": "github"
       },
       "original": {
         "owner": "denialwm",
         "repo": "denial",
-        "rev": "66938f648fd7c24134a5d5785a2374ff64d99d9f",
+        "rev": "1d77c01830ea1192d3a581d9fec9f9ca40331ce4",
         "type": "github"
       }
     },
     "denialApps": {
       "flake": false,
       "locked": {
-        "lastModified": 1798587061,
-        "narHash": "sha256-bUl34as+XbA6k5TYBymOIyAyR9GMb7g/eA6xuN75Ufw=",
+        "lastModified": 1798668905,
+        "narHash": "sha256-C1DjEf51njjbuCvVIKIbekHLNBdYKKMcuaOYOjVHYZI=",
         "owner": "denialwm",
         "repo": "denial-apps",
-        "rev": "cdd88e03da1fd0234648dd07ac9625e5ea92ddb5",
+        "rev": "862ba2c8bea62dacbc1e41dcdeff122ecc8b5325",
         "type": "github"
       },
       "original": {
         "owner": "denialwm",
         "repo": "denial-apps",
-        "rev": "cdd88e03da1fd0234648dd07ac9625e5ea92ddb5",
+        "rev": "862ba2c8bea62dacbc1e41dcdeff122ecc8b5325",
         "type": "github"
       }
     },
@@ -117,17 +117,17 @@
     "gpui": {
       "flake": false,
       "locked": {
-        "lastModified": 1798557878,
-        "narHash": "sha256-0CPUmNuY8CwyVp49t+yVXgSVQykwkv8JPQi9hYBYdrA=",
+        "lastModified": 1798568995,
+        "narHash": "sha256-ESdbgkOFmFtV1g07i5jjf6FP/X+6aKCVPWDWwgNT9Ic=",
         "owner": "denialwm",
         "repo": "gpui",
-        "rev": "1529971023a4ab097614eeb07494b3fe390e7948",
+        "rev": "cf418255c608d73013e38f0253680156c48b0ff9",
         "type": "github"
       },
       "original": {
         "owner": "denialwm",
         "repo": "gpui",
-        "rev": "1529971023a4ab097614eeb07494b3fe390e7948",
+        "rev": "cf418255c608d73013e38f0253680156c48b0ff9",
         "type": "github"
       }
     },
