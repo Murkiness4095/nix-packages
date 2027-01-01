@@ -165,17 +165,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1798289960,
-        "narHash": "sha256-BT3rqPR+L5y3GthRwR1PGofXVhrlYQeAVIxj0noaiFs=",
+        "lastModified": 1798726011,
+        "narHash": "sha256-BurH2H2d0vQHiD+hjgN7e78BPpvtM7fbdGs9At7Wdxw=",
         "owner": "nixpak",
         "repo": "nixpak",
-        "rev": "b85d3406420f79b4b41e964da0fca48b6a2bd90e",
+        "rev": "ff66d52c432c5c19ffbb6895b6fb7fb5fa741f63",
         "type": "github"
       },
       "original": {
         "owner": "nixpak",
         "repo": "nixpak",
-        "rev": "b85d3406420f79b4b41e964da0fca48b6a2bd90e",
+        "rev": "ff66d52c432c5c19ffbb6895b6fb7fb5fa741f63",
         "type": "github"
       }
     },
